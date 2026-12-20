@@ -16,10 +16,10 @@
 - [x] Первый коммит и тег `stage-0`
 
 **Критерии готовности этапа:**
-- [ ] `cargo build` проходит
-- [ ] `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`
-- [ ] `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps`
-- [ ] Документы созданы и закоммичены, тег `stage-0` поставлен
+- [x] `cargo build` проходит
+- [x] `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`
+- [x] `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps`
+- [x] Документы созданы и закоммичены, тег `stage-0` поставлен
 
 **Зависимости:** нет
 **Риски и вопросы:** сборка GPUI требует системных пакетов (раздел 10); на текущей машине
@@ -30,16 +30,16 @@
 **Цель:** Пустое окно GPUI с Input и Button запускается; зафиксированы рабочие версии крейтов.
 
 **Задачи:**
-- [ ] Подобрать совместимую версию `gpui-component` под `gpui` 0.3.x
-- [ ] Пинануть версии `gpui`, `gpui_platform`, компонентов (`=x.y.z`)
-- [ ] Окно GPUI с Input и Button, запуск на Linux
-- [ ] `cargo tree -d` — дублей `gpui` нет
-- [ ] Записать рабочие версии в `docs/DEVELOPMENT.md`
-- [ ] Коммит и тег `stage-1`
+- [x] Подобрать совместимую версию `gpui-component` под `gpui` 0.3.x
+- [x] Пинануть версии `gpui`, `gpui_platform`, компонентов (`=x.y.z`)
+- [x] Окно GPUI с Input и Button, запуск на Linux
+- [x] `cargo tree -d` — дублей `gpui` нет
+- [x] Записать рабочие версии в `docs/DEVELOPMENT.md`
+- [x] Коммит и тег `stage-1`
 
 **Критерии готовности этапа:**
-- [ ] Окно открывается на Linux (Windows — записать «не проверено», если нет возможности)
-- [ ] Общий Definition of Done (раздел 14 `AGENTS.md`)
+- [x] Окно открывается на Linux (Windows — записать «не проверено», если нет возможности)
+- [x] Общий Definition of Done (раздел 14 `AGENTS.md`)
 
 **Зависимости:** этап 0
 **Риски и вопросы:** экосистема GPUI до 1.0, возможны конфликты версий — при конфликте спросить пользователя.

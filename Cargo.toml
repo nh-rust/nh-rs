@@ -5,4 +5,9 @@ edition = "2024"
 description = "Desktop manga browser for the nhentai API, built with Rust and GPUI"
 
 [dependencies]
-gpui = "0.3.0"
+gpui = "=0.3.0"
+gpui-component = "=1.0.0"
+gpui-kit-assets = "=1.0.0"
+
+[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "wayland", "runtime_shaders", "x11"] }
