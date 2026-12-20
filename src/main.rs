@@ -1,60 +1,157 @@
 //! nh-rs — desktop manga viewer for the nhentai API (Rust + GPUI).
 //!
-//! Stage 1 spike: an empty GPUI window with a masked [`Input`] and a [`Button`]
-//! from `gpui-component`. Used to verify the working versions of `gpui`,
-//! `gpui_platform` and `gpui-component` (see `docs/DEVELOPMENT.md`).
+//! Этап 2: Onboarding — ввод и проверка API-ключа на `MockMangaApi`,
+//! сохранение в выбранное хранилище (keyring / passphrase_file / session).
+//! Экраны: §6, §6.2 `AGENTS.md`.
+//!
+//! Потоки экранов:
+//! - Onboarding → (хранилище недоступно) → StorageChoice;
+//! - StorageChoice → выбор записывается в `settings.toml` (§6.2) →
+//!   Onboarding пересоздаётся с новым бэкендом.
+#![allow(dead_code)] // Этапы 3–10: код добавляется наперёд и подключается по этапам.
 
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::Root;
-use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{Input, InputState};
+use gpui_component::button::Button;
 
-/// Spike view: a masked input (the future API-key field) and a button that
-/// counts clicks, proving events and state updates flow through the window.
-struct Spike {
-    api_key: Entity<InputState>,
-    clicks: usize,
+mod api;
+mod secrets;
+mod settings;
+mod ui;
+
+use crate::api::mock::{MockBackend, MockMangaApi, arc_mock};
+use crate::settings::{SecretBackend, Settings};
+use crate::ui::onboarding::{OnboardingOutcome, OnboardingView, StorageChoiceView};
+
+/// Корневой вид приложения: переключает экраны Onboarding / выбор хранилища.
+struct AppView {
+    #[allow(dead_code)] // Этап 3: API нужен экранам Library/Details.
+    api: std::sync::Arc<MockMangaApi>,
+    screen: Screen,
+    onboarding: Entity<OnboardingView>,
+    storage_choice: Entity<StorageChoiceView>,
 }
 
-impl Spike {
-    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+/// Экраны приложения (этап 2).
+enum Screen {
+    /// Ввод API-ключа.
+    Onboarding,
+    /// Выбор хранилища при ошибке keyring (§6.2).
+    StorageChoice,
+}
+
+impl AppView {
+    fn new(cx: &mut Context<Self>) -> Self {
+        let settings = Settings::load();
+        let api = arc_mock(mock_backend_for(settings.secret_backend));
+        let onboarding = cx.new(|cx| OnboardingView::new(cx, api.clone()));
+        let storage_choice = cx.new(|_cx| StorageChoiceView::new());
+
+        // Onboarding сообщил «хранилище недоступно» → экран выбора (§6.2).
+        cx.observe(&onboarding, Self::on_onboarding_notify).detach();
+        // Выбор хранилища зафиксирован → применить (§6.2: settings.toml + бэкенд).
+        cx.observe(&storage_choice, Self::on_storage_choice_notify)
+            .detach();
+
         Self {
-            api_key: cx.new(|cx| {
-                InputState::new(window, cx)
-                    .masked(true)
-                    .placeholder("API key")
-            }),
-            clicks: 0,
+            api,
+            screen: Screen::Onboarding,
+            onboarding,
+            storage_choice,
+        }
+    }
+
+    fn on_onboarding_notify(
+        this: &mut AppView,
+        _entity: Entity<OnboardingView>,
+        cx: &mut Context<AppView>,
+    ) {
+        if this.onboarding.read(cx).outcome() == Some(OnboardingOutcome::StorageUnavailable) {
+            this.screen = Screen::StorageChoice;
+            cx.notify();
+        }
+    }
+
+    fn on_storage_choice_notify(
+        this: &mut AppView,
+        _entity: Entity<StorageChoiceView>,
+        cx: &mut Context<AppView>,
+    ) {
+        if let Some(backend) = this.storage_choice.update(cx, |view, _| view.choice.take()) {
+            this.apply_backend(backend, cx);
+        }
+    }
+
+    /// Применяет выбор хранилища: пишет `secret_backend` в `settings.toml`
+    /// и пересоздаёт Onboarding с новым бэкендом (§6.2).
+    fn apply_backend(&mut self, backend: SecretBackend, cx: &mut Context<Self>) {
+        let mut settings = Settings::load();
+        settings.secret_backend = backend;
+        if let Err(err) = settings.save() {
+            tracing::warn!(%err, "не удалось записать settings.toml — выбор не переживёт перезапуск");
+        }
+
+        let api = arc_mock(mock_backend_for(backend));
+        self.api = api.clone();
+        self.onboarding = cx.new(|cx| OnboardingView::new(cx, api));
+        // Наблюдатель старого экрана отвязался вместе с сущностью;
+        // подписываемся на новый.
+        cx.observe(&self.onboarding, Self::on_onboarding_notify)
+            .detach();
+
+        self.screen = Screen::Onboarding;
+        cx.notify();
+    }
+}
+
+/// Mock-бэкенд по выбору из настроек.
+///
+/// Вне Linux `passphrase_file` недоступен (§6.2): если он вдруг попал в
+/// настройки (битый файл), используем session-бэкенд — он всегда доступен.
+fn mock_backend_for(backend: SecretBackend) -> MockBackend {
+    match backend {
+        SecretBackend::Keyring => MockBackend::Keyring,
+        #[cfg(target_os = "linux")]
+        SecretBackend::PassphraseFile => MockBackend::PassphraseFile,
+        #[cfg(not(target_os = "linux"))]
+        SecretBackend::PassphraseFile => MockBackend::Session,
+        SecretBackend::Session => MockBackend::Session,
+    }
+}
+
+impl Render for AppView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match self.screen {
+            Screen::Onboarding => div().size_full().child(self.onboarding.clone()).child(
+                // Отладочная кнопка: позволяет показать экран выбора
+                // хранилища (§6.2) без реальной ошибки keyring.
+                Button::new("app-open-storage")
+                    .label("Выбрать хранилище")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.screen = Screen::StorageChoice;
+                        cx.notify();
+                    })),
+            ),
+            Screen::StorageChoice => div().size_full().child(self.storage_choice.clone()).child(
+                Button::new("app-back-onboarding")
+                    .label("Назад")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.screen = Screen::Onboarding;
+                        cx.notify();
+                    })),
+            ),
         }
     }
 }
 
-impl Render for Spike {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap_4()
-            .child(div().text_lg().child("nh-rs — stage 1 spike"))
-            .child(div().w(px(320.)).child(Input::new(&self.api_key)))
-            .child(
-                Button::new("spike-check")
-                    .primary()
-                    .label("Verify and save")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.clicks += 1;
-                        cx.notify();
-                    })),
-            )
-            .child(div().child(format!("Clicks: {}", self.clicks)))
-    }
-}
-
 fn main() {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()),
+        )
+        .init();
+
     gpui_platform::application()
         .with_assets(gpui_kit_assets::Assets)
         .run(move |cx| {
@@ -62,11 +159,11 @@ fn main() {
             gpui_component::init(cx);
             cx.open_window(
                 WindowOptions {
-                    window_bounds: Some(WindowBounds::centered(None, size(px(480.), px(360.)), cx)),
+                    window_bounds: Some(WindowBounds::centered(None, size(px(480.), px(420.)), cx)),
                     ..Default::default()
                 },
                 |window, cx| {
-                    let view = cx.new(|cx| Spike::new(window, cx));
+                    let view = cx.new(AppView::new);
                     // Components require their `Root` host as the window root view.
                     cx.new(|cx| Root::new(view, window, cx))
                 },

@@ -5,9 +5,34 @@ edition = "2024"
 description = "Desktop manga browser for the nhentai API, built with Rust and GPUI"
 
 [dependencies]
+anyhow = "1.0.105"
+async-compat = "0.2.7"
+directories = "6.0.0"
 gpui = "=0.3.0"
 gpui-component = "=1.0.0"
 gpui-kit-assets = "=1.0.0"
+http = "1.6.0"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+secrecy = "0.10.3"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+toml = "1.2.3"
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+zeroize = "1.9.2"
 
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "wayland", "runtime_shaders", "x11"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+age = "0.13"
+keyring = { version = "3", default-features = false, features = ["sync-secret-service", "crypto-rust"] }
+tempfile = "3"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3", default-features = false, features = ["windows-native"] }
+
+[dev-dependencies]
+tokio = { version = "1.55.0", features = ["rt", "macros", "net"] }
+wiremock = "0.6.5"

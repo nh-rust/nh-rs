@@ -1,8 +1,27 @@
 # API
 
-> Описываемый интерфейс — API сервиса **nhentai** (v2). Клиент ещё не реализован (этап 4);
-> источник правды — [nhentai API — Swagger UI](https://nhentai.net/api/v2/docs)
-> (OpenAPI 3.1.0). После реализации клиента документ синхронизируется с реальным кодом.
+> Описываемый интерфейс — API сервиса **nhentai** (v2). Источник правды —
+> [nhentai API — Swagger UI](https://nhentai.net/api/v2/docs)
+> (OpenAPI 3.1.0).
+>
+> **Реализовано (этап 2):** трейт `MangaApi` (`src/api/mod.rs`) с методом
+> `validate_key` (`GET /user/profile`); реализации — `MockMangaApi` (тестовые
+> данные) и `NhentaiClient` (reqwest + rustls, интеграционные тесты на wiremock).
+> Каталога, поиска и деталей ещё нет (этап 4); после реализации документ
+> синхронизируется с реальным кодом.
+
+## Реализованные части клиента
+
+- `MangaApi::validate_key(&SecretString) -> ValidateKeyFuture` — фьючерс уже
+  завёрнут в `async_compat::Compat` и запускается на исполнителе GPUI (раздел 7
+  `AGENTS.md`); `Ok(true)` — 200 OK, `Ok(false)` — 401/403, остальное — `ApiError`.
+- `ApiError::from_response` классифицирует ответы: 400/422 → `BadResponse`,
+  401/403 → `Unauthorized`, 429 → `RateLimited` (с `Retry-After`, если есть),
+  5xx/битый JSON → `Http`/`BadResponse`; сетевые ошибки → `Network`.
+- Заголовок авторизации строится через `AuthenticatedClient` и помечается
+  `HeaderValue::set_sensitive(true)`; ключ не логируется (§6).
+- Базовый URL переопределяется переменной окружения `NH_RS_API_BASE_URL`
+  (по умолчанию `https://nhentai.net/api/v2/`) — нужно для тестов и dev-сборок.
 
 ## Базовые параметры
 

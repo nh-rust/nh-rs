@@ -5,33 +5,37 @@
 
 ## Текущее состояние
 
-Этап 0 (bootstrap): проект собран, есть точка входа `src/main.rs`. UI и сервисный слой
-не реализованы.
+Этап 2 (секреты и Onboarding): реализованы `secrets/` (keyring, `passphrase_file`,
+session), `api/` (треит `MangaApi`, `MockMangaApi`, `NhentaiClient` с проверкой ключа),
+`settings.rs` (toml без секретов), экраны Onboarding и выбора хранилища. Приложение
+работает на моках; реальный API подключается на этапе 4, ридер — на этапе 5.
 
-## Целевая структура модулей 🚧
+## Структура модулей
 
 ```
 src/
-  main.rs            // запуск, инициализация GPUI, выбор стартового экрана
+  main.rs            ✅ запуск GPUI, корневой вид AppView, переключение экранов
   secrets/
-    mod.rs           // трейт SecretStore, выбор бэкенда; единственное место работы с ключом
-    keyring_store.rs // Windows + Linux (Secret Service)
-    passphrase_file.rs // ТОЛЬКО Linux: запасное хранилище (age + парольная фраза)
+    mod.rs           ✅ трейт SecretStore, KeyringStore, SessionStore, store_for_backend
+    error.rs         ✅ SecretsError (thiserror, без технических деталей)
+    passphrase_file.rs ✅ ТОЛЬКО Linux: api-key.age (age + парольная фраза)
   api/
-    mod.rs           // трейт MangaApi
-    client.rs        // реализация на reqwest (nhentai)
-    models.rs        // serde-модели
-    error.rs         // ApiError (thiserror)
+    mod.rs           ✅ трейт MangaApi, ValidateKeyFuture, AuthenticatedClient
+    mock.rs          ✅ MockMangaApi (этапы 2–3), заглушки галерей (этап 3)
+    client.rs        🚧 NhentaiClient: сейчас только validate_key (этап 4 — каталог/поиск)
+    models.rs        ✅ Gallery, Page, Profile, GalleryList (serde)
+    error.rs         ✅ ApiError (thiserror): Network/Unauthorized/RateLimited/BadResponse/Http
   images/
-    mod.rs           // загрузка, декодирование, RenderImage
-    cache.rs         // moka + дисковый кэш
-  settings.rs        // toml-конфиг (без секретов)
+    mod.rs           🚧 этап 5: загрузка, декодирование, RenderImage
+    cache.rs         🚧 этап 5: moka + дисковый кэш
+  settings.rs        ✅ Settings/SecretBackend: toml-конфиг (без секретов), атомарная запись
   ui/
-    onboarding.rs    // ввод ключа
-    library.rs       // каталог / поиск
-    details.rs       // страница тайтла
-    reader.rs        // ридер
-    components.rs    // общие виджеты
+    mod.rs           ✅
+    onboarding.rs    ✅ OnboardingView (ввод ключа), StorageChoiceView (выбор бэкенда)
+    library.rs       🚧 этап 3: каталог / поиск
+    details.rs       🚧 этап 3: страница тайтла
+    reader.rs        🚧 этап 5: ридер
+    components.rs    🚧 общие виджеты
 ```
 
 Правила:
@@ -39,8 +43,33 @@ src/
 - Весь код сервиса прячется за трейтом `MangaApi`; UI зависит от трейта, а не от reqwest
   (моки, тесты, смена сервиса).
 - До подключения реального API используется `MockMangaApi` с тестовыми данными.
+- Работа с ключом — только через `secrets::SecretStore`; единственное место `expose_secret()`
+  для построения заголовка/записи — `api::AuthenticatedClient` и бэкенды хранилища.
 
-## Потоки данных 🚧
+## Экраны и навигация (этап 2) ✅
+
+```mermaid
+flowchart TD
+  START[Старт] -->|settings.toml: secret_backend| OB[Onboarding: ввод ключа]
+  OB -->|ключ валиден + сохранён| SAVED[Ключ сохранён\nэтап 3: Library]
+  OB -->|хранилище недоступно| CHOICE[Выбор хранилища §6.2]
+  CHOICE -->|Повторить| OB
+  CHOICE -->|Зашифрованный файл\nтолько Linux| OB2[Onboarding с passphrase_file:\nключ + фраза дважды]
+  CHOICE -->|Не сохранять| OB3[Onboarding с session]
+  OB2 -->|settings.toml: passphrase_file| OB
+  OB3 -->|settings.toml: session| OB
+```
+
+Корневой вид `AppView` (main.rs) наблюдает за сущностями экранов через `cx.observe`:
+
+- `OnboardingView` сообщил `StorageUnavailable` → экран выбора хранилища;
+- `StorageChoiceView` зафиксировал `choice` → `apply_backend`: запись `secret_backend`
+  в `settings.toml`, пересоздание `MockMangaApi` и `OnboardingView` с новым бэкендом.
+
+Поля ввода (`InputState`) создаются лениво в `render` (нужен `&mut Window`), поэтому
+экраны можно пересоздавать без окна; «Забыл пароль» обнуляет сущности полей.
+
+## Потоки данных
 
 ```mermaid
 flowchart LR
@@ -53,21 +82,34 @@ flowchart LR
   Secrets[secrets::SecretStore] -->|SecretString| API
 ```
 
-## Модель потоков 🚧
+Реализовано (этап 2): UI → `MangaApi::validate_key` → `SecretString`; хранение —
+`secrets/`. Остальное — этапы 4–5.
 
-- Блокирующие операции (keyring, декодирование изображений, дисковый кэш) —
-  `cx.background_executor().spawn(...)`.
-- reqwest-фьючерсы оборачиваются в `async_compat::Compat` (исполнитель GPUI).
+## Модель потоков
+
+- Блокирующие операции (keyring, age-шифрование, декодирование изображений, дисковый
+  кэш) — фоновый executor: `cx.spawn(async move |this, cx| ...)` с блокирующим телом
+  (этап 2) либо `cx.background_executor().spawn(...)` (этапы 4–5).
+- reqwest-фьючерсы (`ValidateKeyFuture`) уже завёрнуты в `async_compat::Compat` —
+  исполняются на исполнителе GPUI.
 - Состояние UI меняется только через `cx.spawn` + `entity.update(...)` на главном потоке.
-- Параллельные загрузки страниц ограничиваются `Semaphore` (4–6).
+- Параллельные загрузки страниц ограничиваются `Semaphore` (4–6) — этап 5.
 - Отмена: при выходе из экрана незавершённые загрузки отменяются (drop задач).
+
+Паттерн GPUI 0.3 (важно): `cx.spawn(async move |this, cx| { ... })` — асинхронное
+замыкание, а не замыкание, возвращающее async-блок; `&mut Window` в захватах не
+используется (требует `'static`).
 
 ## Различия платформ
 
 | Что                | Linux                              | Windows                          |
 | ------------------ | ---------------------------------- | -------------------------------- |
 | Хранилище ключа    | Secret Service (keyring)           | Credential Manager               |
-| Запасное хранилище | `passphrase_file` (age, раздел 6.2 `AGENTS.md`) | нет (только сообщение и «Повторить») |
+| Запасное хранилище | `passphrase_file` (age, раздел 6.2 `AGENTS.md`) | нет (только «Повторить» / «Не сохранять») |
 | Платформа UI       | Wayland / X11                      | Win32                            |
+
+Весь код `passphrase_file` — под `#[cfg(target_os = "linux")]`; на Windows модуль не
+компилируется. Match'и по `SecretBackend`/`MockBackend` исчерпывающи на обеих ОС
+(`#[cfg(not(target_os = "linux"))]`-ветки).
 
 macOS не поддерживается: код под `cfg(target_os = "macos")` не добавляется.

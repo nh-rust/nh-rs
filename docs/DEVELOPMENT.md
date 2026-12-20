@@ -57,6 +57,36 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
 cargo tree -d        # дублей gpui быть не должно
 ```
 
+## Тесты
+
+Dev-зависимости: `wiremock` (mock HTTP-сервер) и `tokio` (runtime для `#[tokio::test]`;
+wiremock требует tokio-контекст). Реальных ключей в тестах и фикстурах нет — только
+заведомо фейковые строки (`MOCK_API_KEY`, `TEST_KEY`, `FAKE_KEY`).
+
+Где что проверяется:
+
+| Модуль                | Тесты                                                                  |
+| --------------------- | ---------------------------------------------------------------------- |
+| `api::client`         | wiremock: 200 / 401 / 403 / 429 ± `Retry-After` / таймаут / отказ соединения / битый JSON / 422 |
+| `api`, `secrets`      | утечки: ключ не попадает в `Debug`/`Display` моделей и ошибок           |
+| `secrets::passphrase_file` | круговой age-тест, неверная фраза, minLength, права 0600, отсутствие открытого ключа в файле, удаление |
+| `settings`            | serde roundtrip, defaults, атомарная запись                             |
+
+Запуск всего: `cargo test` (28 тестов на этапе 2).
+
+### Проверка Windows-веток без Windows-машины
+
+Код под `cfg(target_os)` обязан компилироваться на обеих ОС. На Linux-машине без
+Windows-тулчейна:
+
+- `cargo check --target x86_64-pc-windows-gnu` требует `mingw-w64-gcc` (не входит
+  в системные пакеты Arch/Ubuntu по умолчанию);
+- альтернатива — ручной review: все match'и по типам с cfg-ветками
+  (`SecretBackend`, `MockBackend`) должны быть исчерпывающи на каждой ОС
+  (пара `#[cfg(target_os = "linux")]` / `#[cfg(not(target_os = "linux"))]`).
+
+Факт проверки фиксируется в `PROGRESS.md` («Windows не проверено», если тулчейна нет).
+
 ## Версии GPUI
 
 GPUI до 1.0 и ломает API между версиями — крейты пиноятся точно (`=x.y.z`).
@@ -95,8 +125,23 @@ GPUI до 1.0 и ломает API между версиями — крейты �
 
 1. Создать модуль в `src/ui/`.
 2. Состояние экрана — entity; изменения только через `cx.spawn` + `entity.update(...)`.
-3. Блокирующие операции — `cx.background_executor().spawn(...)`; reqwest — через
-   `async_compat::Compat` (см. `docs/ARCHITECTURE.md`).
+3. Блокирующие операции (keyring, age, декодирование) — фоновый executor; reqwest —
+   через `async_compat::Compat` (см. `docs/ARCHITECTURE.md`).
+
+Паттерны GPUI 0.3 (выучены на этапе 2, иначе не компилируется):
+
+- Spawn — **асинхронное замыкание**: `cx.spawn(async move |this, cx| { ... }).detach()`,
+  никогда не замыкание, возвращающее async-блок. Захваты должны быть `'static`:
+  `&mut Window` не захватывать (копируйте нужные данные до spawn).
+- Поля ввода (`InputState::new(window, cx)`) требуют `&mut Window` — создавайте их
+  лениво в `Render::render`, тогда конструктор экрана не зависит от окна и entity
+  можно пересоздавать (например, при смене бэкенда хранилища).
+- Связь экранов — `cx.observe(&entity, handler).detach()` в конструкторе корневого
+  вида; обработчик получает `&mut Root`, сущность и контекст. Для мутации чужого
+  состояния используйте `entity.update(cx, ...)`, а не `read(...)` + take.
+- Кнопки gpui-component: `Button::primary()` требует `use gpui_component::button::ButtonVariants as _;`,
+  `Button::disabled()` — `use gpui_component::Disableable as _;`.
+- Корень окна — `Root::new(view, window, cx)` из `gpui_component::Root`.
 
 ## Типичные проблемы
 

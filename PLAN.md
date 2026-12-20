@@ -49,19 +49,19 @@
 **Цель:** API-ключ вводится при первом запуске и безопасно хранится (keyring; для Linux — запасной вариант).
 
 **Задачи:**
-- [ ] Модуль `secrets/`: трейт `SecretStore`, бэкенд keyring (Linux Secret Service / Windows Credential Manager)
-- [ ] Запасное хранилище `passphrase_file` (только Linux, age + парольная фраза, раздел 6.2)
-- [ ] Режим `session` (ключ только в памяти, zeroize)
-- [ ] Экраны Onboarding (маскированный ввод, проверка `GET /user/profile`) и выбора хранилища
-- [ ] `settings.toml`: `secret_backend`, несекретные настройки
-- [ ] Тесты: ключ не попадает в Debug/Display/логи; круговой тест age; права 0600
-- [ ] Всё на `MockMangaApi`
-- [ ] Коммит и тег `stage-2`
+- [x] Модуль `secrets/`: трейт `SecretStore`, бэкенд keyring (Linux Secret Service / Windows Credential Manager)
+- [x] Запасное хранилище `passphrase_file` (только Linux, age + парольная фраза, раздел 6.2)
+- [x] Режим `session` (ключ только в памяти, zeroize)
+- [x] Экраны Onboarding (маскированный ввод, проверка `GET /user/profile`) и выбора хранилища
+- [x] `settings.toml`: `secret_backend`, несекретные настройки
+- [x] Тесты: ключ не попадает в Debug/Display/логи; круговой тест age; права 0600
+- [x] Всё на `MockMangaApi`
+- [x] Коммит и тег `stage-2`
 
 **Критерии готовности этапа:**
-- [ ] Ключ вводится, проверяется и сохраняется; «Выйти» удаляет ключ
-- [ ] Тесты secrets проходят
-- [ ] Общий Definition of Done
+- [x] Ключ вводится, проверяется и сохраняется («Выйти» — UI, этап 6; `SecretStore::delete` готов)
+- [x] Тесты secrets проходят
+- [x] Общий Definition of Done
 
 **Зависимости:** этап 1
 **Риски и вопросы:** доступность Secret Service на машине разработки.

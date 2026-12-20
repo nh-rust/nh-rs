@@ -8,7 +8,7 @@
 ![GPUI](https://img.shields.io/badge/GUI-GPUI-5B8DEF?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-lightgrey?style=for-the-badge)
 ![API](https://img.shields.io/badge/API-nhentai%20v2-ED2553?style=for-the-badge)
-![Stage](https://img.shields.io/badge/Stage-1%2F10-blue?style=for-the-badge)
+![Stage](https://img.shields.io/badge/Stage-2%2F10-blue?style=for-the-badge)
 ![Status](https://img.shields.io/badge/Status-in%20development-yellow?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 ![Audience](https://img.shields.io/badge/Service%20content-18%2B-critical?style=for-the-badge)
@@ -22,7 +22,8 @@
 
 Легенда: ✅ реализовано · 🚧 в работе · 🗓️ запланировано
 
-- 🚧 Первый запуск: ввод и проверка API-ключа, безопасное хранение (keyring)
+- ✅ Первый запуск: ввод и проверка API-ключа, безопасное хранение (keyring; Linux —
+  запасной вариант: зашифрованный файл с парольной фразой)
 - 🚧 Каталог и поиск, пагинация
 - 🚧 Страница тайтла и ридер
 - 🚧 Настройки: смена ключа, выход, темы
@@ -36,7 +37,7 @@
 | ---- | ----------------------------- | ------ |
 | 0    | Bootstrap                     | ✅     |
 | 1    | Spike                         | ✅     |
-| 2    | Секреты и Onboarding          | 🟡     |
+| 2    | Секреты и Onboarding          | ✅     |
 | 3    | Каркас приложения на моках    | ⬜     |
 | 4    | Реальный API                  | ⬜     |
 | 5    | Ридер и кэш изображений       | ⬜     |
@@ -52,7 +53,7 @@
 
 Ключ получается на стороне сервиса nhentai и вводится при первом запуске приложения;
 он проверяется запросом `GET /user/profile` и хранится в системном хранилище
-(подробности — в [docs/SECURITY.md](docs/SECURITY.md)). Реализация — этап 2.
+(подробности — в [docs/SECURITY.md](docs/SECURITY.md)).
 
 ## 🔐 Безопасность
 
