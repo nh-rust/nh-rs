@@ -1,13 +1,12 @@
 //! nh-rs — desktop manga viewer for the nhentai API (Rust + GPUI).
 //!
-//! Этап 2: Onboarding — ввод и проверка API-ключа на `MockMangaApi`,
-//! сохранение в выбранное хранилище (keyring / passphrase_file / session).
-//! Экраны: §6, §6.2 `AGENTS.md`.
+//! Этап 3: каркас приложения на моках. Экраны (§3 `AGENTS.md`):
+//! - Onboarding (§6/§6.2): ввод API-ключа, выбор хранилища при ошибке keyring;
+//! - Library (этап 3): каталог галерей с поиском (`MockMangaApi`);
+//! - Details (этап 3): страница тайтла (список страниц галереи).
 //!
-//! Потоки экранов:
-//! - Onboarding → (хранилище недоступно) → StorageChoice;
-//! - StorageChoice → выбор записывается в `settings.toml` (§6.2) →
-//!   Onboarding пересоздаётся с новым бэкендом.
+//! Навигация: Onboarding → Library → Details → Library. Состояние экранов —
+//! entities; переходы через `cx.observe` + `entity.update` (раздел 7).
 #![allow(dead_code)] // Этапы 3–10: код добавляется наперёд и подключается по этапам.
 
 use gpui::prelude::*;
@@ -22,23 +21,32 @@ mod ui;
 
 use crate::api::mock::{MockBackend, MockMangaApi, arc_mock};
 use crate::settings::{SecretBackend, Settings};
+use crate::ui::details::DetailsView;
+use crate::ui::library::LibraryView;
 use crate::ui::onboarding::{OnboardingOutcome, OnboardingView, StorageChoiceView};
 
-/// Корневой вид приложения: переключает экраны Onboarding / выбор хранилища.
+/// Корневой вид приложения: переключает экраны приложения.
 struct AppView {
-    #[allow(dead_code)] // Этап 3: API нужен экранам Library/Details.
     api: std::sync::Arc<MockMangaApi>,
     screen: Screen,
     onboarding: Entity<OnboardingView>,
     storage_choice: Entity<StorageChoiceView>,
+    /// Экран каталога (создаётся при первом показе, окно нужно ListState).
+    library: Option<Entity<LibraryView>>,
+    /// Экран деталей (создаётся при открытии галереи).
+    details: Option<Entity<DetailsView>>,
 }
 
-/// Экраны приложения (этап 2).
+/// Экраны приложения (этапы 2–3).
 enum Screen {
     /// Ввод API-ключа.
     Onboarding,
     /// Выбор хранилища при ошибке keyring (§6.2).
     StorageChoice,
+    /// Каталог галерей (этап 3).
+    Library,
+    /// Страница тайтла (этап 3).
+    Details,
 }
 
 impl AppView {
@@ -59,6 +67,8 @@ impl AppView {
             screen: Screen::Onboarding,
             onboarding,
             storage_choice,
+            library: None,
+            details: None,
         }
     }
 
@@ -69,6 +79,10 @@ impl AppView {
     ) {
         if this.onboarding.read(cx).outcome() == Some(OnboardingOutcome::StorageUnavailable) {
             this.screen = Screen::StorageChoice;
+            cx.notify();
+        } else if this.onboarding.read(cx).outcome() == Some(OnboardingOutcome::KeySaved) {
+            // Ключ сохранён → каталог (этап 3).
+            this.screen = Screen::Library;
             cx.notify();
         }
     }
@@ -103,6 +117,31 @@ impl AppView {
         self.screen = Screen::Onboarding;
         cx.notify();
     }
+
+    /// Открывает галерею (экран Details, этап 3).
+    fn open_gallery(&mut self, gallery: crate::api::models::Gallery, cx: &mut Context<Self>) {
+        let details = cx.new(|_cx| DetailsView::new(gallery));
+        // «Назад» на экране деталей → notify → возвращаемся в Library.
+        cx.observe(&details, Self::on_details_notify).detach();
+        self.details = Some(details);
+        self.screen = Screen::Details;
+        cx.notify();
+    }
+
+    /// Details сообщил «Назад» → экран Library.
+    fn on_details_notify(
+        this: &mut AppView,
+        entity: Entity<DetailsView>,
+        cx: &mut Context<AppView>,
+    ) {
+        if entity.read(cx).back_requested() {
+            entity.update(cx, |view, _| {
+                view.take_back();
+            });
+            this.screen = Screen::Library;
+            cx.notify();
+        }
+    }
 }
 
 /// Mock-бэкенд по выбору из настроек.
@@ -121,7 +160,7 @@ fn mock_backend_for(backend: SecretBackend) -> MockBackend {
 }
 
 impl Render for AppView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         match self.screen {
             Screen::Onboarding => div().size_full().child(self.onboarding.clone()).child(
                 // Отладочная кнопка: позволяет показать экран выбора
@@ -141,6 +180,52 @@ impl Render for AppView {
                         cx.notify();
                     })),
             ),
+            Screen::Library => {
+                // ListState требует `&mut Window` — создаём лениво при первом показе.
+                if self.library.is_none() {
+                    let library = cx.new(|cx| LibraryView::new(window, cx));
+                    // Открытие галереи (клик/Enter) → экран Details.
+                    let list = library.read(cx).list().clone();
+                    cx.subscribe(&list, Self::on_list_event).detach();
+                    self.library = Some(library);
+                }
+                div()
+                    .size_full()
+                    .child(self.library.clone().expect("library set"))
+            }
+            Screen::Details => div()
+                .size_full()
+                .child(self.details.clone().expect("details set")),
+        }
+    }
+}
+
+impl AppView {
+    /// Подписка на `ListEvent` из списка галерей: выбор → Details.
+    ///
+    /// `ix.row` — индекс видимой строки (поиск и пагинация меняют
+    /// видимость), поэтому галерея берётся из делегата с учётом страницы,
+    /// а не из полного списка моков.
+    fn on_list_event(
+        this: &mut AppView,
+        _list: Entity<gpui_component::list::ListState<crate::ui::library::GalleryDelegate>>,
+        event: &gpui_component::list::ListEvent,
+        cx: &mut Context<AppView>,
+    ) {
+        if let gpui_component::list::ListEvent::Confirm(ix) = event {
+            let gallery = this.library.as_ref().and_then(|lib| {
+                lib.read(cx)
+                    .list()
+                    .read(cx)
+                    .delegate()
+                    .gallery_at(ix.row)
+                    .cloned()
+            });
+            if let Some(gallery) = gallery {
+                this.open_gallery(gallery, cx);
+            } else {
+                tracing::warn!(row = ix.row, "строка списка не найдена в делегате");
+            }
         }
     }
 }
@@ -159,7 +244,7 @@ fn main() {
             gpui_component::init(cx);
             cx.open_window(
                 WindowOptions {
-                    window_bounds: Some(WindowBounds::centered(None, size(px(480.), px(420.)), cx)),
+                    window_bounds: Some(WindowBounds::centered(None, size(px(560.), px(640.)), cx)),
                     ..Default::default()
                 },
                 |window, cx| {

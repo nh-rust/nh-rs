@@ -8,7 +8,7 @@
 ![GPUI](https://img.shields.io/badge/GUI-GPUI-5B8DEF?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-lightgrey?style=for-the-badge)
 ![API](https://img.shields.io/badge/API-nhentai%20v2-ED2553?style=for-the-badge)
-![Stage](https://img.shields.io/badge/Stage-2%2F10-blue?style=for-the-badge)
+![Stage](https://img.shields.io/badge/Stage-3%2F10-blue?style=for-the-badge)
 ![Status](https://img.shields.io/badge/Status-in%20development-yellow?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 ![Audience](https://img.shields.io/badge/Service%20content-18%2B-critical?style=for-the-badge)
@@ -24,8 +24,8 @@
 
 - ✅ Первый запуск: ввод и проверка API-ключа, безопасное хранение (keyring; Linux —
   запасной вариант: зашифрованный файл с парольной фразой)
-- 🚧 Каталог и поиск, пагинация
-- 🚧 Страница тайтла и ридер
+- 🚧 Каталог и поиск, пагинация (интерфейс готов, работает на моках; реальный API — этап 4)
+- 🚧 Страница тайтла (на моках) и ридер (этап 5)
 - 🚧 Настройки: смена ключа, выход, темы
 - 🗓️ Теги, авторы, группы, пользовательские фильтры
 - 🗓️ Закладки, история чтения, оффлайн-кэш, RTL-режим
@@ -38,8 +38,8 @@
 | 0    | Bootstrap                     | ✅     |
 | 1    | Spike                         | ✅     |
 | 2    | Секреты и Onboarding          | ✅     |
-| 3    | Каркас приложения на моках    | ⬜     |
-| 4    | Реальный API                  | ⬜     |
+| 3    | Каркас приложения на моках    | ✅     |
+| 4    | Реальный API                  | 🟡     |
 | 5    | Ридер и кэш изображений       | ⬜     |
 | 6    | Настройки и полировка ядра    | ⬜     |
 | 7    | Теги, авторы, группы, фильтры | ⬜     |

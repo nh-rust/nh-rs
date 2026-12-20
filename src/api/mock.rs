@@ -88,9 +88,11 @@ pub fn validate_key_sync(_api: &MockMangaApi, key: &SecretString) -> Result<bool
     }
 }
 
-/// Заглушки галерей для экранов Library/Details (этап 3).
+/// Моки галерей для экранов Library/Details (этап 3): 30 нейтральных записей
+/// (пагинация по 25 — как в реальном API: две страницы). Контента реального
+/// сервиса нет (раздел 16 `AGENTS.md`).
 pub fn mock_galleries() -> Vec<Gallery> {
-    (1..=3)
+    (1..=30)
         .map(|id| Gallery {
             id,
             title: format!("Gallery {id} (mock)"),

@@ -5,10 +5,10 @@
 
 ## Текущее состояние
 
-Этап 2 (секреты и Onboarding): реализованы `secrets/` (keyring, `passphrase_file`,
-session), `api/` (треит `MangaApi`, `MockMangaApi`, `NhentaiClient` с проверкой ключа),
-`settings.rs` (toml без секретов), экраны Onboarding и выбора хранилища. Приложение
-работает на моках; реальный API подключается на этапе 4, ридер — на этапе 5.
+Этап 3 (каркас на моках): к этапу 2 (`secrets/`, `api/`, `settings.rs`, Onboarding)
+добавлены экраны Library (каталог с поиском и пагинацией) и Details (страница
+тайтла); навигация Onboarding → Library → Details → Library. Приложение работает
+на моках (`MockMangaApi`); реальный API подключается на этапе 4, ридер — на этапе 5.
 
 ## Структура модулей
 
@@ -32,8 +32,8 @@ src/
   ui/
     mod.rs           ✅
     onboarding.rs    ✅ OnboardingView (ввод ключа), StorageChoiceView (выбор бэкенда)
-    library.rs       🚧 этап 3: каталог / поиск
-    details.rs       🚧 этап 3: страница тайтла
+    library.rs       ✅ LibraryView + GalleryDelegate: каталог, поиск, пагинация (этап 3)
+    details.rs       ✅ DetailsView: страница тайтла (этап 3)
     reader.rs        🚧 этап 5: ридер
     components.rs    🚧 общие виджеты
 ```
@@ -46,28 +46,36 @@ src/
 - Работа с ключом — только через `secrets::SecretStore`; единственное место `expose_secret()`
   для построения заголовка/записи — `api::AuthenticatedClient` и бэкенды хранилища.
 
-## Экраны и навигация (этап 2) ✅
+## Экраны и навигация (этапы 2–3) ✅
 
 ```mermaid
 flowchart TD
   START[Старт] -->|settings.toml: secret_backend| OB[Onboarding: ввод ключа]
-  OB -->|ключ валиден + сохранён| SAVED[Ключ сохранён\nэтап 3: Library]
+  OB -->|ключ валиден + сохранён| LIB[Library: каталог,\nпоиск, пагинация]
   OB -->|хранилище недоступно| CHOICE[Выбор хранилища §6.2]
   CHOICE -->|Повторить| OB
   CHOICE -->|Зашифрованный файл\nтолько Linux| OB2[Onboarding с passphrase_file:\nключ + фраза дважды]
   CHOICE -->|Не сохранять| OB3[Onboarding с session]
   OB2 -->|settings.toml: passphrase_file| OB
   OB3 -->|settings.toml: session| OB
+  LIB -->|ListEvent::Confirm\nклик / Enter| DET[Details: страница тайтла]
+  DET -->|кнопка «Назад»| LIB
 ```
 
 Корневой вид `AppView` (main.rs) наблюдает за сущностями экранов через `cx.observe`:
 
 - `OnboardingView` сообщил `StorageUnavailable` → экран выбора хранилища;
+- `OnboardingView` сообщил `KeySaved` → экран Library;
 - `StorageChoiceView` зафиксировал `choice` → `apply_backend`: запись `secret_backend`
-  в `settings.toml`, пересоздание `MockMangaApi` и `OnboardingView` с новым бэкендом.
+  в `settings.toml`, пересоздание `MockMangaApi` и `OnboardingView` с новым бэкендом;
+- `DetailsView` зафиксировал «Назад» → экран Library.
+
+Открытие галереи — через `cx.subscribe` на `ListState`: `ListEvent::Confirm(ix)` →
+`GalleryDelegate::gallery_at(ix.row)` (индекс с учётом поиска и страницы) → Details.
 
 Поля ввода (`InputState`) создаются лениво в `render` (нужен `&mut Window`), поэтому
 экраны можно пересоздавать без окна; «Забыл пароль» обнуляет сущности полей.
+`LibraryView` тоже создаётся лениво в `render` (его `ListState` требует окно).
 
 ## Потоки данных
 
@@ -82,8 +90,10 @@ flowchart LR
   Secrets[secrets::SecretStore] -->|SecretString| API
 ```
 
-Реализовано (этап 2): UI → `MangaApi::validate_key` → `SecretString`; хранение —
-`secrets/`. Остальное — этапы 4–5.
+Реализовано (этапы 2–3): UI → `MangaApi::validate_key` → `SecretString`; хранение —
+`secrets/`; Library/Details читают мок-галереи (`api::mock::mock_galleries`) напрямую —
+методы трейта `MangaApi` для каталога/поиска/деталей и их реализация на `NhentaiClient`
+добавляются на этапе 4 (тогда делегат Library переключится на трейт). Остальное — этапы 4–5.
 
 ## Модель потоков
 

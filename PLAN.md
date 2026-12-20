@@ -71,15 +71,15 @@
 **Цель:** Navigation Library → Details работает на тестовых данных.
 
 **Задачи:**
-- [ ] Трейт `MangaApi` и `MockMangaApi` с тестовыми данными
-- [ ] Серdes-модели (`Gallery`, `Pagination`, `Page`, теги)
-- [ ] Экраны Library (каталог/поиск, пагинация) и Details (обложка, описание, список страниц)
-- [ ] Навигация между экранами, состояния UI через `cx.spawn` + `entity.update`
-- [ ] Коммит и тег `stage-3`
+- [x] Трейт `MangaApi` и `MockMangaApi` с тестовыми данными (сделаны на этапе 2 наперёд)
+- [x] Серdes-модели (`Gallery`, `Page` — есть с этапа 2; `Pagination`/теги — этап 4 с реальным API)
+- [x] Экраны Library (каталог/поиск, пагинация по 25) и Details (описание, список страниц)
+- [x] Навигация между экранами (`cx.observe` + `cx.subscribe` на `ListEvent`)
+- [x] Коммит и тег `stage-3`
 
 **Критерии готовности этапа:**
-- [ ] Навигация работает на моках
-- [ ] Общий Definition of Done
+- [x] Навигация работает на моках (Onboarding → Library → Details → Library)
+- [x] Общий Definition of Done
 
 **Зависимости:** этап 2
 

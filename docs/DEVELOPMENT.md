@@ -71,8 +71,9 @@ wiremock требует tokio-контекст). Реальных ключей �
 | `api`, `secrets`      | утечки: ключ не попадает в `Debug`/`Display` моделей и ошибок           |
 | `secrets::passphrase_file` | круговой age-тест, неверная фраза, minLength, права 0600, отсутствие открытого ключа в файле, удаление |
 | `settings`            | serde roundtrip, defaults, атомарная запись                             |
+| `ui::library`         | пагинация делегата (границы страниц), поиск с сбросом страницы, `gallery_at` с учётом страницы |
 
-Запуск всего: `cargo test` (28 тестов на этапе 2).
+Запуск всего: `cargo test` (31 тест на этапе 3).
 
 ### Проверка Windows-веток без Windows-машины
 
@@ -142,6 +143,25 @@ GPUI до 1.0 и ломает API между версиями — крейты �
 - Кнопки gpui-component: `Button::primary()` требует `use gpui_component::button::ButtonVariants as _;`,
   `Button::disabled()` — `use gpui_component::Disableable as _;`.
 - Корень окна — `Root::new(view, window, cx)` из `gpui_component::Root`.
+
+Паттерны gpui-component `List` (выучены на этапе 3):
+
+- Элементы: `ListItem` — `gpui_component::list::ListItem` (модуля `list_item` в
+  реэкспортах нет); `IndexPath` — `gpui_component::IndexPath`; `v_flex`/`h_flex` —
+  `gpui_component::{v_flex, h_flex}` (реэкспорт `gpui_base`).
+- Список: `ListState::new(delegate, window, cx)` (нужно `&mut Window` — создавайте
+  лениво в `render`); `.searchable(true)` добавляет встроенное поле поиска,
+  `.selectable(true)` — выбор; элемент — `gpui_component::list::List::new(&state)`.
+- Все элементы списка должны быть **одной высоты** (задавайте `.h(ROW_HEIGHT)`);
+  делегат: `items_count`, `render_item(IndexPath, ...)`, `perform_search(&str, ...) -> Task<()>`,
+  `set_selected_index`, `item_accessibility_label`.
+- События списка — через `cx.subscribe(&list_entity, handler)`: обработчик
+  `(this, Entity<ListState<D>>, &ListEvent, &mut Context<Self>)` — **4 аргумента,
+  без `&mut Window`** (`Context::subscribe` не принимает окно).
+- Доступ к делегату: `list_state.delegate()` / `delegate_mut()` (публичные).
+- В тест-модулях не используйте `use super::*` при наличии GPUI-импортов в
+  родительском модуле: макросы `#[test]` упираются в recursion limit. Импортируйте
+  точечно (`use super::GalleryDelegate;`).
 
 ## Типичные проблемы
 
