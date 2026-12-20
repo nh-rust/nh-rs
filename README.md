@@ -1,3 +1,95 @@
-# nh-rs
+<div align="center">
 
-Нативный клиент для nhentai написанный на rust и GPUI. Позволяет удобно просматривать мангу, скачивать и отслеживать любимых авторов. 
+# 📖 nh-rs
+
+**Быстрый десктопный клиент для просмотра галерей через API nhentai — Rust + GPUI**
+
+![Rust](https://img.shields.io/badge/Rust-stable-orange?style=for-the-badge&logo=rust&logoColor=white)
+![GPUI](https://img.shields.io/badge/GUI-GPUI-5B8DEF?style=for-the-badge)
+![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-lightgrey?style=for-the-badge)
+![API](https://img.shields.io/badge/API-nhentai%20v2-ED2553?style=for-the-badge)
+![Stage](https://img.shields.io/badge/Stage-0%2F10-blue?style=for-the-badge)
+![Status](https://img.shields.io/badge/Status-in%20development-yellow?style=for-the-badge)
+![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
+![Audience](https://img.shields.io/badge/Service%20content-18%2B-critical?style=for-the-badge)
+
+</div>
+
+> ⚠️ Неофициальный клиент: не связан с сервисом, не хранит и не распространяет контент.
+> Контент сервиса предназначен для совершеннолетних (18+).
+
+## ✨ Возможности
+
+Легенда: ✅ реализовано · 🚧 в работе · 🗓️ запланировано
+
+- 🚧 Первый запуск: ввод и проверка API-ключа, безопасное хранение (keyring)
+- 🚧 Каталог и поиск, пагинация
+- 🚧 Страница тайтла и ридер
+- 🚧 Настройки: смена ключа, выход, темы
+- 🗓️ Теги, авторы, группы, пользовательские фильтры
+- 🗓️ Закладки, история чтения, оффлайн-кэш, RTL-режим
+- 🗓️ Выгрузка манги, отслеживание авторов и групп
+
+## 🚦 Статус разработки
+
+| Этап | Название                      | Статус |
+| ---- | ----------------------------- | ------ |
+| 0    | Bootstrap                     | ✅     |
+| 1    | Spike                         | 🟡     |
+| 2    | Секреты и Onboarding          | ⬜     |
+| 3    | Каркас приложения на моках    | ⬜     |
+| 4    | Реальный API                  | ⬜     |
+| 5    | Ридер и кэш изображений       | ⬜     |
+| 6    | Настройки и полировка ядра    | ⬜     |
+| 7    | Теги, авторы, группы, фильтры | ⬜     |
+| 8    | Закладки и режимы чтения      | ⬜     |
+| 9    | Выгрузка и отслеживание       | ⬜     |
+| 10   | Релиз                         | ⬜     |
+
+Подробности — в [PROGRESS.md](PROGRESS.md) и [PLAN.md](PLAN.md).
+
+## 🔑 Первый запуск и API-ключ
+
+Ключ получается на стороне сервиса nhentai и вводится при первом запуске приложения;
+он проверяется запросом `GET /user/profile` и хранится в системном хранилище
+(подробности — в [docs/SECURITY.md](docs/SECURITY.md)). Реализация — этап 2.
+
+## 🔐 Безопасность
+
+API-ключ не хранится в открытом виде: Windows — Credential Manager, Linux — Secret
+Service; для Linux предусмотрен запасной вариант — файл, зашифрованный парольной фразой
+(формат age). Ключ не логируется и не попадает в настройки/кэш.
+Подробнее — [docs/SECURITY.md](docs/SECURITY.md).
+
+## 🛠 Сборка из исходников
+
+<details>
+<summary>Кратко</summary>
+
+```bash
+git clone https://github.com/skadi-project/unnamed.git
+cd unnamed
+cargo run
+```
+
+Системные зависимости (Linux/Windows) и подробные проверки —
+в [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+
+</details>
+
+## 📚 Документация
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — архитектура и потоки данных
+- [docs/API.md](docs/API.md) — эндпоинты и модели API
+- [docs/SECURITY.md](docs/SECURITY.md) — хранение ключа и модель угроз
+- [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) — сборка и окружение
+- [PLAN.md](PLAN.md) · [PROGRESS.md](PROGRESS.md) · [CHANGELOG.md](CHANGELOG.md)
+
+## 📄 Лицензия
+
+Проект распространяется по лицензии MIT — см. [LICENSE](LICENSE).
+
+## 🙏 Благодарности
+
+- [GPUI](https://www.gpui.rs/) — UI-фреймворк
+- [gpui-component](https://github.com/longbridge/gpui-component) — библиотека компонентов
