@@ -39,6 +39,20 @@ pub enum ThemeSetting {
     Light,
 }
 
+/// Режим чтения в ридере (этап 8b, §8 `AGENTS.md`).
+///
+/// Выбор записывается в `settings.toml` (это несекретно) и применяется сразу:
+/// переключатели — в шапке ридера.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReaderMode {
+    /// Вертикальная прокрутка всех страниц (по умолчанию, §8).
+    #[default]
+    Continuous,
+    /// Одна страница за раз с кнопками «‹ Назад» / «Далее ›».
+    Page,
+}
+
 /// Пользовательский пресет фильтров (этап 7b, §3 «на все действия»).
 ///
 /// Несекретный: хранится в `settings.toml`. Пока пресет ограничивает выборку
@@ -113,6 +127,12 @@ pub struct Settings {
     pub theme: ThemeSetting,
     /// Пресет фильтров каталога/поиска (этап 7b).
     pub filters: Filters,
+    /// Режим чтения в ридере (этап 8b).
+    pub reader_mode: ReaderMode,
+    /// RTL-режим (этап 8b): в постраничном режиме порядок кнопок навигации
+    /// разворачивается (справа налево). В вертикальной прокрутке направление
+    /// не проявляется (см. `docs/USER_GUIDE.md`).
+    pub reader_rtl: bool,
 }
 
 /// Ошибка записи настроек.
@@ -179,6 +199,17 @@ impl Settings {
         let text = toml::to_string_pretty(self)
             .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
         atomic_write(&path, text.as_bytes()).map_err(SaveError)
+    }
+
+    /// Записывает настройки режимов чтения (этап 8b): читает текущий
+    /// `settings.toml`, меняет `reader_mode` / `reader_rtl` и сохраняет.
+    /// Переключатели в шапке ридера вызывают это — применяется сразу и
+    /// переживает перезапуск.
+    pub fn save_reader_settings(mode: ReaderMode, rtl: bool) -> Result<(), SaveError> {
+        let mut settings = Self::load();
+        settings.reader_mode = mode;
+        settings.reader_rtl = rtl;
+        settings.save()
     }
 }
 
@@ -249,6 +280,8 @@ mod tests {
             secret_backend: SecretBackend::Session,
             theme: ThemeSetting::Light,
             filters: Filters::default(),
+            reader_mode: ReaderMode::default(),
+            reader_rtl: false,
         };
         let text = toml::to_string_pretty(&settings).unwrap();
         assert!(text.contains("session"));
@@ -264,6 +297,33 @@ mod tests {
         assert_eq!(settings.secret_backend, SecretBackend::Keyring);
         assert_eq!(settings.theme, ThemeSetting::Dark);
         assert_eq!(settings.filters, Filters::default());
+        assert_eq!(settings.reader_mode, ReaderMode::Continuous);
+        assert!(!settings.reader_rtl);
+    }
+
+    /// Режимы чтения (этап 8b): переживают TOML roundtrip.
+    #[test]
+    fn reader_settings_survive_toml_roundtrip() {
+        let settings = Settings {
+            reader_mode: ReaderMode::Page,
+            reader_rtl: true,
+            ..Default::default()
+        };
+        let text = toml::to_string_pretty(&settings).unwrap();
+        assert!(text.contains("page"));
+        assert!(text.contains("reader_rtl = true"));
+        let back: Settings = toml::from_str(&text).unwrap();
+        assert_eq!(back.reader_mode, ReaderMode::Page);
+        assert!(back.reader_rtl);
+    }
+
+    /// Битое значение режима — ошибка десериализации файла; `Settings::load`
+    /// в этом случае отдаёт значения по умолчанию с warn (ленивая политика:
+    /// приложение не падает из-за настроек).
+    #[test]
+    fn unknown_reader_mode_is_rejected() {
+        let err = toml::from_str::<Settings>("reader_mode = \"diagonal\"\n").unwrap_err();
+        assert!(err.to_string().contains("diagonal"));
     }
 
     /// Пустой пресет не ограничивает выборку (этап 7b).

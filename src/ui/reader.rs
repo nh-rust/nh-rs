@@ -23,6 +23,14 @@
 //! стр. N» из истории чтения — якорь прокрутки списка); при выходе
 //! AppView записывает посещённую страницу в историю чтения
 //! ([`crate::store`], [`history_entry`](ReaderView::history_entry)).
+//!
+//! Этап 8b (§8): два режима чтения — вертикальная прокрутка (как раньше)
+//! и постраничный (одна страница, кнопки «‹ Назад» / «Далее ›», предзагрузка
+//! текущей ±1). Режим и RTL — поля [`ReaderMode`] и `reader_rtl` в
+//! `settings.toml`; переключатели в шапке применяются сразу и сохраняются
+//! ([`Settings::save_reader_settings`]). RTL в
+//! постраничном режиме разворачивает порядок кнопок; в прокрутке направление
+//! не проявляется (см. `docs/USER_GUIDE.md`).
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -35,6 +43,7 @@ use gpui_component::{h_flex, v_flex};
 
 use crate::api::models::{Gallery, PageInfo};
 use crate::images::{DecodedImage, ImageLoaderHandle};
+use crate::settings::{ReaderMode, Settings};
 use crate::ui::theme::current_palette;
 
 /// Страниц к предзагрузке за видимой областью (§8: по умолчанию 3).
@@ -76,6 +85,11 @@ pub struct ReaderView {
     current_page: usize,
     /// Запрошен возврат (AppView забирает через `take_back`).
     back: bool,
+    /// Режим чтения (этап 8b): прокрутка или постранично.
+    mode: ReaderMode,
+    /// RTL-режим (этап 8b): в постраничном режиме разворачивает порядок
+    /// кнопок навигации.
+    rtl: bool,
 }
 
 impl ReaderView {
@@ -84,12 +98,16 @@ impl ReaderView {
     /// `loader` — общий загрузчик изображений (AppView создаёт один на
     /// приложение). `start_page` — страница (1-based), с которой открывается
     /// ридер: «Продолжить со стр. N» из истории чтения (этап 8a); `0` и `1` —
-    /// первая страница. Предзагрузка первой пачки страниц запускается сразу
-    /// вокруг стартовой страницы.
+    /// первая страница. `mode` / `rtl` — настройки чтения из `settings.toml`
+    /// (этап 8b; читает [`Settings`] вызывающий).
+    /// Предзагрузка первой пачки страниц запускается сразу вокруг стартовой
+    /// страницы (в постраничном режиме — текущая ±1).
     pub fn new(
         gallery: Gallery,
         loader: ImageLoaderHandle,
         start_page: usize,
+        mode: ReaderMode,
+        rtl: bool,
         cx: &mut Context<Self>,
     ) -> Self {
         let count = gallery.pages.len();
@@ -106,20 +124,28 @@ impl ReaderView {
             loading: HashSet::new(),
             current_page: start + 1,
             back: false,
+            mode,
+            rtl,
         };
         view.setup_scroll_handler(cx);
         // Открытие с заданной страницы: якорь прокрутки к пункту списка —
         // список резолвит его при первом layout (страницы выше якоря не
-        // рендерятся, прокрутка не «прыгает»).
-        if start > 0 {
+        // рендерятся, прокрутка не «прыгает»). В постраничном режиме список
+        // не рендерится — якорь не нужен.
+        if start > 0 && mode == ReaderMode::Continuous {
             view.list_state.scroll_to(ListOffset {
                 item_ix: start,
                 offset_in_item: px(0.),
             });
         }
-        // Первичная предзагрузка: стартовая страница + следующий экран.
-        let end = start.saturating_add(INITIAL_PRELOAD).min(count);
-        view.schedule_preload(start..end, cx);
+        // Первичная предзагрузка вокруг стартовой страницы.
+        match mode {
+            ReaderMode::Continuous => {
+                let end = start.saturating_add(INITIAL_PRELOAD).min(count);
+                view.schedule_preload(start..end, cx);
+            }
+            ReaderMode::Page => view.preload_page_mode(start, cx),
+        }
         view
     }
 
@@ -167,6 +193,93 @@ impl ReaderView {
     /// Забирает запрос возврата.
     pub fn take_back(&mut self) -> bool {
         std::mem::take(&mut self.back)
+    }
+
+    /// Режим чтения (этап 8b) — для тестов и диагностики.
+    pub fn mode(&self) -> ReaderMode {
+        self.mode
+    }
+
+    /// Предыдущая страница (постраничный режим, этап 8b).
+    pub fn go_prev(&mut self, cx: &mut Context<Self>) {
+        self.goto_page(self.current_page.saturating_sub(1), cx);
+    }
+
+    /// Следующая страница (постраничный режим, этап 8b).
+    pub fn go_next(&mut self, cx: &mut Context<Self>) {
+        self.goto_page(self.current_page + 1, cx);
+    }
+
+    /// Переход на страницу (1-based) с клампингом границ и предзагрузкой
+    /// соседних страниц в постраничном режиме.
+    fn goto_page(&mut self, page: usize, cx: &mut Context<Self>) {
+        let page = page.clamp(1, self.gallery.pages.len().max(1));
+        if page == self.current_page {
+            return;
+        }
+        self.current_page = page;
+        if self.mode == ReaderMode::Page {
+            self.preload_page_mode(page - 1, cx);
+        }
+        cx.notify();
+    }
+
+    /// Страниц к предзагрузке вокруг текущей в постраничном режиме: текущая
+    /// ±1 (этап 8b). Чистая функция — юнит-тестируемая.
+    fn page_mode_preload(ix: usize, count: usize) -> Range<usize> {
+        ix.saturating_sub(1)..(ix + 2).min(count)
+    }
+
+    /// Предзагружает страницы по заданному диапазону (без запаса впереди —
+    /// в постраничном режиме диапазон уже включает ±1).
+    fn preload_range(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
+        for ix in range {
+            self.spawn_load(ix, cx);
+        }
+    }
+
+    /// Предзагрузка постраничного режима: текущая страница ±1 (этап 8b).
+    fn preload_page_mode(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let count = self.gallery.pages.len();
+        let range = Self::page_mode_preload(ix, count);
+        self.preload_range(range, cx);
+    }
+
+    /// Переключает режим чтения (этап 8b): применяется сразу и сохраняется
+    /// в `settings.toml`. При переходе в постраничный режим запускается
+    /// предзагрузка текущей страницы ±1; при возврате к прокрутке список
+    /// якорится на текущую страницу (не сбрасывается на первую).
+    pub fn set_mode(&mut self, mode: ReaderMode, cx: &mut Context<Self>) {
+        self.mode = mode;
+        if let Err(err) = Settings::save_reader_settings(mode, self.rtl) {
+            tracing::warn!(%err, "не удалось сохранить режим чтения — не переживёт перезапуск");
+        }
+        match mode {
+            ReaderMode::Page => {
+                let ix = self.current_page.saturating_sub(1);
+                self.preload_page_mode(ix, cx);
+            }
+            ReaderMode::Continuous => {
+                if self.current_page > 1 {
+                    self.list_state.scroll_to(ListOffset {
+                        item_ix: self.current_page - 1,
+                        offset_in_item: px(0.),
+                    });
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Переключает RTL-режим (этап 8b): сохраняется в `settings.toml`.
+    /// В прокрутке направление не проявляется — влияет только на порядок
+    /// кнопок постраничного режима.
+    pub fn set_rtl(&mut self, rtl: bool, cx: &mut Context<Self>) {
+        self.rtl = rtl;
+        if let Err(err) = Settings::save_reader_settings(self.mode, rtl) {
+            tracing::warn!(%err, "не удалось сохранить RTL-режим — не переживёт перезапуск");
+        }
+        cx.notify();
     }
 
     /// Предзагружает страницы видимой области + [`PRELOAD_PAGES`] впереди.
@@ -235,6 +348,8 @@ impl Render for ReaderView {
         let list_state = self.list_state.clone();
         let weak = cx.weak_entity();
         let palette = current_palette(cx);
+        let mode = self.mode;
+        let rtl = self.rtl;
 
         let header = h_flex()
             .px_4()
@@ -255,18 +370,133 @@ impl Render for ReaderView {
                     .text_sm()
                     .text_color(palette.text_secondary)
                     .child(self.gallery.display_title().to_string()),
+            )
+            // Прокладка: переключатели режимов прижаты к правому краю.
+            .child(div().flex_1())
+            // Режим чтения (этап 8b): применяется сразу и сохраняется.
+            .child(
+                Button::new("reader-mode")
+                    .label(match mode {
+                        ReaderMode::Continuous => "Режим: прокрутка",
+                        ReaderMode::Page => "Режим: постранично",
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let next = match this.mode {
+                            ReaderMode::Continuous => ReaderMode::Page,
+                            ReaderMode::Page => ReaderMode::Continuous,
+                        };
+                        this.set_mode(next, cx);
+                    })),
+            )
+            // RTL (этап 8b): влияет только на порядок кнопок постраничного
+            // режима (в прокрутке направление не проявляется).
+            .child(
+                Button::new("reader-rtl")
+                    .label(if rtl { "RTL: вкл" } else { "RTL: выкл" })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.set_rtl(!this.rtl, cx);
+                    })),
             );
 
-        // Вертикальный flex: шапка сверху, список занимает остаток высоты
-        // (`flex_1` в колонке — это высота, а не ширина).
-        v_flex().size_full().child(header).child(
-            div()
+        // Тело (этап 8b): прокрутка — виртуализированный список;
+        // постранично — одна страница + кнопки навигации.
+        let body: AnyElement = match mode {
+            ReaderMode::Continuous => div()
                 .flex_1()
                 .overflow_hidden()
                 .child(list(list_state, move |ix, window, cx| {
                     render_page(ix, window, cx, &weak)
-                })),
-        )
+                }))
+                .into_any_element(),
+            ReaderMode::Page => {
+                let page = self.render_current_page(cx);
+                let nav = self.render_nav_bar(cx);
+                v_flex()
+                    .flex_1()
+                    .overflow_hidden()
+                    .child(div().flex_1().overflow_hidden().child(page))
+                    .child(nav)
+                    .into_any_element()
+            }
+        };
+
+        v_flex().size_full().child(header).child(body)
+    }
+}
+
+impl ReaderView {
+    /// Текущая страница в постраничном режиме (этап 8b): изображение
+    /// (вписано в область — у `Img` `ObjectFit::Contain` по умолчанию),
+    /// ошибка с «Повторить» или плейсхолдер загрузки.
+    fn render_current_page(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let ix = self.current_page.saturating_sub(1);
+        // Страница вне диапазона (повреждённый кэш) — пустая область.
+        if self.gallery.pages.get(ix).is_none() {
+            return div().into_any_element();
+        }
+        let palette = current_palette(cx);
+
+        if let Some(decoded) = self.pages.get(&ix).cloned() {
+            return div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(img(decoded.image.clone()).max_w_full().max_h_full())
+                .into_any_element();
+        }
+        if let Some(message) = self.errors.get(&ix).cloned() {
+            return div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap_2()
+                .child(div().text_sm().text_color(palette.error).child(message))
+                .child(
+                    Button::new("reader-page-retry")
+                        .label("Повторить")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.errors.remove(&ix);
+                            this.spawn_load(ix, cx);
+                            cx.notify();
+                        })),
+                )
+                .into_any_element();
+        }
+        // Загружается: запустить загрузку текущей страницы (дедупликация
+        // внутри `spawn_load`) и показать плейсхолдер.
+        self.spawn_load(ix, cx);
+        div()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(palette.text_secondary)
+                    .child(format!("Страница {} — загружается…", ix + 1)),
+            )
+            .into_any_element()
+    }
+
+    /// Кнопки навигации постраничного режима (этап 8b). RTL разворачивает
+    /// порядок («справа налево»); границы клампятся в `goto_page`.
+    fn render_nav_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let prev = Button::new("reader-prev")
+            .label("‹ Назад")
+            .on_click(cx.listener(|this, _, _, cx| this.go_prev(cx)));
+        let next = Button::new("reader-next")
+            .label("Далее ›")
+            .on_click(cx.listener(|this, _, _, cx| this.go_next(cx)));
+        let mut bar = h_flex().justify_center().gap_2().px_4().py_2();
+        if self.rtl {
+            bar = bar.child(next).child(prev);
+        } else {
+            bar = bar.child(prev).child(next);
+        }
+        bar.into_any_element()
     }
 }
 
@@ -367,7 +597,7 @@ fn placeholder_height(page: &PageInfo, viewport_width: Pixels) -> Pixels {
 
 #[cfg(test)]
 mod tests {
-    use super::{FALLBACK_PAGE_HEIGHT, ReaderView, placeholder_height};
+    use super::{FALLBACK_PAGE_HEIGHT, ReaderMode, ReaderView, placeholder_height};
     use crate::api::mock::mock_gallery;
     use crate::api::models::PageInfo;
     use crate::images::ImageLoader;
@@ -425,6 +655,22 @@ mod tests {
         assert!(placeholder_height(&page(1000, 1500), px(0.)) >= px(0.));
     }
 
+    /// Диапазон предзагрузки постраничного режима (этап 8b): текущая ±1,
+    /// границы клампятся (чистая функция).
+    #[test]
+    fn page_mode_preload_range() {
+        // Середина: ±1.
+        assert_eq!(ReaderView::page_mode_preload(3, 10), 2..5);
+        // Первая страница: только вперёд.
+        assert_eq!(ReaderView::page_mode_preload(0, 10), 0..2);
+        // Последняя: только назад.
+        assert_eq!(ReaderView::page_mode_preload(9, 10), 8..10);
+        // Одна страница всего.
+        assert_eq!(ReaderView::page_mode_preload(0, 1), 0..1);
+        // Пустой список: пустой диапазон, без паники.
+        assert_eq!(ReaderView::page_mode_preload(0, 0), 0..0);
+    }
+
     /// Ридер в headless-окне (`TestAppContext`): страницы из дискового
     /// кэша загружаются и список рендерится. Поймал бы ошибки пайплайна
     /// отрисовки (list prepaint → `render_page` → `weak.update`) и проверяет
@@ -450,7 +696,14 @@ mod tests {
         }
 
         let (view, cx) = cx.add_window_view(move |_window, cx| {
-            ReaderView::new(gallery.clone(), loader.clone(), 1, cx)
+            ReaderView::new(
+                gallery.clone(),
+                loader.clone(),
+                1,
+                ReaderMode::Continuous,
+                false,
+                cx,
+            )
         });
         cx.run_until_parked();
 
@@ -460,6 +713,65 @@ mod tests {
         });
         assert_eq!(errors, 0, "ошибки загрузки страниц");
         assert_eq!(pages, expected, "все страницы из кэша");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Навигация постраничного режима (этап 8b): «Далее» / «‹ Назад»
+    /// меняют текущую страницу, границы клампятся; рендер постраничного
+    /// режима (одна страница + панель навигации) не паникует.
+    #[gpui::test]
+    async fn page_mode_navigation(cx: &mut TestAppContext) {
+        // Как и в `main`: gpui-component требует инициализации (Theme и др.).
+        cx.update(gpui_component::init);
+        let dir = test_cache_dir("page-mode");
+        let loader = Arc::new(ImageLoader::for_tests(
+            vec!["https://unused.invalid".into()],
+            16 * 1024 * 1024,
+            Some(dir.clone()),
+        ));
+        let gallery = mock_gallery(42);
+        let expected = gallery.pages.len();
+        let bytes = png_bytes(800, 1200);
+        for page in &gallery.pages {
+            loader
+                .seed_disk_cache_for_tests(&page.path, &bytes)
+                .expect("seed disk cache");
+        }
+
+        let (view, cx) = cx.add_window_view(move |_window, cx| {
+            ReaderView::new(
+                gallery.clone(),
+                loader.clone(),
+                1,
+                ReaderMode::Page,
+                false,
+                cx,
+            )
+        });
+        cx.run_until_parked();
+
+        // «Далее»: 1 → 2 (страницы подгружаются из кэша).
+        view.update(cx, |v, cx| v.go_next(cx));
+        cx.run_until_parked();
+        assert_eq!(cx.update(|_, app| view.read(app).current_page), 2);
+        // «‹ Назад»: 2 → 1.
+        view.update(cx, |v, cx| v.go_prev(cx));
+        cx.run_until_parked();
+        assert_eq!(cx.update(|_, app| view.read(app).current_page), 1);
+
+        // Границы: «‹ Назад» на первой странице остаётся на ней.
+        for _ in 0..3 {
+            view.update(cx, |v, cx| v.go_prev(cx));
+        }
+        assert_eq!(cx.update(|_, app| view.read(app).current_page), 1);
+        // «Далее» за последней страницей клампится на последнюю.
+        view.update(cx, |v, cx| {
+            for _ in 0..(expected + 5) {
+                v.go_next(cx);
+            }
+        });
+        assert_eq!(cx.update(|_, app| view.read(app).current_page), expected);
+
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -503,7 +815,14 @@ mod tests {
         let gallery = mock_gallery(7);
         let expected = gallery.pages.len();
         let (view, cx) = cx.add_window_view(move |_window, cx| {
-            ReaderView::new(gallery.clone(), loader.clone(), 1, cx)
+            ReaderView::new(
+                gallery.clone(),
+                loader.clone(),
+                1,
+                ReaderMode::Continuous,
+                false,
+                cx,
+            )
         });
 
         // Сеть настоящая: ждём завершения с таймаутом (на ошибке тест не

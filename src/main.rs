@@ -259,7 +259,7 @@ impl AppView {
     /// Открывает галерею (экран Details, этап 4: детали грузятся самим
     /// экраном через `GET /galleries/{id}`).
     fn open_gallery(&mut self, id: u64, cx: &mut Context<Self>) {
-        let details = cx.new(|cx| DetailsView::new(self.api.clone(), id, cx));
+        let details = cx.new(|cx| DetailsView::new(self.api.clone(), self.loader.clone(), id, cx));
         // «Назад» на экране деталей → notify → возвращаемся в Library.
         cx.observe(&details, Self::on_details_notify).detach();
         self.details = Some(details);
@@ -523,7 +523,18 @@ impl AppView {
     fn open_reader(&mut self, gallery: Gallery, start_page: Option<usize>, cx: &mut Context<Self>) {
         let loader = self.loader.clone();
         let start = start_page.unwrap_or(1);
-        let reader = cx.new(|cx| ReaderView::new(gallery, loader, start, cx));
+        // Настройки чтения (этап 8b): режим и RTL переживают перезапуск.
+        let settings = Settings::load();
+        let reader = cx.new(|cx| {
+            ReaderView::new(
+                gallery,
+                loader,
+                start,
+                settings.reader_mode,
+                settings.reader_rtl,
+                cx,
+            )
+        });
         // «Назад» в ридере → notify → возвращаемся на Details (сущность
         // ридера сбрасываем: список страниц при следующем открытии
         // перечитывается из кэша загрузчика).

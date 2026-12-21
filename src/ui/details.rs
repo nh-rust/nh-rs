@@ -15,6 +15,16 @@
 //! Этап 8a: переключатель закладки («☆ В избранное» / «★ В избранном»,
 //! локальное хранилище [`crate::store`]) и «Продолжить со стр. N» — если в
 //! истории чтения есть запись, ридер открывается с этой страницы.
+//!
+//! Этап 8b (§8, «оффлайн-кэш страниц»): кнопка «Скачать для оффлайн»
+//! прогоняет все страницы галереи через [`ImageLoader`](crate::images::ImageLoader)
+//! (память → диск → сеть; семафор внутри загрузчика ограничивает параллелизм, §7): страницы
+//! оседают в дисковом кэше, ридер позже открывает их без сети. Прогресс
+//! («Скачано N/M») — на самой кнопке; ошибки отдельных страниц пропускаются
+//! и суммируются.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use gpui::prelude::*;
 use gpui::*;
@@ -23,8 +33,21 @@ use gpui_component::{h_flex, v_flex};
 
 use crate::api::models::{Gallery, Tag};
 use crate::api::{ApiError, ApiHandle};
+use crate::images::ImageLoaderHandle;
 use crate::store;
 use crate::ui::theme::current_palette;
+
+/// Прогресс оффлайн-скачивания (этап 8b): сколько страниц осело в кэше.
+struct OfflineProgress {
+    /// Всего страниц в галерее.
+    total: usize,
+    /// Страниц успешно загружено (осели в кэше).
+    done: usize,
+    /// Страниц с ошибкой загрузки (пропущены, §8: ридер перезапросит).
+    failed: usize,
+    /// Задача ещё выполняется (кнопка показывает прогресс).
+    running: bool,
+}
 
 /// Состояние экрана деталей.
 enum DetailsState {
@@ -39,9 +62,14 @@ enum DetailsState {
 /// Экран Details: карточка галереи.
 pub struct DetailsView {
     api: ApiHandle,
+    /// Общий загрузчик изображений (этап 8b: оффлайн-скачивание прогоняет
+    /// страницы через него — оседают в дисковом кэше).
+    loader: ImageLoaderHandle,
     /// ID загружаемой галереи.
     id: u64,
     state: DetailsState,
+    /// Прогресс оффлайн-скачивания (этап 8b); `None` — ещё не запускалось.
+    offline: Option<OfflineProgress>,
     /// Запрошен возврат в Library (AppView забирает через `take_back`).
     back: bool,
     /// Запрошено открытие ридера (AppView забирает через `take_read`).
@@ -63,11 +91,17 @@ pub struct DetailsView {
 
 impl DetailsView {
     /// Создаёт экран и запускает загрузку деталей галереи с указанным ID.
-    pub fn new(api: ApiHandle, id: u64, cx: &mut Context<Self>) -> Self {
+    ///
+    /// `loader` — общий загрузчик изображений приложения (AppView создаёт
+    /// один): кнопка «Скачать для оффлайн» (этап 8b) прогоняет страницы
+    /// через него, они оседают в дисковом кэше.
+    pub fn new(api: ApiHandle, loader: ImageLoaderHandle, id: u64, cx: &mut Context<Self>) -> Self {
         let view = Self {
             api: api.clone(),
+            loader,
             id,
             state: DetailsState::Loading,
+            offline: None,
             back: false,
             read: false,
             tag_clicked: None,
@@ -164,6 +198,91 @@ impl DetailsView {
         cx.notify();
     }
 
+    /// Запускает оффлайн-скачивание всех страниц галереи (этап 8b, §7:
+    /// загрузка/декодирование — в `background_executor`). Параллелизм
+    /// ограничивает семафор внутри
+    /// [`ImageLoader`](crate::images::ImageLoader) (4); задачи на страницы
+    /// независимы, прогресс суммируется атомарным счётчиком. Ошибки
+    /// отдельных страниц пропускаются и учитываются отдельно — ридер при
+    /// открытии перезапросит отсутствующие (§8).
+    fn start_offline_download(&mut self, cx: &mut Context<Self>) {
+        let DetailsState::Loaded(gallery) = &self.state else {
+            return;
+        };
+        // Повторный запуск во время выполнения — no-op (кнопка показывает
+        // прогресс; после завершения повторное нажатие перечитывает кэш).
+        if self.offline.as_ref().is_some_and(|p| p.running) {
+            return;
+        }
+        let paths: Vec<String> = gallery.pages.iter().map(|page| page.path.clone()).collect();
+        let total = paths.len();
+        if total == 0 {
+            return;
+        }
+        self.offline = Some(OfflineProgress {
+            total,
+            done: 0,
+            failed: 0,
+            running: true,
+        });
+        cx.notify();
+
+        let loader = self.loader.clone();
+        let done_count = Arc::new(AtomicUsize::new(0));
+        let failed_count = Arc::new(AtomicUsize::new(0));
+        for path in paths {
+            let loader = loader.clone();
+            let done_count = done_count.clone();
+            let failed_count = failed_count.clone();
+            let log_path = path.clone();
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                // Тяжёлая часть (сеть, декодирование, диск) — в фоновом
+                // пуле (§7); reqwest-фьючерс через `Compat` (как в ридере).
+                let result = cx
+                    .background_executor()
+                    .spawn(async_compat::Compat::new(async move {
+                        loader.load(&path).await
+                    }))
+                    .await;
+                if result.is_ok() {
+                    done_count.fetch_add(1, Ordering::Relaxed);
+                } else {
+                    tracing::warn!(
+                        path = %log_path,
+                        "страница не скачалась для оффлайн-режима"
+                    );
+                    failed_count.fetch_add(1, Ordering::Relaxed);
+                }
+                let done = done_count.load(Ordering::Relaxed);
+                let failed = failed_count.load(Ordering::Relaxed);
+                let finished = done + failed;
+                this.update(cx, |view, cx| {
+                    if let Some(progress) = view.offline.as_mut() {
+                        progress.done = done;
+                        progress.failed = failed;
+                        if finished >= progress.total {
+                            progress.running = false;
+                        }
+                        cx.notify();
+                    }
+                })
+                .ok();
+            })
+            .detach();
+        }
+    }
+
+    /// Надпись кнопки оффлайн-скачивания (этап 8b): чистая функция —
+    /// юнит-тестируемая.
+    fn offline_button_label(progress: Option<&OfflineProgress>) -> String {
+        match progress {
+            None => "Скачать для оффлайн".to_string(),
+            Some(p) if p.running => format!("Скачано {}/{}…", p.done, p.total),
+            Some(p) if p.failed == 0 => format!("Оффлайн: {} стр.", p.done),
+            Some(p) => format!("Оффлайн: {}/{} (ошибок: {})", p.done, p.total, p.failed),
+        }
+    }
+
     /// Загруженная галерея для ридера (None, если ещё не загружена или
     /// ошибка — кнопка «Читать» в этом случае не показывается).
     pub fn loaded_gallery(&self) -> Option<Gallery> {
@@ -234,6 +353,18 @@ impl Render for DetailsView {
                             this.toggle_bookmark(bookmark_title.clone(), bookmark_pages, cx);
                         })),
                 );
+                // Оффлайн-скачивание (этап 8b): все страницы прогоняются
+                // через общий загрузчик — оседают в дисковом кэше.
+                let actions = if has_pages {
+                    let label = Self::offline_button_label(self.offline.as_ref());
+                    actions.child(Button::new("details-offline").label(label).on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.start_offline_download(cx);
+                        }),
+                    ))
+                } else {
+                    actions
+                };
                 let actions = if let (true, Some(page)) = (has_pages, continue_page) {
                     if page > 1 {
                         actions.child(
@@ -316,5 +447,51 @@ impl Render for DetailsView {
                     cx.notify();
                 })),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DetailsView, OfflineProgress};
+
+    /// Надпись кнопки оффлайн-скачивания (этап 8b): состояния — не
+    /// запускалось, выполняется (прогресс), завершено без ошибок, завершено
+    /// с ошибками.
+    #[test]
+    fn offline_button_label_states() {
+        assert_eq!(
+            DetailsView::offline_button_label(None),
+            "Скачать для оффлайн"
+        );
+        let running = OfflineProgress {
+            total: 10,
+            done: 3,
+            failed: 0,
+            running: true,
+        };
+        assert_eq!(
+            DetailsView::offline_button_label(Some(&running)),
+            "Скачано 3/10…"
+        );
+        let done = OfflineProgress {
+            total: 10,
+            done: 10,
+            failed: 0,
+            running: false,
+        };
+        assert_eq!(
+            DetailsView::offline_button_label(Some(&done)),
+            "Оффлайн: 10 стр."
+        );
+        let with_errors = OfflineProgress {
+            total: 10,
+            done: 8,
+            failed: 2,
+            running: false,
+        };
+        assert_eq!(
+            DetailsView::offline_button_label(Some(&with_errors)),
+            "Оффлайн: 8/10 (ошибок: 2)"
+        );
     }
 }
