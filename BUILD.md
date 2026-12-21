@@ -1,8 +1,6 @@
 # Ручная сборка nh-rs
 
-Инструкция для **nh-rs 1.0.0**, архитектура **x86-64**. Собирайте Linux-версию
-на Linux, Windows-версию — на Windows 10/11 x64. Если нужен только запускаемый
-файл, достаточно раздела [Linux](#linux) или [Windows](#windows).
+Инструкция для **nh-rs 1.0.0**, архитектура **x86-64**. Собирайте Linux-версию на Linux, Windows-версию — на Windows 10/11 x64. Если нужен только запускаемый файл, достаточно раздела [Linux](#linux) или [Windows](#windows).
 
 | ОС | Формат | Что нужно сверх базовой сборки | Результат |
 |---|---|---|---|
@@ -16,15 +14,11 @@
 | Windows | [Установщик EXE](#nsis) | NSIS 3 | `dist\nh-rs-1.0.0-setup-x64.exe` |
 | Windows | [MSI](#msi) | .NET SDK, WiX Toolset | `dist\nh-rs-1.0.0-x64.msi` |
 
-**Что проверено:** на Arch собраны бинарник, ZIP, AppImage и Flatpak. DEB собран в Docker
-и установлен через APT в чистом контейнере Debian 13 amd64. `ldd` нашёл все
-библиотеки. Установщик MSI проверен под Wine. Запуск графического интерфейса
-в Debian и проверка на настоящей Windows 10/11 не проводились.
+**Что проверено:** на Arch собраны бинарник, ZIP, AppImage и Flatpak. DEB собран в Docker и установлен через APT в чистом контейнере Debian 13 amd64. `ldd` нашёл все библиотеки. Установщик MSI проверен под Wine. Запуск графического интерфейса в Debian и проверка на настоящей Windows 10/11 не проводились.
 
 ## Куда попадают сборки
 
-Все готовые файлы сохраняются в **`dist/` в корне проекта**. После установки
-зависимостей из нужных разделов можно собрать несколько форматов одной командой:
+Все готовые файлы сохраняются в **`dist/` в корне проекта**. После установки зависимостей из нужных разделов можно собрать несколько форматов одной командой:
 
 ```bash
 # Linux: бинарник и выбранные пакеты
@@ -36,44 +30,26 @@ bash packaging/build-linux.sh bin zip deb appimage flatpak
 .\packaging\windows\build.ps1 -Zip -Nsis -Msi
 ```
 
-Оставьте только нужные форматы. Без параметров скрипт собирает один бинарник.
-Одинаковые версии одного формата заменяются, остальные файлы сохраняются.
-Обычный `cargo build` использует `target/` для разработки и промежуточных
-файлов; для выпуска в `dist/` запускайте скрипты выше. `cargo clean` не
-затрагивает готовые пакеты.
+Оставьте только нужные форматы. Без параметров скрипт собирает один бинарник. Одинаковые версии одного формата заменяются, остальные файлы сохраняются. Обычный `cargo build` использует `target/` для разработки и промежуточных файлов; для выпуска в `dist/` запускайте скрипты выше. `cargo clean` не затрагивает готовые пакеты.
 
 ## Исходники и общие условия
 
-1. Установите Git или распакуйте архив исходников. Если у вас уже есть проект,
-   откройте терминал в каталоге с `Cargo.toml` и пропустите клонирование.
-2. Для первого получения зависимостей нужен интернет. API-ключ для сборки
-   и тестов не нужен. Не включайте `.env` и личные настройки в пакеты.
-3. Для сборки вне Docker используйте актуальный **Rust stable** через [rustup](https://rustup.rs/).
-   Проект использует edition 2024; на Linux проверены Rust и Cargo 1.100.0.
-   Крейты, включая GPUI, устанавливает Cargo по [Cargo.lock](Cargo.lock).
+1. Установите Git или распакуйте архив исходников. Если у вас уже есть проект, откройте терминал в каталоге с `Cargo.toml` и пропустите клонирование.
+2. Для первого получения зависимостей нужен интернет. API-ключ для сборки и тестов не нужен. Не включайте `.env` и личные настройки в пакеты.
+3. Для сборки вне Docker используйте актуальный **Rust stable** через [rustup](https://rustup.rs/). Проект использует edition 2024; на Linux проверены Rust и Cargo 1.100.0. Крейты, включая GPUI, устанавливает Cargo по [Cargo.lock](Cargo.lock).
 
-Оставьте [build.rs](build.rs) рядом с `Cargo.toml`: Cargo автоматически запускает
-его перед компиляцией пакета. Только при сборке для Windows скрипт встраивает
-иконку в EXE. За создание установщиков и архивов отвечают скрипты `packaging/`.
+Оставьте [build.rs](build.rs) рядом с `Cargo.toml`: Cargo автоматически запускает его перед компиляцией пакета. Только при сборке для Windows скрипт встраивает иконку в EXE. За создание установщиков и архивов отвечают скрипты `packaging/`.
 
 ```sh
 git clone https://github.com/skadi-project/nh-rs.git
 cd nh-rs
 ```
 
-Все следующие команды выполняйте **из корня проекта**. Примеры рассчитаны
-на стандартный каталог `target/`, без `CARGO_TARGET_DIR` и `--target`.
-Используйте `--locked`, чтобы Cargo не менял версии зависимостей. При смене
-версии проекта проверьте `Cargo.toml`, раздел в [CHANGELOG.md](CHANGELOG.md)
-и `APP_VERSION` в [NSIS-скрипте](packaging/windows/nh-rs.nsis).
+Все следующие команды выполняйте **из корня проекта**. Примеры рассчитаны на стандартный каталог `target/`, без `CARGO_TARGET_DIR` и `--target`. Используйте `--locked`, чтобы Cargo не менял версии зависимостей. При смене версии проекта проверьте `Cargo.toml`, раздел в [CHANGELOG.md](CHANGELOG.md) и `APP_VERSION` в [NSIS-скрипте](packaging/windows/nh-rs.nsis).
 
 ## Linux
 
-Команды рассчитаны на Bash. **Если на Arch нужен только [DEB](#deb), сразу
-переходите к инструкции Docker**: Rust и библиотеки GPUI установятся в образе.
-Для нативной сборки установите системные пакеты **для одного
-дистрибутива**. Для [Flatpak](#flatpak) можно пропустить нативную сборку:
-компиляция проходит внутри SDK, снаружи нужны Git, Bash, Cargo и Flatpak.
+Команды рассчитаны на Bash. **Если на Arch нужен только [DEB](#deb), сразу переходите к инструкции Docker**: Rust и библиотеки GPUI установятся в образе. Для нативной сборки установите системные пакеты **для одного дистрибутива**. Для [Flatpak](#flatpak) можно пропустить нативную сборку: компиляция проходит внутри SDK, снаружи нужны Git, Bash, Cargo и Flatpak.
 
 **Debian / Ubuntu**
 
@@ -106,8 +82,7 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 source "$HOME/.cargo/env"
 ```
 
-Соберите релиз и задайте версию для команд упаковки. Выполняйте их в том же
-терминале. После изменения исходников повторите сборку перед упаковкой.
+Соберите релиз и задайте версию для команд упаковки. Выполняйте их в том же терминале. После изменения исходников повторите сборку перед упаковкой.
 
 ```bash
 rustup update stable
@@ -121,20 +96,13 @@ ldd "dist/nh-rs-${VERSION}-linux-x86_64.bin"
 ```
 
 **Запуск:** `./dist/nh-rs-1.0.0-linux-x86_64.bin`. В выводе `ldd` не должно быть `not found`.
-Для окна нужны X11 или Wayland и рабочий графический драйвер с Vulkan.
-Установите драйвер для своей видеокарты: одного загрузчика Vulkan недостаточно.
-Для системного хранения ключа нужны сеансовая шина D-Bus и Secret Service
-(например, GNOME Keyring или KWallet). Для выбора папки экспорта нужен
-`xdg-desktop-portal` с подходящим для окружения бэкендом. HTTP использует
-rustls, заголовки OpenSSL приложению не нужны.
+Для окна нужны X11 или Wayland и рабочий графический драйвер с Vulkan. Установите драйвер для своей видеокарты: одного загрузчика Vulkan недостаточно. Для системного хранения ключа нужны сеансовая шина D-Bus и Secret Service (например, GNOME Keyring или KWallet). Для выбора папки экспорта нужен `xdg-desktop-portal` с подходящим для окружения бэкендом. HTTP использует rustls, заголовки OpenSSL приложению не нужны.
 
 ### Ярлык .desktop для запуска из меню приложений
 
-Для сборки из `dist/` можно добавить **nh-rs** в меню приложений текущего
-пользователя без `sudo`. При установке DEB или Flatpak ярлык уже входит в пакет.
+Для сборки из `dist/` можно добавить **nh-rs** в меню приложений текущего пользователя без `sudo`. При установке DEB или Flatpak ярлык уже входит в пакет.
 
-Установите пакет `desktop-file-utils` через `apt`, `dnf` или `pacman`.
-Затем выполните из корня проекта:
+Установите пакет `desktop-file-utils` через `apt`, `dnf` или `pacman`. Затем выполните из корня проекта:
 
 ```bash
 VERSION=$(grep -m1 '^version =' Cargo.toml | cut -d '"' -f 2)
@@ -154,46 +122,28 @@ desktop-file-validate "$APPS/nh-rs.desktop"
 update-desktop-database "$APPS"
 ```
 
-Команды создают `~/.local/share/applications/nh-rs.desktop` (или файл в
-`$XDG_DATA_HOME/applications`) из [шаблона проекта](assets/nh-rs.desktop).
-Если проверка прошла без ошибок, найдите **nh-rs** в меню приложений.
-Ярлык запускает локальную копию без терминала и работает после перемещения
-папки проекта.
+Команды создают `~/.local/share/applications/nh-rs.desktop` (или файл в `$XDG_DATA_HOME/applications`) из [шаблона проекта](assets/nh-rs.desktop). Если проверка прошла без ошибок, найдите **nh-rs** в меню приложений. Ярлык запускает локальную копию без терминала и работает после перемещения папки проекта.
 
-Чтобы запускать **AppImage**, перед копированием замените строку `SOURCE=…`
-на `SOURCE="dist/nh-rs-${VERSION}-x86_64.AppImage"`. Для обновления закройте
-приложение и повторите команды с новой версией. Путь ярлыка останется прежним.
+Чтобы запускать **AppImage**, перед копированием замените строку `SOURCE=…` на `SOURCE="dist/nh-rs-${VERSION}-x86_64.AppImage"`. Для обновления закройте приложение и повторите команды с новой версией. Путь ярлыка останется прежним.
 
 ### Linux ZIP
 
-Установите `python3` через `apt` или `dnf`, на Arch — пакет `python`.
-Скрипт [make-zip.sh](packaging/make-zip.sh) использует стандартный модуль
-`zipfile`, читает версию из Cargo.toml и упаковывает уже собранный бинарник,
-`LICENSE` и `README.md`.
+Установите `python3` через `apt` или `dnf`, на Arch — пакет `python`. Скрипт [make-zip.sh](packaging/make-zip.sh) использует стандартный модуль `zipfile`, читает версию из Cargo.toml и упаковывает уже собранный бинарник, `LICENSE` и `README.md`.
 
 ```bash
 bash packaging/build-linux.sh zip
 python3 -m zipfile -t "dist/nh-rs-${VERSION}-linux-x86_64.zip"
 ```
 
-Распакуйте архив и запустите `nh-rs`. Если распаковщик не сохранил права,
-выполните `chmod +x nh-rs` в каталоге распаковки. Системные библиотеки в ZIP
-не входят. Для распространения на нескольких дистрибутивах лучше собирать
-на самом старом из поддерживаемых окружений с совместимой glibc.
+Распакуйте архив и запустите `nh-rs`. Если распаковщик не сохранил права, выполните `chmod +x nh-rs` в каталоге распаковки. Системные библиотеки в ZIP не входят. Для распространения на нескольких дистрибутивах лучше собирать на самом старом из поддерживаемых окружений с совместимой glibc.
 
 ### DEB
 
-`bash packaging/build-linux.sh deb` автоматически выбирает способ сборки:
-на Arch и других системах без `/etc/debian_version` — Docker с **Debian 13
-(trixie), amd64**, на Debian/Ubuntu — нативный. Для явного выбора используйте
-`deb-docker` или `deb-native`. Метаданные пакета — в `[package.metadata.deb]`
-файла [Cargo.toml](Cargo.toml).
+`bash packaging/build-linux.sh deb` автоматически выбирает способ сборки: на Arch и других системах без `/etc/debian_version` — Docker с **Debian 13 (trixie), amd64**, на Debian/Ubuntu — нативный. Для явного выбора используйте `deb-docker` или `deb-native`. Метаданные пакета — в `[package.metadata.deb]` файла [Cargo.toml](Cargo.toml).
 
 #### Arch Linux → Debian через Docker
 
-Установите Docker и запустите службу. `docker-buildx` нужен для современного
-сборщика BuildKit. Если Docker пишет `DEPRECATED: The legacy builder is deprecated`,
-установите `docker-buildx` из команды ниже.
+Установите Docker и запустите службу. `docker-buildx` нужен для современного сборщика BuildKit. Если Docker пишет `DEPRECATED: The legacy builder is deprecated`, установите `docker-buildx` из команды ниже.
 
 ```bash
 sudo pacman -Syu --needed docker docker-buildx
@@ -201,33 +151,21 @@ sudo systemctl enable --now docker.service
 docker info
 ```
 
-`docker info` должен работать от вашего пользователя. Если нет доступа к
-сокету, настройте [доступ к Docker на Arch](https://wiki.archlinux.org/title/Docker)
-и заново войдите в сеанс. Запускайте скрипт без `sudo` из корня проекта:
+`docker info` должен работать от вашего пользователя. Если нет доступа к сокету, настройте [доступ к Docker на Arch](https://wiki.archlinux.org/title/Docker) и заново войдите в сеанс. Запускайте скрипт без `sudo` из корня проекта:
 
 ```bash
 bash packaging/build-linux.sh deb
 ```
 
-Для сборки всех четырёх форматов одной командой установите также зависимости
-нативной сборки, ZIP и AppImage, затем выполните:
+Для сборки всех четырёх форматов одной командой установите также зависимости нативной сборки, ZIP и AppImage, затем выполните:
 
 ```bash
 bash packaging/build-linux.sh bin zip appimage deb
 ```
 
-Скрипт [build-deb.sh](packaging/build-deb.sh) собирает образ
-`nh-rs-deb:trixie-amd64` из [Dockerfile](packaging/debian/Dockerfile). Внутри
-контейнера Rust компилирует приложение из исходников под Debian, `cargo-deb`
-создаёт пакет, `dpkg-shlibdeps` определяет зависимости. Бинарник Arch для DEB
-не используется. В контейнер передаются копии исходников, ресурсов и файлов
-пакета; `.env`, `.git` и домашний каталог хоста не монтируются.
+Скрипт [build-deb.sh](packaging/build-deb.sh) собирает образ `nh-rs-deb:trixie-amd64` из [Dockerfile](packaging/debian/Dockerfile). Внутри контейнера Rust компилирует приложение из исходников под Debian, `cargo-deb` создаёт пакет, `dpkg-shlibdeps` определяет зависимости. Бинарник Arch для DEB не используется. В контейнер передаются копии исходников, ресурсов и файлов пакета; `.env`, `.git` и домашний каталог хоста не монтируются.
 
-Первый запуск скачивает образ и зависимости. Повторные запуски используют
-кэш Docker и `target/deb-docker/` для Cargo и объектов Debian. Временный
-контейнер удаляется после завершения. Пакет переносится в `dist/` только
-после проверки архитектуры, имени и зависимостей. При сбое предыдущий файл
-той же версии сохраняется.
+Первый запуск скачивает образ и зависимости. Повторные запуски используют кэш Docker и `target/deb-docker/` для Cargo и объектов Debian. Временный контейнер удаляется после завершения. Пакет переносится в `dist/` только после проверки архитектуры, имени и зависимостей. При сбое предыдущий файл той же версии сохраняется.
 
 Проверить итоговый пакет на Arch можно без установки `dpkg` на хост:
 
@@ -239,8 +177,7 @@ docker run --rm --network none -v "$PWD/dist:/packages:ro" debian:trixie-slim \
 
 #### Нативная сборка на Debian/Ubuntu
 
-После установки [системных библиотек и Rust](#linux) добавьте инструменты
-упаковки:
+После установки [системных библиотек и Rust](#linux) добавьте инструменты упаковки:
 
 ```bash
 sudo apt install dpkg-dev liblzma-dev xz-utils
@@ -266,31 +203,20 @@ sudo pacman -Syu --needed curl file binutils desktop-file-utils
 ```
 
 Скрипт ищет `linuxdeploy` в `target/appimage-tools/` и `PATH`. Если утилиты
-нет, загружает [официальный AppImage linuxdeploy](https://github.com/linuxdeploy/linuxdeploy/releases)
-с плагином упаковки и сохраняет его в `target/appimage-tools/linuxdeploy`.
-Отдельно ставить `appimagetool` не требуется. При упаковке плагин может
-запрашивать runtime с GitHub даже при наличии `linuxdeploy` в кэше.
+нет, загружает [официальный AppImage linuxdeploy](https://github.com/linuxdeploy/linuxdeploy/releases) с плагином упаковки и сохраняет его в `target/appimage-tools/linuxdeploy`. Отдельно ставить `appimagetool` не требуется. При упаковке плагин может запрашивать runtime с GitHub даже при наличии `linuxdeploy` в кэше.
 
-Скрипт явно передаёт `linuxdeploy` ярлык и кладёт рядом с ним в пакет
-[описание AppStream](assets/io.github.skadi_project.nh_rs.metainfo.xml).
-Для AppImage используется суффикс `.appdata.xml`. Установите пакет `appstream`
-для проверки через `appstreamcli`: при наличии этой утилиты `appimagetool`
+Скрипт явно передаёт `linuxdeploy` ярлык и кладёт рядом с ним в пакет [описание AppStream](assets/io.github.skadi_project.nh_rs.metainfo.xml). Для AppImage используется суффикс `.appdata.xml`. Установите пакет `appstream` для проверки через `appstreamcli`: при наличии этой утилиты `appimagetool`
 проверяет в том числе доступность ссылок.
 
 ```bash
 bash packaging/build-linux.sh appimage
 ```
 
-Запустите файл из `dist/`. Если на машине нет FUSE 2, используйте
-`"./dist/nh-rs-${VERSION}-x86_64.AppImage" --appimage-extract-and-run`.
-Графический драйвер и сервер отображения предоставляет система.
+Запустите файл из `dist/`. Если на машине нет FUSE 2, используйте `"./dist/nh-rs-${VERSION}-x86_64.AppImage" --appimage-extract-and-run`. Графический драйвер и сервер отображения предоставляет система.
 
 ### Flatpak
 
-Этот рецепт создаёт локальный `.flatpak` из исходников. Нужны `flatpak`
-и `flatpak-builder` (одноимённые пакеты в Debian/Ubuntu, Fedora и Arch),
-а также Cargo на хосте. Пример использует ветку **25.08** для всех трёх
-компонентов Freedesktop и локальный ID `io.github.skadi_project.nh_rs`.
+Этот рецепт создаёт локальный `.flatpak` из исходников. Нужны `flatpak` и `flatpak-builder` (одноимённые пакеты в Debian/Ubuntu, Fedora и Arch), а также Cargo на хосте. Пример использует ветку **25.08** для всех трёх компонентов Freedesktop и локальный ID `io.github.skadi_project.nh_rs`.
 
 ```bash
 flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
@@ -298,11 +224,7 @@ flatpak install --user flathub org.freedesktop.Platform//25.08 \
   org.freedesktop.Sdk//25.08 org.freedesktop.Sdk.Extension.rust-stable//25.08
 ```
 
-Скрипт подготавливает отдельное дерево исходников, загружает зависимости
-через `cargo vendor` и запускает [манифест Flatpak](packaging/nh-rs.flatpak.json)
-в SDK без сети. Из общего описания AppStream и ярлыка `flatpak-builder`
-создаёт каталог `share/app-info` с данными приложения и иконками для центра
-приложений. Артефакт создаётся командой `flatpak build-bundle`.
+Скрипт подготавливает отдельное дерево исходников, загружает зависимости через `cargo vendor` и запускает [манифест Flatpak](packaging/nh-rs.flatpak.json) в SDK без сети. Из общего описания AppStream и ярлыка `flatpak-builder` создаёт каталог `share/app-info` с данными приложения и иконками для центра приложений. Артефакт создаётся командой `flatpak build-bundle`.
 
 ```bash
 bash packaging/build-linux.sh flatpak
@@ -316,24 +238,16 @@ flatpak install --user "./dist/nh-rs-${VERSION}-x86_64.flatpak"
 flatpak run io.github.skadi_project.nh_rs
 ```
 
-Если версия Rust внутри SDK слишком стара для `Cargo.lock`, обновите
-расширение Rust. При смене ветки используйте одну и ту же ветку для Platform,
-SDK, расширения и `runtime-version`. Данные Flatpak находятся отдельно от
-обычной установки, в `~/.var/app/io.github.skadi_project.nh_rs/`.
+Если версия Rust внутри SDK слишком стара для `Cargo.lock`, обновите расширение Rust. При смене ветки используйте одну и ту же ветку для Platform, SDK, расширения и `runtime-version`. Данные Flatpak находятся отдельно от обычной установки, в `~/.var/app/io.github.skadi_project.nh_rs/`.
 
 ## Windows
 
 Собирайте в **Developer PowerShell for VS 2022** с инструментами x64.
 Установите:
 
-1. [Visual Studio Build Tools 2022](https://visualstudio.microsoft.com/downloads/)
-   или Visual Studio 2022 с нагрузкой **«Разработка классических приложений
-   на C++»**, MSVC v143 для x64/x86 и Windows 10 или 11 SDK. Нужны `link.exe`
-   и компиляторы ресурсов `rc.exe` и шейдеров Direct3D `fxc.exe` из SDK.
-2. [Rustup](https://rustup.rs/) для Windows x64 с профилем MSVC и, если
-   клонируете репозиторий, [Git for Windows](https://git-scm.com/download/win).
-3. Откройте новый терминал в корне проекта. Для выпуска достаточно стандартного
-   PowerShell 5.1 или PowerShell 7. Версию для упаковки скрипт получит из Cargo.
+1. [Visual Studio Build Tools 2022](https://visualstudio.microsoft.com/downloads/) или Visual Studio 2022 с нагрузкой **«Разработка классических приложений на C++»**, MSVC v143 для x64/x86 и Windows 10 или 11 SDK. Нужны `link.exe` и компиляторы ресурсов `rc.exe` и шейдеров Direct3D `fxc.exe` из SDK.
+2. [Rustup](https://rustup.rs/) для Windows x64 с профилем MSVC и, если клонируете репозиторий, [Git for Windows](https://git-scm.com/download/win).
+3. Откройте новый терминал в корне проекта. Для выпуска достаточно стандартного PowerShell 5.1 или PowerShell 7. Версию для упаковки скрипт получит из Cargo.
 
 ```powershell
 rustup toolchain install stable-x86_64-pc-windows-msvc
@@ -344,9 +258,7 @@ Get-Command link.exe
 ```
 
 **Запуск:** `& .\dist\nh-rs-1.0.0-windows-x64.exe`. Приложение собрано как
-графическое: при запуске из Проводника открывается окно `nh-rs` без консоли.
-Иконка [nh-rs.ico](assets/nh-rs.ico) уже встроена в EXE. Если GPUI не нашёл `fxc.exe`,
-проверьте установку Windows SDK и перед повторной сборкой укажите путь:
+графическое: при запуске из Проводника открывается окно `nh-rs` без консоли. Иконка [nh-rs.ico](assets/nh-rs.ico) уже встроена в EXE. Если GPUI не нашёл `fxc.exe`, проверьте установку Windows SDK и перед повторной сборкой укажите путь:
 
 ```powershell
 $Fxc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\fxc.exe" |
@@ -355,14 +267,11 @@ if (-not $Fxc) { throw 'Установите Windows SDK с fxc.exe' }
 $env:GPUI_FXC_PATH = $Fxc.FullName
 ```
 
-Для запуска на другом ПК может понадобиться [Microsoft Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe).
-Проверьте зависимости командой `dumpbin /dependents .\target\release\nh-rs.exe`.
-Ключ хранится через встроенный Windows Credential Manager.
+Для запуска на другом ПК может понадобиться [Microsoft Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe). Проверьте зависимости командой `dumpbin /dependents .\target\release\nh-rs.exe`. Ключ хранится через встроенный Windows Credential Manager.
 
 ### Windows ZIP
 
-Используйте встроенный `Compress-Archive`. Архив содержит EXE, лицензию и
-README. Установка не требуется, но настройки сохраняются в профиле Windows.
+Используйте встроенный `Compress-Archive`. Архив содержит EXE, лицензию и README. Установка не требуется, но настройки сохраняются в профиле Windows.
 
 ```powershell
 .\packaging\windows\build.ps1 -Zip
@@ -370,47 +279,30 @@ README. Установка не требуется, но настройки со
 
 ### NSIS
 
-Установите [NSIS 3](https://nsis.sourceforge.io/Download) с Modern UI 2.
-Скрипт ищет `makensis.exe` в стандартной папке NSIS или в `PATH`, передаёт
-версию из Cargo в [nh-rs.nsis](packaging/windows/nh-rs.nsis) и создаёт
-установщик непосредственно в `dist/`.
+Установите [NSIS 3](https://nsis.sourceforge.io/Download) с Modern UI 2. Скрипт ищет `makensis.exe` в стандартной папке NSIS или в `PATH`, передаёт версию из Cargo в [nh-rs.nsis](packaging/windows/nh-rs.nsis) и создаёт установщик непосредственно в `dist/`.
 
 ```powershell
 .\packaging\windows\build.ps1 -Nsis
 ```
 
-Для проверки откройте установщик из `dist`. Он устанавливает приложение в
-`%LOCALAPPDATA%\Programs\nh-rs` для текущего пользователя, создаёт ярлыки и
-запись удаления. Установщик и деинсталлятор используют `assets/nh-rs.ico`.
+Для проверки откройте установщик из `dist`. Он устанавливает приложение в `%LOCALAPPDATA%\Programs\nh-rs` для текущего пользователя, создаёт ярлыки и запись удаления. Установщик и деинсталлятор используют `assets/nh-rs.ico`.
 
 ### MSI
 
-Мастер установки для всех пользователей. По умолчанию программа устанавливается
-в `Program Files\nh-rs`. Для сборки нужны
-[.NET SDK 10 x64](https://dotnet.microsoft.com/download/dotnet/10.0) и
-[WiX Toolset CLI 5.0.2](https://www.nuget.org/packages/wix/5.0.2). Установка
-инструмента в локальный каталог нужна один раз. `--allow-roll-forward`
-позволяет запустить инструмент на более новой среде .NET.
+Мастер установки для всех пользователей. По умолчанию программа устанавливается в `Program Files\nh-rs`. Для сборки нужны [.NET SDK 10 x64](https://dotnet.microsoft.com/download/dotnet/10.0) и [WiX Toolset CLI 5.0.2](https://www.nuget.org/packages/wix/5.0.2). Установка инструмента в локальный каталог нужна один раз. `--allow-roll-forward` позволяет запустить инструмент на более новой среде .NET.
 
 ```powershell
 dotnet tool install wix --version 5.0.2 --tool-path .\target\wix --allow-roll-forward
 .\target\wix\wix.exe --version
 ```
 
-При первом запуске скрипт скачивает `WixToolset.UI.wixext/5.0.2` из NuGet
-в кэш WiX текущего пользователя. Он создаёт RTF для мастера из `LICENSE` и
-передаёт версию из Cargo в [файл WiX](packaging/windows/nh-rs.wxs).
-Для следующих выпусков сохраняйте тот же `UpgradeCode`. Для MSI используйте
-версию из трёх чисел без `v`, суффикса `-beta` и метаданных сборки.
+При первом запуске скрипт скачивает `WixToolset.UI.wixext/5.0.2` из NuGet в кэш WiX текущего пользователя. Он создаёт RTF для мастера из `LICENSE` и передаёт версию из Cargo в [файл WiX](packaging/windows/nh-rs.wxs). Для следующих выпусков сохраняйте тот же `UpgradeCode`. Для MSI используйте версию из трёх чисел без `v`, суффикса `-beta` и метаданных сборки.
 
 ```powershell
 .\packaging\windows\build.ps1 -Msi
 ```
 
-Закройте приложение и откройте MSI. В русскоязычном мастере примите лицензию,
-выберите каталог и подтвердите установку с правами администратора. Запустите
-**nh-rs** из меню «Пуск». Новый пакет заменяет и предыдущую сборку MSI 1.0.0.
-Удаление: «Параметры → Приложения → nh-rs → Удалить».
+Закройте приложение и откройте MSI. В русскоязычном мастере примите лицензию, выберите каталог и подтвердите установку с правами администратора. Запустите **nh-rs** из меню «Пуск». Новый пакет заменяет и предыдущую сборку MSI 1.0.0. Удаление: «Параметры → Приложения → nh-rs → Удалить».
 
 Если окно установки исчезает, запустите MSI из PowerShell с журналом:
 
@@ -423,17 +315,10 @@ $Install.ExitCode
 $Log
 ```
 
-Код `0` означает успех, `3010` — успех с требованием перезагрузки, `1602` —
-отмену. При `1603` найдите в журнале первую строку `Return value 3` или
-`Код возврата 3` и проверьте сообщение непосредственно перед ней.
+Код `0` означает успех, `3010` — успех с требованием перезагрузки, `1602` — отмену. При `1603` найдите в журнале первую строку `Return value 3` или `Код возврата 3` и проверьте сообщение непосредственно перед ней.
 
 ## Проверка результата
 
-- Для проверки кода на обеих ОС выполните `cargo test --locked`. Полный список
-  проверок и описание тестов — в [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
-- Запустите **файл из пакета** на целевой системе. Для тестовых данных
-  перед запуском задайте `export NH_RS_MOCK_API=1` в Bash или
-  `$env:NH_RS_MOCK_API = '1'` в PowerShell. Для Flatpak используйте
-  `flatpak run --env=NH_RS_MOCK_API=1 io.github.skadi_project.nh_rs`.
-- Сверьте версию внизу настроек в разделе «О приложении». Для установщиков
-  проверьте также повторный запуск после установки и удаление приложения.
+- Для проверки кода на обеих ОС выполните `cargo test --locked`. Полный список проверок и описание тестов — в [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+- Запустите **файл из пакета** на целевой системе. Для тестовых данных перед запуском задайте `export NH_RS_MOCK_API=1` в Bash или `$env:NH_RS_MOCK_API = '1'` в PowerShell. Для Flatpak используйте `flatpak run --env=NH_RS_MOCK_API=1 io.github.skadi_project.nh_rs`.
+- Сверьте версию внизу настроек в разделе «О приложении». Для установщиков проверьте также повторный запуск после установки и удаление приложения.
