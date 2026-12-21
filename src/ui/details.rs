@@ -38,6 +38,8 @@ pub struct DetailsView {
     state: DetailsState,
     /// Запрошен возврат в Library (AppView забирает через `take_back`).
     back: bool,
+    /// Запрошено открытие ридера (AppView забирает через `take_read`).
+    read: bool,
 }
 
 impl DetailsView {
@@ -48,6 +50,7 @@ impl DetailsView {
             id,
             state: DetailsState::Loading,
             back: false,
+            read: false,
         };
         view.fetch(cx);
         view
@@ -94,6 +97,25 @@ impl DetailsView {
     pub fn take_back(&mut self) -> bool {
         std::mem::take(&mut self.back)
     }
+
+    /// Запрошено ли открытие ридера (AppView: показать Reader, этап 5).
+    pub fn read_requested(&self) -> bool {
+        self.read
+    }
+
+    /// Забирает запрос открытия ридера.
+    pub fn take_read(&mut self) -> bool {
+        std::mem::take(&mut self.read)
+    }
+
+    /// Загруженная галерея для ридера (None, если ещё не загружена или
+    /// ошибка — кнопка «Читать» в этом случае не показывается).
+    pub fn loaded_gallery(&self) -> Option<Gallery> {
+        match &self.state {
+            DetailsState::Loaded(gallery) => Some((**gallery).clone()),
+            DetailsState::Loading | DetailsState::Err(_) => None,
+        }
+    }
 }
 
 impl Render for DetailsView {
@@ -121,6 +143,16 @@ impl Render for DetailsView {
                         "ID {} · media_id {} · {} страниц",
                         gallery.id, gallery.media_id, gallery.num_pages
                     )));
+
+                // «Читать» — только если страницы есть (этап 5: ридер).
+                if !gallery.pages.is_empty() {
+                    view = view.child(Button::new("details-read").label("Читать").on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.read = true;
+                            cx.notify();
+                        }),
+                    ));
+                }
 
                 if !gallery.tags.is_empty() {
                     let tags = gallery

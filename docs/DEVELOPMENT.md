@@ -45,6 +45,14 @@ cargo run            # запуск приложения
 cargo build --release
 ```
 
+Переменные окружения:
+
+- `NH_RS_MOCK_API=1` (или `true`) — `MockMangaApi`, тестовые данные без сети;
+- `NH_RS_API_BASE_URL` — переопределение базового URL API;
+- `NH_RS_IMAGE_HOSTS` — список зеркал изображений через запятую
+  (по умолчанию `https://i1..i4.nhentai.net`); нужно для тестов и разработки
+  без сети (например, локальный mock-сервер).
+
 ## Проверки
 
 Перед каждым коммитом:
@@ -59,9 +67,10 @@ cargo tree -d        # дублей gpui быть не должно
 
 ## Тесты
 
-Dev-зависимости: `wiremock` (mock HTTP-сервер) и `tokio` (runtime для `#[tokio::test]`;
-wiremock требует tokio-контекст). Реальных ключей в тестах и фикстурах нет — только
-заведомо фейковые строки (`MOCK_API_KEY`, `TEST_KEY`, `FAKE_KEY`).
+Dev-зависимости: `wiremock` (mock HTTP-сервер), `tokio` (runtime для `#[tokio::test]`;
+wiremock требует tokio-контекст) и `gpui` с фичей `test-support` (`TestAppContext`
+и `#[gpui::test]` для headless UI-тестов). Реальных ключей в тестах и фикстурах нет —
+только заведомо фейковые строки (`MOCK_API_KEY`, `TEST_KEY`, `FAKE_KEY`).
 
 Где что проверяется:
 
@@ -74,8 +83,11 @@ wiremock требует tokio-контекст). Реальных ключей �
 | `secrets::passphrase_file` | круговой age-тест, неверная фраза, minLength, права 0600, отсутствие открытого ключа в файле, удаление |
 | `settings`            | serde roundtrip, defaults, атомарная запись                             |
 | `ui::library`         | состояние делегата после загрузки страницы, границы страниц, `gallery_at` текущей страницы |
+| `images::cache`       | круговой тест памяти, вытеснение по байтам, замена без двойного учёта, SHA-256 имя файла, диск roundtrip |
+| `images`              | wiremock: декодирование, кэш памяти (сеть не трогается), загрузка с диска без сети, ротация зеркал при 5xx, 404, битые байты, даунскейл; юнит: детерминизм `page_url`, распределение по зеркалам |
+| `ui::reader`          | высота плейсхолдера из `PageInfo` (пропорции, фолбэк при нулевых размерах); headless UI-тесты (`TestAppContext`): рендер страниц из дискового кэша, загрузка по сети через wiremock (регрессия обёртки `Compat` в `spawn_load`) |
 
-Запуск всего: `cargo test` (53 теста на этапе 4).
+Запуск всего: `cargo test` (71 тест на этапе 5).
 
 ### Проверка Windows-веток без Windows-машины
 
@@ -164,6 +176,53 @@ GPUI до 1.0 и ломает API между версиями — крейты �
 - В тест-модулях не используйте `use super::*` при наличии GPUI-импортов в
   родительском модуле: макросы `#[test]` упираются в recursion limit. Импортируйте
   точечно (`use super::GalleryDelegate;`).
+
+Паттерны ридера и изображений (этап 5):
+
+- Виртуализированный список страниц — **нативный** `gpui::list` (не
+  gpui-component `List`): `ListState::new(count, ListAlignment::Top, overdraw)`,
+  рендер `(ix, &mut Window, &mut App) -> AnyElement`. Прокрутка —
+  `list_state.set_scroll_handler(...)`: `ListScrollEvent.visible_range` —
+  диапазон видимых индексов (отсюда предзагрузка).
+- Все элементы списка должны иметь **фиксированную высоту**: высота
+  плейсхолдера вычисляется из `PageInfo.width/height` × ширина вьюпорта
+  (`placeholder_height` в `ui/reader.rs`), картинка — `img(Arc<RenderImage>)`
+  внутри бокса той же высоты (`ObjectFit::Contain` по умолчанию).
+- `ImageLoader` — `Arc<ImageLoaderHandle>`, один на приложение (поле `AppView`):
+  кэш переживает пересоздание экранов. Блокирующая часть —
+  `cx.background_executor().spawn(async { ... })` (`Task<T>: Future`, можно
+  `.await`); результат — `weak.update(cx, ...)` (у `WeakEntity` возвращает
+  `Result`; сущность удалена → no-op, это и есть «отмена» при выходе с экрана).
+- Тесты загрузчика: конструктор `ImageLoader::for_tests(hosts, limit, disk_dir)`
+  — без мутации окружения (`std::env::set_var` unsafe в edition 2024 и гонится
+  параллельными тестами); зеркала — URL wiremock-серверов.
+- `tokio::sync::Semaphore` (не `futures::lock` — там нет Semaphore в 0.3);
+  фича `sync` у tokio в обычных зависимостях, `rt/macros/net` — dev.
+- Мoka ограничивает **число** записей; байтовый лимит — собственный учёт
+  (`images::cache::MemoryCache`: счётчик байт + очередь вставки).
+  `moka::entry_count()` — eventual (обновляется фоном), для проверок сразу
+  после `insert` используйте собственный учёт.
+
+Паттерны headless UI-тестов (этап 5, фича `test-support` у `gpui` в dev-deps):
+
+- `#[gpui::test]` создаёт headless-окно и внедряет `&mut TestAppContext`;
+  `cx.add_window_view(|_window, cx| View::new(...))` — окно + view (возвращает
+  `Entity` + `VisualTestContext`), `cx.run_until_parked()` — дождаться фоновых
+  задач. Спавн внутри конструктора (`cx.spawn` в `cx.new`, как в `ReaderView::new`)
+  безопасен: сущность регистрируется в реестре до конца конструктора.
+- Первым делом вызывать `cx.update(gpui_component::init)` — иначе компоненты
+  паникуют «no state of type Theme exists» (как и в `main`).
+- `VisualTestContext::update` принимает **два** аргумента: `(|_, app| ...)`
+  (окно + app); у `TestAppContext::update` — один (`|app| ...)`).
+- Настоящее I/O (wiremock) под `#[gpui::test]`: сервер живёт на отдельном
+  многопоточном tokio `Runtime`, рантайм держат до конца теста и не дропают
+  (`mem::forget` — пул соединений reqwest иначе может навесить drop);
+  `cx.executor().allow_parking()` — TestScheduler иначе считает пробуждения
+  задач из потоков реального I/O (fallback-рантайм async-compat) ошибкой
+  недетерминированности.
+- Регрессия обёртки `Compat` в `spawn_load`: `reader_loads_pages_over_network` —
+  без `async_compat::Compat::new` тест падает «there is no reactor running»
+  (проверено мутацией).
 
 ## Типичные проблемы
 

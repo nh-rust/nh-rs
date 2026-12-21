@@ -8,7 +8,7 @@
 ![GPUI](https://img.shields.io/badge/GUI-GPUI-5B8DEF?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-lightgrey?style=for-the-badge)
 ![API](https://img.shields.io/badge/API-nhentai%20v2-ED2553?style=for-the-badge)
-![Stage](https://img.shields.io/badge/Stage-4%2F10-blue?style=for-the-badge)
+![Stage](https://img.shields.io/badge/Stage-5%2F10-blue?style=for-the-badge)
 ![Status](https://img.shields.io/badge/Status-in%20development-yellow?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 ![Audience](https://img.shields.io/badge/Service%20content-18%2B-critical?style=for-the-badge)
@@ -27,7 +27,8 @@
 - ✅ Каталог и поиск через API nhentai v2: серверная пагинация, дебаунс поиска,
   обработка 429 + `Retry-After`, клиентский rate limiting
 - ✅ Страница тайтла: название, теги, список страниц (`GET /galleries/{id}`)
-- 🚧 Ридер и кэш изображений (этап 5)
+- ✅ Ридер: вертикальная прокрутка с плейсхолдерами, предзагрузка страниц,
+  ротация зеркал CDN; кэш изображений (память + диск)
 - 🗓️ Настройки: смена ключа, выход, темы (этап 6)
 - 🗓️ Теги, авторы, группы, пользовательские фильтры
 - 🗓️ Закладки, история чтения, оффлайн-кэш, RTL-режим
@@ -42,7 +43,7 @@
 | 2    | Секреты и Onboarding          | ✅     |
 | 3    | Каркас приложения на моках    | ✅     |
 | 4    | Реальный API                  | ✅     |
-| 5    | Ридер и кэш изображений       | ⬜     |
+| 5    | Ридер и кэш изображений       | ✅     |
 | 6    | Настройки и полировка ядра    | ⬜     |
 | 7    | Теги, авторы, группы, фильтры | ⬜     |
 | 8    | Закладки и режимы чтения      | ⬜     |
@@ -76,7 +77,9 @@ cargo run
 ```
 
 Переменные окружения для разработки: `NH_RS_MOCK_API=1` — тестовые данные без
-сети; `NH_RS_API_BASE_URL` — переопределение базового URL API.
+сети; `NH_RS_API_BASE_URL` — переопределение базового URL API;
+`NH_RS_IMAGE_HOSTS` — список зеркал изображений через запятую (для разработки
+без сети).
 
 Системные зависимости (Linux/Windows) и подробные проверки —
 в [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).

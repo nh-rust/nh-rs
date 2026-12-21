@@ -1,20 +1,24 @@
 //! nh-rs — desktop manga viewer for the nhentai API (Rust + GPUI).
 //!
-//! Этап 4: реальный API (§2 `AGENTS.md`). Экраны (§3):
+//! Этап 5: ридер и кэш изображений (§8 `AGENTS.md`). Экраны (§3):
 //! - Onboarding (§6/§6.2): ввод API-ключа, проверка `GET /user/profile`,
 //!   выбор хранилища при ошибке keyring;
 //! - Library: каталог (`GET /galleries`) и поиск (`GET /search`) через
 //!   [`MangaApi`](crate::api::MangaApi) с серверной пагинацией;
-//! - Details: страница тайтла (`GET /galleries/{id}`).
+//! - Details: страница тайтла (`GET /galleries/{id}`) и вход в ридер;
+//! - Reader: чтение галереи — страницы грузятся [`ImageLoader`]
+//!   (кэш память → диск → сеть, ротация зеркал i1–i4), виртуализированный
+//!   список с плейсхолдерами нужной высоты и предзагрузкой (§8).
 //!
 //! [`MangaApi`](crate::api::MangaApi) — трейт (§5): UI зависит от трейта,
 //! а не от reqwest.
 //! Реализация выбирается при старте: `NH_RS_MOCK_API=1` → `MockMangaApi`,
 //! иначе `NhentaiClient` (базовый URL можно переопределить через
-//! `NH_RS_API_BASE_URL`).
+//! `NH_RS_API_BASE_URL`). Зеркала изображений — `NH_RS_IMAGE_HOSTS`.
 //!
-//! Навигация: Onboarding → Library → Details → Library. Состояние экранов —
-//! entities; переходы через `cx.observe` + `entity.update` (раздел 7).
+//! Навигация: Onboarding → Library → Details → Reader → Details → Library.
+//! Состояние экранов — entities; переходы через `cx.observe` + `entity.update`
+//! (раздел 7).
 #![allow(dead_code)] // Этапы 3–10: код добавляется наперёд и подключается по этапам.
 
 use std::sync::Arc;
@@ -25,6 +29,7 @@ use gpui_component::Root;
 use gpui_component::button::Button;
 
 mod api;
+mod images;
 mod secrets;
 mod settings;
 mod ui;
@@ -32,16 +37,20 @@ mod ui;
 use crate::api::ApiHandle;
 use crate::api::client::NhentaiClient;
 use crate::api::mock::MockMangaApi;
-use crate::api::models::GalleryListItem;
+use crate::api::models::{Gallery, GalleryListItem};
+use crate::images::{DEFAULT_MEMORY_LIMIT_BYTES, ImageLoader, ImageLoaderHandle};
 use crate::settings::{SecretBackend, Settings};
 use crate::ui::details::DetailsView;
 use crate::ui::library::LibraryView;
 use crate::ui::onboarding::{OnboardingOutcome, OnboardingView, StorageChoiceView};
+use crate::ui::reader::ReaderView;
 
 /// Корневой вид приложения: переключает экраны приложения.
 struct AppView {
     /// API-слой (реальный клиент или мок — см. [`build_api`]).
     api: ApiHandle,
+    /// Загрузчик изображений ридера: один на приложение (§8: кэш общий).
+    loader: ImageLoaderHandle,
     /// Эффективный бэкенд хранения ключа (см. [`effective_backend`]).
     backend: SecretBackend,
     screen: Screen,
@@ -51,9 +60,11 @@ struct AppView {
     library: Option<Entity<LibraryView>>,
     /// Экран деталей (создаётся при открытии галереи).
     details: Option<Entity<DetailsView>>,
+    /// Экран ридера (создаётся при открытии «Читать», этап 5).
+    reader: Option<Entity<ReaderView>>,
 }
 
-/// Экраны приложения (этапы 2–3).
+/// Экраны приложения (этапы 2–5).
 enum Screen {
     /// Ввод API-ключа.
     Onboarding,
@@ -63,6 +74,8 @@ enum Screen {
     Library,
     /// Страница тайтла (этап 3).
     Details,
+    /// Чтение галереи (этап 5).
+    Reader,
 }
 
 impl AppView {
@@ -81,12 +94,14 @@ impl AppView {
 
         Self {
             api,
+            loader: Arc::new(ImageLoader::new(DEFAULT_MEMORY_LIMIT_BYTES)),
             backend,
             screen: Screen::Onboarding,
             onboarding,
             storage_choice,
             library: None,
             details: None,
+            reader: None,
         }
     }
 
@@ -147,7 +162,9 @@ impl AppView {
         cx.notify();
     }
 
-    /// Details сообщил «Назад» → экран Library.
+    /// Details сообщил «Назад» → экран Library; «Читать» → экран Reader
+    /// (этап 5). Сущность Details сохраняется: возврат из ридера — обратно
+    /// на неё (состояние галереи не сбрасывается).
     fn on_details_notify(
         this: &mut AppView,
         entity: Entity<DetailsView>,
@@ -158,6 +175,44 @@ impl AppView {
                 view.take_back();
             });
             this.screen = Screen::Library;
+            cx.notify();
+            return;
+        }
+        if entity.read(cx).read_requested() {
+            entity.update(cx, |view, _| {
+                view.take_read();
+            });
+            if let Some(gallery) = entity.read(cx).loaded_gallery() {
+                this.open_reader(gallery, cx);
+            } else {
+                tracing::warn!("«Читать» без загруженной галереи — пропущено");
+            }
+        }
+    }
+
+    /// Открывает ридер (экран Reader, этап 5): страницы загруженной
+    /// галереи. [`ImageLoaderHandle`] общий — кэш страниц переживает
+    /// переходы между галереями.
+    fn open_reader(&mut self, gallery: Gallery, cx: &mut Context<Self>) {
+        let loader = self.loader.clone();
+        let reader = cx.new(|cx| ReaderView::new(gallery, loader, cx));
+        // «Назад» в ридере → notify → возвращаемся на Details (сущность
+        // ридера сбрасываем: список страниц при следующем открытии
+        // перечитывается из кэша загрузчика).
+        cx.observe(&reader, Self::on_reader_notify).detach();
+        self.reader = Some(reader);
+        self.screen = Screen::Reader;
+        cx.notify();
+    }
+
+    /// Reader сообщил «Назад» → экран Details.
+    fn on_reader_notify(this: &mut AppView, entity: Entity<ReaderView>, cx: &mut Context<AppView>) {
+        if entity.read(cx).back_requested() {
+            entity.update(cx, |view, _| {
+                view.take_back();
+            });
+            this.reader = None;
+            this.screen = Screen::Details;
             cx.notify();
         }
     }
@@ -231,6 +286,9 @@ impl Render for AppView {
             Screen::Details => div()
                 .size_full()
                 .child(self.details.clone().expect("details set")),
+            Screen::Reader => div()
+                .size_full()
+                .child(self.reader.clone().expect("reader set")),
         }
     }
 }

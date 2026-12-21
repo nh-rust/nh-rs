@@ -5,14 +5,12 @@
 
 ## Текущее состояние
 
-Этап 4 (реальный API): к этапу 3 добавлен `NhentaiClient` (reqwest + rustls)
-всеми шестью методами трейта `MangaApi` — проверка ключа (`GET /user/profile`),
-каталог (`GET /galleries`), поиск (`GET /search`), детали (`GET /galleries/{id}`),
-популярные (`GET /galleries/popular`), random (`GET /galleries/random`).
-Модели сверены с записанными живыми ответами сервиса (ленивый десериализатор
-пагинации принимает конверт и «голый» массив). Клиентский token bucket
-120/60с; серверный 429 с `Retry-After` показывается пользователю. Ридер и
-кэш изображений — этап 5.
+Этап 5 (ридер и кэш изображений): к этапу 4 добавлен модуль `images/` —
+`ImageLoader` (память → диск → сеть, ротация зеркал `i1`–`i4`, `Semaphore(4)`,
+декодирование `image`, даунскейл `fast_image_resize`, RGBA→BGRA → `RenderImage`)
+и экран Reader (`ui/reader.rs`): нативный `gpui::list` с плейсхолдерами из
+`PageInfo.width/height`, предзагрузка 3 страниц, навигация Details → «Читать» →
+Reader → «Назад». Настройки, темы и полировка ядра — этап 6.
 
 ## Структура модулей
 
@@ -32,15 +30,22 @@ src/
     error.rs         ✅ ApiError (thiserror): Network/Unauthorized/RateLimited/BadResponse/Http
                      + user_message() для UI
   images/
-    mod.rs           🚧 этап 5: загрузка, декодирование, RenderImage
-    cache.rs         🚧 этап 5: moka + дисковый кэш
+    mod.rs           ✅ ImageLoader: память → диск → сеть, ротация зеркал
+                     i1–i4 (FNV-хеш пути), Semaphore(4), декодирование image,
+                     даунскейл fast_image_resize (порог 2048 px), RGBA→BGRA →
+                     RenderImage; ImageLoaderHandle = Arc<ImageLoader>;
+                     NH_RS_IMAGE_HOSTS — переопределение зеркал
+    cache.rs         ✅ MemoryCache (moka + байтовый лимит own accounting) и
+                     DiskCache (cache_dir, SHA-256 от URL, temp + rename)
   settings.rs        ✅ Settings/SecretBackend: toml-конфиг (без секретов), атомарная запись
   ui/
     mod.rs           ✅
     onboarding.rs    ✅ OnboardingView (ввод ключа), StorageChoiceView (выбор бэкенда)
     library.rs       ✅ LibraryView + GalleryDelegate: каталог, поиск, пагинация (этап 3)
-    details.rs       ✅ DetailsView: страница тайтла (этап 3)
-    reader.rs        🚧 этап 5: ридер
+    details.rs       ✅ DetailsView: страница тайтла (этап 3); «Читать» → Reader (этап 5)
+    reader.rs        ✅ ReaderView: виртуализированный список (gpui::list +
+                     ListState), плейсхолдеры по PageInfo, предзагрузка 3
+                     страниц, «Назад»/«Повторить» (этап 5)
     components.rs    🚧 общие виджеты
 ```
 
@@ -52,7 +57,7 @@ src/
 - Работа с ключом — только через `secrets::SecretStore`; единственное место `expose_secret()`
   для построения заголовка/записи — `api::AuthenticatedClient` и бэкенды хранилища.
 
-## Экраны и навигация (этапы 2–4) ✅
+## Экраны и навигация (этапы 2–5) ✅
 
 ```mermaid
 flowchart TD
@@ -65,6 +70,8 @@ flowchart TD
   OB2 -->|settings.toml: passphrase_file| OB
   OB3 -->|settings.toml: session| OB
   LIB -->|ListEvent::Confirm\nклик / Enter| DET[Details: страница тайтла]
+  DET -->|«Читать»\nесли есть страницы| READER[Reader: прокрутка страниц]
+  READER -->|«Назад»| DET
   DET -->|кнопка «Назад»| LIB
 ```
 
@@ -75,7 +82,11 @@ flowchart TD
 - `StorageChoiceView` зафиксировал `choice` → `apply_backend`: запись `secret_backend`
   в `settings.toml`, пересоздание `OnboardingView` с новым бэкендом (API не меняется —
   бэкенд влияет только на хранение ключа);
-- `DetailsView` зафиксировал «Назад» → экран Library.
+- `DetailsView` зафиксировал «Назад» → экран Library;
+- `DetailsView` зафиксировал «Читать» (флаг `read`, галерея загружена и есть
+  страницы) → `open_reader`: экран Reader (этап 5);
+- `ReaderView` зафиксировал «Назад» → экран Details (сущность Reader
+  освобождается — незавершённые загрузки становятся no-op).
 
 Открытие галереи — через `cx.subscribe` на `ListState`: `ListEvent::Confirm(ix)` →
 `GalleryDelegate::gallery_at(ix.row)` (индекс текущей страницы) → Details. С этапа 4
@@ -87,6 +98,17 @@ flowchart TD
 поиск дебаунсится (300 мс через `background_executor().timer`). `ListState::new`
 не запускает поиск автоматически — первая страница каталога грузится вручную
 в конструкторе экрана.
+
+`ReaderView` (этап 5): список — нативный `gpui::list` + `ListState`
+(виртуализация из коробки); высота каждой страницы известна заранее из
+`PageInfo.width/height` — плейсхолдер резервирует место, скролл не прыгает.
+Предзагрузка следующих 3 страниц запускается из обработчика прокрутки
+(`set_scroll_handler`, `visible_range`) и из отрисовки видимых элементов;
+дедупликация — множество `loading`. Один `ImageLoaderHandle` на всё приложение
+(`Arc<ImageLoader>` в `AppView`): кэш страниц переживает переходы между
+галереями. Блокирующие части (декодирование, дисковый кэш) —
+`background_executor().spawn`, результат применяется через `update` на главном
+потоке; отмена при выходе — слабая ссылка на сущность не апгрейдится.
 
 Поля ввода (`InputState`) создаются лениво в `render` (нужен `&mut Window`), поэтому
 экраны можно пересоздавать без окна; «Забыл пароль» обнуляет сущности полей.
@@ -105,11 +127,12 @@ flowchart LR
   Secrets[secrets::SecretStore] -->|SecretString| API
 ```
 
-Реализовано (этапы 2–4): UI → трейт `MangaApi` (каталог, поиск, детали,
+Реализовано (этапы 2–5): UI → трейт `MangaApi` (каталог, поиск, детали,
 проверка ключа, популярные, random) → `NhentaiClient` (reqwest) → модели;
-хранение ключа — `secrets/`. Выбор реализации — при старте: `NH_RS_MOCK_API=1`
-→ `MockMangaApi`, иначе `NhentaiClient` (`build_api` в main.rs). Ридер и
-кэш изображений — этап 5.
+хранение ключа — `secrets/`. Ридер → `ImageLoader::load` (память → диск →
+сеть с ротацией зеркал) → декодирование → `RenderImage` в UI. Выбор
+реализации — при старте: `NH_RS_MOCK_API=1` → `MockMangaApi`, иначе
+`NhentaiClient` (`build_api` в main.rs); зеркала изображений — `NH_RS_IMAGE_HOSTS`.
 
 ## Модель потоков
 
@@ -119,8 +142,10 @@ flowchart LR
 - reqwest-фьючерсы (`ValidateKeyFuture`) уже завёрнуты в `async_compat::Compat` —
   исполняются на исполнителе GPUI.
 - Состояние UI меняется только через `cx.spawn` + `entity.update(...)` на главном потоке.
-- Параллельные загрузки страниц ограничиваются `Semaphore` (4–6) — этап 5.
-- Отмена: при выходе из экрана незавершённые загрузки отменяются (drop задач).
+- Параллельные загрузки страниц ограничиваются `tokio::sync::Semaphore` (4) —
+  семафор внутри `ImageLoader`, разрешение выдаётся на загрузку из сети (§7).
+- Отмена: при выходе из экрана незавершённые загрузки становятся no-op —
+  слабая ссылка на сущность ридера не апгрейдится после drop (§7: «drop задач»).
 
 Паттерн GPUI 0.3 (важно): `cx.spawn(async move |this, cx| { ... })` — асинхронное
 замыкание, а не замыкание, возвращающее async-блок; `&mut Window` в захватах не
