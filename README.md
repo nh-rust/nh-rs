@@ -8,8 +8,8 @@
 ![GPUI](https://img.shields.io/badge/GUI-GPUI-5B8DEF?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-lightgrey?style=for-the-badge)
 ![API](https://img.shields.io/badge/API-nhentai%20v2-ED2553?style=for-the-badge)
-![Stage](https://img.shields.io/badge/Stage-9%2F10-blue?style=for-the-badge)
-![Status](https://img.shields.io/badge/Status-in%20development-yellow?style=for-the-badge)
+![Stage](https://img.shields.io/badge/Release-v0.1.0-success?style=for-the-badge)
+![Status](https://img.shields.io/badge/Status-released-brightgreen?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 ![Audience](https://img.shields.io/badge/Service%20content-18%2B-critical?style=for-the-badge)
 
@@ -62,9 +62,25 @@
 | 7    | Теги, авторы, группы, фильтры | ✅     |
 | 8    | Закладки и режимы чтения      | ✅     |
 | 9    | Выгрузка и отслеживание       | ✅     |
-| 10   | Релиз                         | ⬜     |
+| 10   | Релиз                         | ✅     |
 
 Подробности — в [PROGRESS.md](PROGRESS.md) и [PLAN.md](PLAN.md).
+
+## 📦 Установка
+
+Версия `0.1.0`. Готовые пакеты собираются из исходников (релизы в репозитории
+пока не опубликованы):
+
+- **Linux:** deb-пакет (`cargo deb`), AppImage или portable-zip — команды и
+  требования в [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), раздел «Релизные
+  артефакты».
+- **Windows:** соберите `nh-rs.exe` (`cargo build --release`, toolchain
+  `x86_64-pc-windows-msvc`) и установщик NSIS по скрипту
+  [packaging/windows/nh-rs.nsis](packaging/windows/nh-rs.nsis); portable-вариант
+  — просто бинарник. Сборка на машине разработчика не проверялась (нет машины
+  с Windows).
+
+После установки запустите приложение и введите API-ключ (см. ниже).
 
 ## 🔑 Первый запуск и API-ключ
 

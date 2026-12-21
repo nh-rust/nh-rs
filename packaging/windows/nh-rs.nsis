@@ -1,0 +1,73 @@
+; NSIS-скрипт установщика nh-rs для Windows (§10 `AGENTS.md`, этап 10).
+;
+; Сборка (на машине с Windows, инструмент NSIS >= 3):
+;   1. cargo build --release            (target\release\nh-rs.exe)
+;   2. makensis packaging\windows\nh-rs.nsis
+;    Артефакт: nh-rs-0.1.0-setup-x64.exe (в каталоге, откуда запущен
+;    makensis; пути в скрипте относительны корня репозитория).
+;
+; Примечания:
+;   - Установка в $LOCALAPPDATA\Programs без прав администратора.
+;   - Иконка: положите nh-rs.ico рядом со скриптом и раскомментируйте
+;     строку MUI_ICON ниже (икону можно собрать из assets/logo.png:
+;     magick assets/logo.png -define icon:auto-resize=256,128,64,48,32 nh-rs.ico).
+;   - Сборка на машине разработчика (Linux) не проверялась: на Windows
+;     требуется целевой toolchain x86_64-pc-windows-msvc (раздел 10
+;     `AGENTS.md`).
+
+Unicode True
+Name "nh-rs"
+OutFile "nh-rs-0.1.0-setup-x64.exe"
+InstallDir "$LOCALAPPDATA\Programs\nh-rs"
+RequestExecutionLevel user
+SetCompressor /SOLID lzma
+
+!include "MUI2.nsh"
+
+; !define MUI_ICON "nh-rs.ico"
+
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "Russian"
+!insertmacro MUI_LANGUAGE "English"
+
+Section "nh-rs"
+  SetOutPath "$INSTDIR"
+  File "..\..\target\release\nh-rs.exe"
+  File /nonfatal "..\..\LICENSE"
+  File /nonfatal "..\..\README.md"
+
+  CreateDirectory "$SMPROGRAMS\nh-rs"
+  CreateShortCut "$SMPROGRAMS\nh-rs\nh-rs.lnk" "$INSTDIR\nh-rs.exe"
+  CreateShortCut "$DESKTOP\nh-rs.lnk" "$INSTDIR\nh-rs.exe"
+
+  WriteRegStr HKCU "Software\nh-rs" "" $INSTDIR
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nh-rs" \
+    "DisplayName" "nh-rs"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nh-rs" \
+    "DisplayVersion" "0.1.0"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nh-rs" \
+    "Publisher" "Alexey Nefedow"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nh-rs" \
+    "UninstallString" "$INSTDIR\Uninstall.exe"
+  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nh-rs" \
+    "NoModify" 1
+  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nh-rs" \
+    "NoRepair" 1
+SectionEnd
+
+Section "Uninstall"
+  Delete "$INSTDIR\nh-rs.exe"
+  Delete "$INSTDIR\Uninstall.exe"
+  Delete "$DESKTOP\nh-rs.lnk"
+  RMDir /r "$SMPROGRAMS\nh-rs"
+  RMDir "$INSTDIR"
+  DeleteRegKey HKCU "Software\nh-rs"
+  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nh-rs"
+SectionEnd

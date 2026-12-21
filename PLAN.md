@@ -399,13 +399,16 @@ CDN недоступны с машины разработчика; провер�
 **Цель:** Готовые артефакты и актуальная документация, версия `0.1.0`.
 
 **Задачи:**
-- [ ] Сборки и пакеты: Linux (AppImage/deb/flatpak), Windows (MSI/NSIS/zip)
-- [ ] Финальная документация и README
-- [ ] Версия `0.1.0`, тег `v0.1.0`
-- [ ] Коммит и тег `stage-10`
+- [x] Сборки и пакеты: Linux (AppImage/deb/flatpak), Windows (MSI/NSIS/zip)
+      — собраны deb, AppImage, zip; flatpak не собран (нет flatpak-builder
+      и прав), Windows: NSIS-скрипт + инструкции (нет машины; см.
+      `PROGRESS.md`)
+- [x] Финальная документация и README
+- [x] Версия `0.1.0`, тег `v0.1.0`
+- [x] Коммит и тег `stage-10`
 
 **Критерии готовности этапа:**
-- [ ] Артефакты собираются
-- [ ] Общий Definition of Done + `cargo build --release`
+- [x] Артефакты собираются
+- [x] Общий Definition of Done + `cargo build --release`
 
 **Зависимости:** этап 9

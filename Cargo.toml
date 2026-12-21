@@ -3,6 +3,15 @@ name = "nh-rs"
 version = "0.1.0"
 edition = "2024"
 description = "Desktop manga browser for the nhentai API, built with Rust and GPUI"
+license = "MIT"
+repository = "https://github.com/skadi-project/unnamed"
+
+# Релиз-профиль (§10 `AGENTS.md`): тонкий LTO, один codegen-unit,
+# отладочные символы урезаются (strip) — меньше бинарник и артефакты.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
 
 [dependencies]
 anyhow = "1.0.105"
@@ -44,3 +53,23 @@ keyring = { version = "3", default-features = false, features = ["windows-native
 gpui = { version = "=0.3.0", features = ["test-support"] }
 tokio = { version = "1.55.0", features = ["rt", "rt-multi-thread", "macros", "net"] }
 wiremock = "0.6.5"
+
+# Метаданные пакета deb (§10 `AGENTS.md`, этап 10): бинарник, desktop-файл
+# и иконка. Сборка: `cargo deb` (крейт `cargo-deb`).
+[package.metadata.deb]
+maintainer = "Alexey Nefedow <kinetik2@yandex.ru>"
+copyright = "2026, Alexey Nefedow"
+license-file = ["LICENSE", "0"]
+extended-description = """\
+Неофициальный десктопный клиент для просмотра галерей через API nhentai.
+Каталог, поиск, ридер, избранное, история чтения, экспорт в CBZ и
+отслеживание авторов и групп. Контент сервиса предназначен для
+совершеннолетних (18+)."""
+depends = "$auto"
+section = "utils"
+priority = "optional"
+assets = [
+  ["target/release/nh-rs", "usr/bin/nh-rs", "755"],
+  ["assets/nh-rs.desktop", "usr/share/applications/nh-rs.desktop", "644"],
+  ["assets/logo.png", "usr/share/icons/hicolor/512x512/apps/nh-rs.png", "644"],
+]

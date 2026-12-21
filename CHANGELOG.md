@@ -5,7 +5,7 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 проект следует [семантическому версионированию](https://semver.org/lang/ru/).
 
-## [Unreleased]
+## [0.1.0] - 2026-12-21
 
 ### Добавлено
 
@@ -102,3 +102,10 @@
   галереи по тегу (`GET /galleries/tagged`), «Не следить» снимает
   отметку. Push-уведомлений о новых работах в API нет — проверка новых
   галерей выполняется вручную (ограничение задокументировано).
+- Релиз-сборка и артефакты (этап 10): релиз-профиль Cargo (`lto = "thin"`,
+  `codegen-units = 1`, `strip = true`), иконка приложения (`assets/logo.png`),
+  desktop-файл; сборка deb-пакета (`cargo deb`), AppImage (linuxdeploy +
+  appimagetool) и portable-zip с релизным бинарником. Инструкция по сборке —
+  в `docs/DEVELOPMENT.md`; скрипт NSIS-установщика для Windows —
+  `packaging/windows/nh-rs.nsis` (на машине разработчика Windows-сборка не
+  проверялась).

@@ -26,3 +26,8 @@ settings.local.toml
 
 # rustc will dump stack traces when hitting an internal compiler error to PWD
 rustc-ice-*.txt
+
+# Packaging artifacts (этап 10): zip-артефакты, AppImage, Windows-инсталляторы
+/dist/
+*.AppImage
+*-setup-x64.exe

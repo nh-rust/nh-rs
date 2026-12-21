@@ -1,6 +1,6 @@
 # Прогресс
 
-**Текущий этап:** 10 — Релиз
+**Текущий этап:** 10 — Релиз (завершён)
 **Обновлено:** 2026-12-21
 
 | Этап | Название                       | Статус | Тег       | Дата       |
@@ -15,7 +15,7 @@
 | 7    | Теги, авторы, группы, фильтры  | ✅     | `stage-7a`, `stage-7b`, `stage-7` | 2026-12-21 |
 | 8    | Закладки и режимы чтения       | ✅     | `stage-8a`, `stage-8b`, `stage-8` | 2026-12-21 |
 | 9    | Выгрузка и отслеживание        | ✅     | `stage-9a`, `stage-9b`, `stage-9` | 2026-12-21 |
-| 10   | Релиз                          | ⬜     |           |            |
+| 10   | Релиз                          | ✅     | `stage-10`, `v0.1.0` | 2026-12-21 |
 
 Статусы: ⬜ не начат · 🟡 в работе · ✅ завершён · ⛔ заблокирован
 
@@ -426,6 +426,44 @@
   проверено (нет машины); живой API/CDN — не проверено (недоступен;
   функции этапа покрыты wiremock-тестами, моками и юнит-тестами).
   Коммит `feat(stage-9)` + тег `stage-9`.
+
+### Этап 10 — Релиз (2026-12-21)
+
+- **Сделано:** релиз-профиль Cargo (`lto = "thin"`, `codegen-units = 1`,
+  `strip = true` — бинарник 74 МБ → 45 МБ); метаданные пакета deb в
+  `Cargo.toml` (`[package.metadata.deb]`: maintainer, copyright,
+  extended-description, assets — бинарник + desktop-файл + иконка);
+  иконка `assets/logo.png` (ImageMagick, 512×512, палитра §9) и
+  `assets/nh-rs.desktop`; `packaging/windows/nh-rs.nsis` (NSIS-скрипт
+  установщика: $LOCALAPPDATA\Programs, ярлыки, запись удаления) и
+  `packaging/make-zip.sh` (portable-zip через python3, без внешней утилиты
+  `zip`); `.gitignore`: `/dist/`, `*.AppImage`, `*-setup-x64.exe`.
+  Артефакты собраны и проверены:
+  - `cargo build --release` ✅ (6m 46s) + smoke в mock-режиме ✅;
+  - deb: `cargo deb` → `target/debian/nh-rs_0.1.0-1_amd64.deb` ✅
+    (структура проверена: control + data, бинарник/desktop/иконка внутри);
+  - AppImage: linuxdeploy + appimagetool (continuous builds) →
+    `nh-rs-0.1.0-x86_64.AppImage` (18.5 МБ) ✅, smoke в mock-режиме ✅;
+    linuxdeploy бандлит NEEDED-библиотеки (xkbcommon/xcb/dbus/systemd)
+    с rpath `$ORIGIN`;
+  - zip: `dist/nh-rs-0.1.0-linux-x86_64.zip` ✅ (бинарник + LICENSE +
+    README).
+  Документация: раздел «Релизные артефакты» в `docs/DEVELOPMENT.md`
+  (проверенные команды), «Установка» в README и `docs/USER_GUIDE.md`,
+  бейджи README → `Release-v0.1.0` / `released`, CHANGELOG → `[0.1.0]`.
+- **Проверки:** fmt ✅ · clippy ✅ (`-D warnings`) · test ✅ (127) ·
+  build ✅ · build --release ✅ · `cargo tree -d` ✅ · doc ✅
+  (`-D warnings`) · Linux smoke ✅ (debug + release + AppImage, mock-режим) ·
+  Windows — не проверено (нет машины; NSIS-скрипт и команды приведены по
+  документации, требуют проверки на целевой системе) · deb — структура
+  проверена, установка не проверялась (Arch, нет dpkg; `Depends` пуст —
+  нет `dpkg-shlibdeps`, см. DEVELOPMENT.md) · Flatpak — не собран (нет
+  `flatpak-builder` и прав на установку) · живой API — не проверено
+  (недоступен)
+- **Проблемы и блокеры:** нет (ограничения окружения задокументированы:
+  deb без Depends, flatpak и Windows-сборка вне объёма машины разработчика)
+- **Следующие шаги:** проект готов к релизу `0.1.0`; при появлении
+  опубликованного репозитория — выложить артефакты и dynamic-бейджи README
 
 ## Открытые вопросы к пользователю
 
