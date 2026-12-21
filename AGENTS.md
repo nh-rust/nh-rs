@@ -165,6 +165,7 @@ tempfile = "3"
 - `tracing`, `tracing-subscriber` — логи.
 - `futures`.
 - `semver` — сравнение установленной версии с тегом стабильного выпуска на GitHub.
+- `embed-resource` — build-зависимость для встраивания иконки Windows (ID `1` для GPUI).
 - dev: `wiremock` — тесты API без реального сервиса.
 
 ---
@@ -375,6 +376,7 @@ Windows 10 или Windows 11 SDK
 - Linux: AppImage, deb, flatpak.
 - На Arch `bash packaging/build-linux.sh deb` компилирует и упаковывает приложение в Docker с Debian 13 amd64. Для AppImage скрипт при необходимости загружает `linuxdeploy` в `target/appimage-tools/`. Готовые пакеты — в `dist/`.
 - Windows: MSI, NSIS, zip (portable).
+- MSI: WiX CLI 5.0.2 и WixToolset.UI.wixext 5.0.2, русскоязычный мастер, ярлык в «Пуск». Для замены прежнего пакета с нейтральным языком сохранять `UpgradeCode` и `IgnoreLanguage`.
 
 ---
 

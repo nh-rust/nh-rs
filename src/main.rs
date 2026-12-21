@@ -41,6 +41,7 @@
 //! Навигация: Onboarding → Library → Details → Reader → Details → Library;
 //! Library → Settings. Состояние экранов — entities; переходы через
 //! `cx.observe` + `entity.update` (раздел 7).
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 #![allow(dead_code)] // Этапы 3–10: код добавляется наперёд и подключается по этапам.
 
 use std::sync::Arc;
@@ -939,8 +940,7 @@ fn main() {
     gpui_platform::application()
         .with_assets(gpui_kit_assets::Assets)
         .run(move |cx| {
-            // Must run before any gpui-component feature is used.
-            gpui_component::init(cx);
+            ui::theme::init_components(cx);
             // Тема из settings.toml до открытия окна (§9, этап 6): палитра
             // в глобаль + виджеты gpui-component. До открытия окон нет —
             // `Theme::change` просто применит режим.
@@ -955,6 +955,10 @@ fn main() {
             }
             cx.open_window(
                 WindowOptions {
+                    titlebar: Some(TitlebarOptions {
+                        title: Some(env!("CARGO_PKG_NAME").into()),
+                        ..Default::default()
+                    }),
                     window_bounds: Some(WindowBounds::centered(None, initial, cx)),
                     window_min_size: Some(size(px(560.), px(480.))),
                     ..Default::default()

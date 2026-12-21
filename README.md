@@ -62,7 +62,7 @@
 Версия `1.0.0`. [Страница выпусков на GitHub](https://github.com/skadi-project/nh-rs/releases). Сборка из исходников:
 
 - **[Linux](BUILD.md#linux):** бинарник, ZIP, DEB, AppImage и пример сборки Flatpak.
-- **[Windows 10/11](BUILD.md#windows):** EXE, ZIP, установщик NSIS и пример MSI.
+- **[Windows 10/11](BUILD.md#windows):** EXE и ZIP без консоли, NSIS для текущего пользователя или [MSI](BUILD.md#msi) с мастером установки и ярлыком в меню «Пуск».
 
 После установки запустите приложение и введите API-ключ (см. ниже).
 

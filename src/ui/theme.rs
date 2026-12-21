@@ -105,6 +105,53 @@ pub fn current_palette(cx: &App) -> Palette {
         .unwrap_or_else(Palette::dark)
 }
 
+/// Выбираем установленные семейства до первого обращения виджетов к шрифтам.
+pub fn init_components(cx: &mut App) {
+    use gpui_component::{Theme, ThemeRegistry};
+
+    let installed = cx.text_system().all_font_names();
+    let pick = |families: &[&str]| {
+        families
+            .iter()
+            .find_map(|name| installed.iter().find(|f| f == name).cloned())
+    };
+    let mut theme = Theme::default();
+    let sans = if cfg!(target_os = "windows") {
+        pick(&["Segoe UI", "Tahoma", "Arial"])
+    } else {
+        pick(&[
+            "Noto Sans",
+            "DejaVu Sans",
+            "Liberation Sans",
+            "Ubuntu",
+            "Cantarell",
+        ])
+    };
+    if let Some(family) = sans.or_else(|| installed.first().cloned()) {
+        theme.font_family = family.into();
+    }
+    // gpui-component 1.0 probes a deliberately missing font when the mono
+    // family is the platform default (Consolas or DejaVu Sans Mono).
+    theme.mono_font_family = pick(&[
+        "Cascadia Mono",
+        "Liberation Mono",
+        "Noto Sans Mono",
+        "Courier New",
+    ])
+    .map(Into::into)
+    .unwrap_or_else(|| theme.font_family.clone());
+    cx.set_global(theme);
+    gpui_component::init(cx);
+
+    // With a preinstalled Theme, init skips attaching the registry defaults.
+    let registry = ThemeRegistry::global(cx);
+    let light = registry.default_light_theme().clone();
+    let dark = registry.default_dark_theme().clone();
+    let theme = Theme::global_mut(cx);
+    theme.light_theme = light;
+    theme.dark_theme = dark;
+}
+
 /// Устанавливает палитру в глобаль (вызывается при старте и при смене темы).
 pub fn set_palette(palette: Palette, cx: &mut App) {
     cx.set_global(palette);
@@ -216,12 +263,15 @@ mod tests {
 #[gpui::test]
 fn shelf_theme_follows_both_palette_changes(cx: &mut gpui::TestAppContext) {
     cx.update(|cx| {
-        gpui_component::init(cx);
+        init_components(cx);
         for setting in [ThemeSetting::Light, ThemeSetting::Dark] {
             let p = Palette::for_setting(setting);
             gpui_component::Theme::change(crate::theme_mode(setting), None, cx);
             set_palette(p, cx);
-            let c = &gpui_component::Theme::global(cx).colors;
+            let theme = gpui_component::Theme::global(cx);
+            assert_eq!(theme.mode, crate::theme_mode(setting));
+            assert!(!theme.theme_name().is_empty());
+            let c = &theme.colors;
             assert_eq!(current_palette(cx), p);
             assert_eq!(c.primary, p.accent);
             assert_eq!(c.foreground, p.text);

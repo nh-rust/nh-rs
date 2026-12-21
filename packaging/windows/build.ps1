@@ -22,7 +22,22 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'NSIS build failed' }
     }
     if ($Msi) {
-        .\target\wix\wix.exe build .\packaging\windows\nh-rs.wxs -arch x64 `
+        $Wix = '.\target\wix\wix.exe'
+        if (-not (Test-Path $Wix)) { throw 'Install WiX Toolset 5.0.2 first. See BUILD.md (MSI).' }
+        $UI = 'WixToolset.UI.wixext/5.0.2'
+        # WiX returns 2 when no matching extension is cached.
+        & $Wix extension list -g $UI
+        if ($LASTEXITCODE -eq 2) {
+            & $Wix extension add -g $UI
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot install WiX UI extension' }
+        } elseif ($LASTEXITCODE -ne 0) {
+            throw 'Cannot list WiX extensions'
+        }
+        # WixUI expects RTF. Keep the displayed license in sync with LICENSE.
+        $License = (Get-Content -Raw .\LICENSE).Replace('\', '\\').Replace('{', '\{').Replace('}', '\}')
+        $Rtf = '{\rtf1\ansi ' + ($License -replace '\r?\n', '\par ') + '}'
+        Set-Content .\target\wix\license.rtf $Rtf -Encoding Ascii
+        & $Wix build .\packaging\windows\nh-rs.wxs -arch x64 -ext $UI -culture ru-RU `
             -d "AppVersion=$Version" -pdbtype none -o ".\dist\nh-rs-$Version-x64.msi"
         if ($LASTEXITCODE -ne 0) { throw 'WiX build failed' }
     }

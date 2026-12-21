@@ -4568,6 +4568,7 @@ dependencies = [
  "anyhow",
  "async-compat",
  "directories",
+ "embed-resource",
  "fast_image_resize",
  "gpui",
  "gpui-component",

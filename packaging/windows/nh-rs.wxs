@@ -1,12 +1,24 @@
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Package Name="nh-rs" Manufacturer="Alexey Nefedow" Version="$(var.AppVersion)"
-           UpgradeCode="958F9F13-B20D-4F86-B380-97DF415849E4" Scope="perMachine">
-    <MajorUpgrade DowngradeErrorMessage="A newer version of nh-rs is already installed." />
+           UpgradeCode="958F9F13-B20D-4F86-B380-97DF415849E4" Scope="perMachine"
+           Language="1049" Codepage="1251">
+    <!-- Earlier packages used the neutral product language (0). -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" IgnoreLanguage="yes"
+                  DowngradeErrorMessage="Уже установлена более новая версия nh-rs." />
     <MediaTemplate EmbedCab="yes" />
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <WixVariable Id="WixUILicenseRtf" Value="target\wix\license.rtf" />
+    <Icon Id="ApplicationIcon.exe" SourceFile="assets\nh-rs.ico" />
+    <Property Id="ARPPRODUCTICON" Value="ApplicationIcon.exe" />
+    <StandardDirectory Id="ProgramMenuFolder" />
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="nh-rs">
         <Component Id="Application" Guid="*">
-          <File Source="target\release\nh-rs.exe" KeyPath="yes" />
+          <File Id="ApplicationExe" Source="target\release\nh-rs.exe" KeyPath="yes">
+            <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="nh-rs"
+                      WorkingDirectory="INSTALLFOLDER" Advertise="yes" Icon="ApplicationIcon.exe" />
+          </File>
         </Component>
         <Component Id="LicenseFile" Guid="*">
           <File Source="LICENSE" KeyPath="yes" />

@@ -33,6 +33,10 @@ sudo pacman -Syu --needed gcc pkgconf fontconfig \
 ### Windows (разработка)
 
 - Toolchain `x86_64-pc-windows-msvc`, Visual Studio Build Tools, Windows SDK.
+- Для Windows `build.rs` через `embed-resource` 3.0.12 компилирует
+  `assets/nh-rs.rc`. Иконка должна иметь ID `1`: его ищет GPUI в ресурсах EXE.
+  Установщики используют ту же `assets/nh-rs.ico`. Для [MSI](../BUILD.md#msi)
+  скрипт подключает `WixToolset.UI.wixext` той же версии, что и WiX CLI.
 - Остальные требования — по документации выбранной версии GPUI:
 
 ```
@@ -128,7 +132,8 @@ GPUI до 1.0 и ломает API между версиями — крейты �
 
 Правила использования `gpui-component`:
 
-- `gpui_component::init(cx)` вызывать один раз при старте, до любых компонентов.
+- При старте вызывайте `ui::theme::init_components(cx)`: он выбирает шрифты
+  и один раз вызывает `gpui_component::init(cx)` до создания виджетов.
 - Корнем окна должен быть `Root` из `gpui_component::Root`:
   `cx.new(|cx| Root::new(view, window, cx))`.
 - Приложение строится как `gpui_platform::application().with_assets(gpui_kit_assets::Assets)`;

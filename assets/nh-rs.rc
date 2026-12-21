@@ -1,0 +1,2 @@
+// GPUI loads the application icon with LoadImageW(..., MAKEINTRESOURCE(1), ...).
+1 ICON "nh-rs.ico"

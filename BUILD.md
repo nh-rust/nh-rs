@@ -18,7 +18,8 @@
 
 **Что проверено:** на Arch собраны бинарник, ZIP и AppImage. DEB собран в Docker
 и установлен через APT в чистом контейнере Debian 13 amd64. `ldd` нашёл все
-библиотеки. Запуск графического интерфейса в Debian, Flatpak и Windows не проверены.
+библиотеки. Установщик MSI проверен под Wine. Запуск графического интерфейса
+в Debian и проверка на настоящей Windows 10/11 не проводились.
 
 ## Куда попадают сборки
 
@@ -315,7 +316,7 @@ SDK, расширения и `runtime-version`. Данные Flatpak наход�
 1. [Visual Studio Build Tools 2022](https://visualstudio.microsoft.com/downloads/)
    или Visual Studio 2022 с нагрузкой **«Разработка классических приложений
    на C++»**, MSVC v143 для x64/x86 и Windows 10 или 11 SDK. Нужны `link.exe`
-   и компилятор шейдеров Direct3D `fxc.exe` из SDK.
+   и компиляторы ресурсов `rc.exe` и шейдеров Direct3D `fxc.exe` из SDK.
 2. [Rustup](https://rustup.rs/) для Windows x64 с профилем MSVC и, если
    клонируете репозиторий, [Git for Windows](https://git-scm.com/download/win).
 3. Откройте новый терминал в корне проекта. Для выпуска достаточно стандартного
@@ -329,7 +330,9 @@ Get-Command link.exe
 .\packaging\windows\build.ps1
 ```
 
-**Запуск:** `& .\dist\nh-rs-1.0.0-windows-x64.exe`. Если GPUI не нашёл `fxc.exe`,
+**Запуск:** `& .\dist\nh-rs-1.0.0-windows-x64.exe`. Приложение собрано как
+графическое: при запуске из Проводника открывается окно `nh-rs` без консоли.
+Иконка [nh-rs.ico](assets/nh-rs.ico) уже встроена в EXE. Если GPUI не нашёл `fxc.exe`,
 проверьте установку Windows SDK и перед повторной сборкой укажите путь:
 
 ```powershell
@@ -365,11 +368,12 @@ README. Установка не требуется, но настройки со
 
 Для проверки откройте установщик из `dist`. Он устанавливает приложение в
 `%LOCALAPPDATA%\Programs\nh-rs` для текущего пользователя, создаёт ярлыки и
-запись удаления. Иконка `.ico` для стандартного варианта скрипта не требуется.
+запись удаления. Установщик и деинсталлятор используют `assets/nh-rs.ico`.
 
 ### MSI
 
-Пример для установки в `Program Files\nh-rs` для всех пользователей. Нужны
+Мастер установки для всех пользователей. По умолчанию программа устанавливается
+в `Program Files\nh-rs`. Для сборки нужны
 [.NET SDK 10 x64](https://dotnet.microsoft.com/download/dotnet/10.0) и
 [WiX Toolset CLI 5.0.2](https://www.nuget.org/packages/wix/5.0.2). Установка
 инструмента в локальный каталог нужна один раз. `--allow-roll-forward`
@@ -380,7 +384,9 @@ dotnet tool install wix --version 5.0.2 --tool-path .\target\wix --allow-roll-fo
 .\target\wix\wix.exe --version
 ```
 
-Скрипт передаёт версию из Cargo в [файл WiX](packaging/windows/nh-rs.wxs).
+При первом запуске скрипт скачивает `WixToolset.UI.wixext/5.0.2` из NuGet
+в кэш WiX текущего пользователя. Он создаёт RTF для мастера из `LICENSE` и
+передаёт версию из Cargo в [файл WiX](packaging/windows/nh-rs.wxs).
 Для следующих выпусков сохраняйте тот же `UpgradeCode`. Для MSI используйте
 версию из трёх чисел без `v`, суффикса `-beta` и метаданных сборки.
 
@@ -388,10 +394,25 @@ dotnet tool install wix --version 5.0.2 --tool-path .\target\wix --allow-roll-fo
 .\packaging\windows\build.ps1 -Msi
 ```
 
-Установка для проверки: `msiexec.exe /i ".\dist\nh-rs-1.0.0-x64.msi"`.
-Потребуются права администратора. Ярлыков нет: запустите
-`& "$env:ProgramFiles\nh-rs\nh-rs.exe"`. Удаление:
-`msiexec.exe /x ".\dist\nh-rs-1.0.0-x64.msi"`.
+Закройте приложение и откройте MSI. В русскоязычном мастере примите лицензию,
+выберите каталог и подтвердите установку с правами администратора. Запустите
+**nh-rs** из меню «Пуск». Новый пакет заменяет и предыдущую сборку MSI 1.0.0.
+Удаление: «Параметры → Приложения → nh-rs → Удалить».
+
+Если окно установки исчезает, запустите MSI из PowerShell с журналом:
+
+```powershell
+$Msi = (Resolve-Path '.\dist\nh-rs-1.0.0-x64.msi').Path
+$Log = Join-Path $env:TEMP 'nh-rs-install.log'
+$ArgsMsi = '/i "{0}" /L*v "{1}" /norestart' -f $Msi, $Log
+$Install = Start-Process msiexec.exe -ArgumentList $ArgsMsi -Wait -PassThru
+$Install.ExitCode
+$Log
+```
+
+Код `0` означает успех, `3010` — успех с требованием перезагрузки, `1602` —
+отмену. При `1603` найдите в журнале первую строку `Return value 3` или
+`Код возврата 3` и проверьте сообщение непосредственно перед ней.
 
 ## Проверка результата
 

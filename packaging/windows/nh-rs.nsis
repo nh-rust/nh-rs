@@ -7,9 +7,7 @@
 ;
 ; Примечания:
 ;   - Установка в $LOCALAPPDATA\Programs без прав администратора.
-;   - Иконка: положите nh-rs.ico рядом со скриптом и раскомментируйте
-;     строку MUI_ICON ниже (икону можно собрать из assets/logo.png:
-;     magick assets/logo.png -define icon:auto-resize=256,128,64,48,32 nh-rs.ico).
+;   - Иконка установщика и приложения: assets/nh-rs.ico.
 ;   - Сборка на машине разработчика (Linux) не проверялась: на Windows
 ;     требуется целевой toolchain x86_64-pc-windows-msvc (раздел 10
 ;     `AGENTS.md`).
@@ -26,7 +24,8 @@ SetCompressor /SOLID lzma
 
 !include "MUI2.nsh"
 
-; !define MUI_ICON "nh-rs.ico"
+!define MUI_ICON "..\..\assets\nh-rs.ico"
+!define MUI_UNICON "..\..\assets\nh-rs.ico"
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
@@ -52,6 +51,8 @@ Section "nh-rs"
 
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nh-rs" \
     "DisplayName" "nh-rs"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nh-rs" \
+    "DisplayIcon" "$INSTDIR\nh-rs.exe,0"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nh-rs" \
     "DisplayVersion" "${APP_VERSION}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nh-rs" \
