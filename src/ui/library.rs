@@ -403,6 +403,8 @@ struct BatchExportProgress {
 /// «Настройки» фиксирует [`settings_requested`](Self::settings_requested);
 /// кнопка «Теги» — [`tags_requested`](Self::tags_requested); AppView
 /// наблюдает за сущностью и открывает соответствующие экраны (этап 6/7a).
+/// Кнопка «Подписки» фиксирует [`followed_requested`](Self::followed_requested)
+/// (этап 9b).
 ///
 /// Режимы списка: каталог (`GET /galleries`, по умолчанию), поиск
 /// (`GET /search`) и «по тегу» ([`tagged`](Self::tagged), этап 7a:
@@ -431,6 +433,9 @@ pub struct LibraryView {
     /// Запрошено открытие экрана «Избранное» / «История» (AppView забирает
     /// через `take_saved_request`, этап 8a).
     saved_requested: Option<SavedMode>,
+    /// Запрошено открытие экрана «Подписки» (AppView забирает через
+    /// `take_followed_request`, этап 9b).
+    followed_requested: bool,
 }
 
 impl LibraryView {
@@ -493,6 +498,7 @@ impl LibraryView {
             settings_requested: false,
             tags_requested: false,
             saved_requested: None,
+            followed_requested: false,
         };
         // Первичная загрузка: первая страница (каталог, поиск или тег —
         // зависит от делегата).
@@ -521,6 +527,11 @@ impl LibraryView {
     /// этап 8a).
     pub fn take_saved_request(&mut self) -> Option<SavedMode> {
         std::mem::take(&mut self.saved_requested)
+    }
+
+    /// Забирает запрос открытия экрана «Подписки» (AppView, этап 9b).
+    pub fn take_followed_request(&mut self) -> bool {
+        std::mem::take(&mut self.followed_requested)
     }
 
     /// Переключает страницу списка: обновляет делегат и перезагружает данные.
@@ -817,6 +828,15 @@ impl Render for LibraryView {
                             .label("История")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.saved_requested = Some(SavedMode::History);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        // Подписки (этап 9b): отслеживаемые авторы и группы.
+                        Button::new("library-followed")
+                            .label("Подписки")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.followed_requested = true;
                                 cx.notify();
                             })),
                     )

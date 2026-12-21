@@ -1,10 +1,12 @@
-//! Локальное хранилище закладок и истории чтения (этап 8a, §3 `AGENTS.md`
-//! «закладки (избранное), история чтения»).
+//! Локальное хранилище закладок, истории чтения и отслеживания авторов и
+//! групп (этапы 8a и 9b, §3 `AGENTS.md`).
 //!
-//! Два JSON-файла в `ProjectDirs::data_dir()`:
+//! JSON-файлы в `ProjectDirs::data_dir()`:
 //! - `bookmarks.json` — избранное: список [`BookmarkEntry`];
 //! - `history.json` — история чтения: список [`HistoryEntry`] (не более
-//!   [`HISTORY_LIMIT`] записей, свежие сверху).
+//!   [`HISTORY_LIMIT`] записей, свежие сверху);
+//! - `followed.json` — отслеживаемые теги (авторы, группы): список
+//!   [`FollowedEntry`].
 //!
 //! Запись атомарная (временный файл + rename, как `settings.toml`); битый или
 //! недоступный файл считается пустым списком с `tracing::warn` — приложение
@@ -27,6 +29,8 @@ pub const HISTORY_LIMIT: usize = 100;
 const BOOKMARKS_FILE: &str = "bookmarks.json";
 /// Имя файла истории чтения в `data_dir`.
 const HISTORY_FILE: &str = "history.json";
+/// Имя файла отслеживаемых тегов в `data_dir`.
+const FOLLOWED_FILE: &str = "followed.json";
 
 /// Закладка (избранное): галерея, добавленная пользователем (§3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,6 +58,21 @@ pub struct HistoryEntry {
     pub last_page: usize,
     /// Время последнего обновления (unix-секунды).
     pub updated_at: u64,
+}
+
+/// Отслеживаемый тег: автор или группа (§3, этап 9b «отслеживание авторов
+/// и групп»). Push-уведомлений о новых работах в API нет — список тегов
+/// используется для ручного просмотра галерей по тегу (`GET /galleries/tagged`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FollowedEntry {
+    /// Числовой ID тега.
+    pub tag_id: u64,
+    /// Тип тега: `artist` или `group`.
+    pub tag_type: String,
+    /// Отображаемое имя (для списка; галереи открываются по `tag_id`).
+    pub name: String,
+    /// Время добавления к отслеживаемым (unix-секунды).
+    pub added_at: u64,
 }
 
 /// Путь к файлу хранилища в `data_dir` проекта (`None` — каталоги недоступны).
@@ -282,6 +301,102 @@ pub fn load_bookmarks() -> Vec<BookmarkEntry> {
 }
 
 // ---------------------------------------------------------------------------
+// Отслеживание авторов и групп (этап 9b)
+// ---------------------------------------------------------------------------
+
+/// Читает отслеживаемые теги из `dir` (свежие сверху — порядок записи).
+pub fn load_followed_in(dir: &Path) -> Vec<FollowedEntry> {
+    load_entries(dir, FOLLOWED_FILE)
+}
+
+/// Записывает отслеживаемые теги в `dir` атомарно.
+pub fn save_followed_in(dir: &Path, entries: &[FollowedEntry]) -> std::io::Result<()> {
+    save_entries(dir, FOLLOWED_FILE, entries)
+}
+
+/// Переключает отслеживание тега: добавляет (свежий в начало списка) или
+/// удаляет по `tag_id`.
+///
+/// Возвращает новое состояние («отслеживается» или «снято»). Повторное
+/// добавление уже отслеживаемого тега обновляет имя (дедупликация по id).
+pub fn toggle_followed_in(
+    dir: &Path,
+    tag_id: u64,
+    tag_type: &str,
+    name: &str,
+) -> std::io::Result<bool> {
+    let mut entries = load_followed_in(dir);
+    let followed = match entries.iter().position(|entry| entry.tag_id == tag_id) {
+        Some(_) => {
+            entries.retain(|entry| entry.tag_id != tag_id);
+            false
+        }
+        None => {
+            entries.insert(
+                0,
+                FollowedEntry {
+                    tag_id,
+                    tag_type: tag_type.to_string(),
+                    name: name.to_string(),
+                    added_at: now_secs(),
+                },
+            );
+            true
+        }
+    };
+    save_followed_in(dir, &entries)?;
+    Ok(followed)
+}
+
+/// Снимает отслеживание тега по id в `dir` (нет записи — no-op).
+pub fn remove_followed_in(dir: &Path, tag_id: u64) -> std::io::Result<()> {
+    let mut entries = load_followed_in(dir);
+    let len = entries.len();
+    entries.retain(|entry| entry.tag_id != tag_id);
+    if entries.len() == len {
+        return Ok(());
+    }
+    save_followed_in(dir, &entries)
+}
+
+/// Есть ли тег среди отслеживаемых (`data_dir`).
+pub fn is_followed(tag_id: u64) -> bool {
+    data_path(FOLLOWED_FILE).is_some_and(|path| {
+        load_followed_in(path.parent().expect("file has parent"))
+            .iter()
+            .any(|entry| entry.tag_id == tag_id)
+    })
+}
+
+/// Переключает отслеживание тега в `data_dir` проекта. Возвращает новое
+/// состояние («отслеживается» или «снято»).
+pub fn toggle_followed(tag_id: u64, tag_type: &str, name: &str) -> std::io::Result<bool> {
+    let dir = Settings::project_dirs()
+        .map(|dirs| dirs.data_dir().to_path_buf())
+        .ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::NotFound, "каталог данных недоступен")
+        })?;
+    toggle_followed_in(&dir, tag_id, tag_type, name)
+}
+
+/// Снимает отслеживание тега по id из `data_dir` проекта (нет записи — no-op).
+pub fn remove_followed(tag_id: u64) -> std::io::Result<()> {
+    let dir = Settings::project_dirs()
+        .map(|dirs| dirs.data_dir().to_path_buf())
+        .ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::NotFound, "каталог данных недоступен")
+        })?;
+    remove_followed_in(&dir, tag_id)
+}
+
+/// Читает отслеживаемые теги из `data_dir` проекта (свежие сверху).
+pub fn load_followed() -> Vec<FollowedEntry> {
+    data_path(FOLLOWED_FILE).map_or_else(Vec::new, |path| {
+        load_followed_in(path.parent().expect("file has parent"))
+    })
+}
+
+// ---------------------------------------------------------------------------
 // Даты для UI
 // ---------------------------------------------------------------------------
 
@@ -382,11 +497,15 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(BOOKMARKS_FILE), b"{not json").unwrap();
         std::fs::write(dir.join(HISTORY_FILE), b"").unwrap();
+        std::fs::write(dir.join(FOLLOWED_FILE), b"[broken").unwrap();
         assert!(load_bookmarks_in(&dir).is_empty());
         assert!(load_history_in(&dir).is_empty());
+        assert!(load_followed_in(&dir).is_empty());
         // После битого файла запись работает (файл перезаписывается).
         assert!(toggle_bookmark_in(&dir, 1, "One", 1).unwrap());
         assert_eq!(load_bookmarks_in(&dir).len(), 1);
+        assert!(toggle_followed_in(&dir, 1, "artist", "Artist One").unwrap());
+        assert_eq!(load_followed_in(&dir).len(), 1);
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -399,6 +518,48 @@ mod tests {
         assert_eq!(last_page_for_in(&dir, 2), Some(5));
         assert_eq!(last_page_for_in(&dir, 1), Some(3));
         assert_eq!(last_page_for_in(&dir, 999), None);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Отслеживание: круговой тест toggle, дедупликация по tag_id, снятие.
+    #[test]
+    fn followed_toggle_dedup_and_remove() {
+        let dir = test_dir("followed");
+        assert!(load_followed_in(&dir).is_empty());
+
+        // Добавление: свежие сверху.
+        assert!(toggle_followed_in(&dir, 10, "artist", "Artist Ten").unwrap());
+        assert!(toggle_followed_in(&dir, 20, "group", "Group Twenty").unwrap());
+        let entries = load_followed_in(&dir);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].tag_id, 20);
+        assert_eq!(entries[0].tag_type, "group");
+        assert_eq!(entries[1].tag_id, 10);
+        assert_eq!(entries[1].name, "Artist Ten");
+
+        // Повторное добавление того же тега — снятие (дедупликация по id).
+        assert!(!toggle_followed_in(&dir, 10, "artist", "Artist Ten").unwrap());
+        let entries = load_followed_in(&dir);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].tag_id, 20);
+
+        // Повторное добавление обновляет имя и не дублирует запись.
+        assert!(toggle_followed_in(&dir, 10, "artist", "Artist Renamed").unwrap());
+        let entries = load_followed_in(&dir);
+        assert_eq!(entries.len(), 2);
+        let renamed = entries
+            .iter()
+            .find(|e| e.tag_id == 10)
+            .expect("запись есть");
+        assert_eq!(renamed.name, "Artist Renamed");
+
+        // Снятие по id: no-op для отсутствующего.
+        remove_followed_in(&dir, 999).unwrap();
+        remove_followed_in(&dir, 10).unwrap();
+        let entries = load_followed_in(&dir);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].tag_id, 20);
+
         std::fs::remove_dir_all(&dir).ok();
     }
 

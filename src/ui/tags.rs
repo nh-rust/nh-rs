@@ -7,21 +7,30 @@
 //!   AppView открывает Library в режиме «галереи с тегом»
 //!   (`GET /galleries/tagged`).
 //!
+//! На вкладках «Авторы» и «Группы» (этап 9b) у каждой строки есть
+//! «Следить» / «Не следить»: отметка хранится локально
+//! ([`crate::store::toggle_followed`], `data_dir/followed.json`) и
+//! показывает экран «Подписки» — ручной просмотр галерей по тегу (push о
+//! новых работах в API нет).
+//!
 //! Вкладки типов — [`TagType::ALL`]; внутри страницы — фильтр по подстроке
 //! (клиентский, по загруженной странице) и пагинация «‹» / «›».
 //! Ошибки — [`ApiError::user_message`] + «Повторить»; 401/403 поднимают флаг
 //! [`key_rejected`](TagsView::take_key_rejected) (ленивая валидация, §6).
 
+use std::collections::HashSet;
+
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::Disableable as _;
-use gpui_component::button::Button;
+use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{h_flex, v_flex};
 
 use crate::api::models::{Tag, TagType};
 use crate::api::{ApiError, ApiHandle};
+use crate::store;
 use crate::ui::theme::current_palette;
 
 /// Состояние списка тегов.
@@ -58,6 +67,9 @@ pub struct TagsView {
     filter: String,
     /// Поле фильтра (создаётся при первом render — нужен `&mut Window`).
     filter_input: Option<Entity<InputState>>,
+    /// ID отслеживаемых тегов (этап 9b): обновляется при смене вкладки
+    /// «Авторы»/«Группы» и после переключения «Следить».
+    followed: HashSet<u64>,
 }
 
 impl TagsView {
@@ -76,9 +88,45 @@ impl TagsView {
             back: false,
             filter: String::new(),
             filter_input: None,
+            followed: HashSet::new(),
         };
+        view.refresh_followed();
         view.fetch(cx);
         view
+    }
+
+    /// Обновляет набор ID отслеживаемых тегов из локального хранилища
+    /// (этап 9b). Набор нужен только вкладкам «Авторы» и «Группы» — для
+    /// остальных типов он пуст (кнопка «Следить» не рисуется).
+    fn refresh_followed(&mut self) {
+        self.followed = if matches!(self.tag_type, TagType::Artist | TagType::Group) {
+            store::load_followed()
+                .into_iter()
+                .map(|entry| entry.tag_id)
+                .collect()
+        } else {
+            HashSet::new()
+        };
+    }
+
+    /// Переключает отслеживание тега «Следить» / «Не следить» (этап 9b).
+    ///
+    /// Отметка хранится локально ([`store::toggle_followed`]); ошибка
+    /// хранилища логируется и не ломает список (как закладки в Details).
+    fn toggle_follow(&mut self, tag: &Tag, cx: &mut Context<Self>) {
+        match store::toggle_followed(tag.id, tag.tag_type.as_str(), &tag.name) {
+            Ok(followed) => {
+                if followed {
+                    self.followed.insert(tag.id);
+                } else {
+                    self.followed.remove(&tag.id);
+                }
+            }
+            Err(err) => {
+                tracing::warn!(%err, "не удалось переключить отслеживание тега");
+            }
+        }
+        cx.notify();
     }
 
     /// Запускает загрузку текущей страницы выбранного типа.
@@ -136,6 +184,7 @@ impl TagsView {
         self.tag_type = tag_type;
         self.page = 1;
         self.state = TagsState::Loading;
+        self.refresh_followed();
         cx.notify();
         self.fetch(cx);
     }
@@ -285,11 +334,40 @@ impl Render for TagsView {
             }
             TagsState::Loaded(tags) => {
                 let filter = self.filter.trim().to_lowercase();
+                // Отслеживание доступно только для авторов и групп (этап 9b).
+                let followable = matches!(self.tag_type, TagType::Artist | TagType::Group);
                 let rows = tags
                     .iter()
                     .filter(|tag| filter.is_empty() || tag.name.to_lowercase().contains(&filter))
                     .map(|tag| {
                         let tag = tag.clone();
+                        let followed = followable && self.followed.contains(&tag.id);
+                        let count_el = div()
+                            .text_sm()
+                            .text_color(palette.text_secondary)
+                            .child(format!("· {}", tag.count));
+                        let right = if followable {
+                            let tag_for_button = tag.clone();
+                            h_flex()
+                                .gap_2()
+                                .items_center()
+                                .child(count_el)
+                                .child(
+                                    Button::new(("tag-follow", tag.id))
+                                        .label(if followed {
+                                            "Не следить"
+                                        } else {
+                                            "Следить"
+                                        })
+                                        .ghost()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.toggle_follow(&tag_for_button, cx);
+                                        })),
+                                )
+                                .into_any_element()
+                        } else {
+                            count_el.into_any_element()
+                        };
                         div()
                             .cursor_pointer()
                             .id(("tag-row", tag.id))
@@ -301,12 +379,7 @@ impl Render for TagsView {
                                 h_flex()
                                     .justify_between()
                                     .child(div().text_sm().child(tag.name.clone()))
-                                    .child(
-                                        div()
-                                            .text_sm()
-                                            .text_color(palette.text_secondary)
-                                            .child(format!("· {}", tag.count)),
-                                    ),
+                                    .child(right),
                             )
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.tag_selected = Some(tag.clone());

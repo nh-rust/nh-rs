@@ -65,6 +65,7 @@ use crate::api::models::{Gallery, Tag};
 use crate::images::{DEFAULT_MEMORY_LIMIT_BYTES, ImageLoader, ImageLoaderHandle};
 use crate::settings::{SecretBackend, Settings, ThemeSetting};
 use crate::ui::details::DetailsView;
+use crate::ui::followed::FollowedView;
 use crate::ui::library::LibraryView;
 use crate::ui::onboarding::{OnboardingOutcome, OnboardingView, StorageChoiceView};
 use crate::ui::reader::ReaderView;
@@ -99,6 +100,8 @@ struct AppView {
     tags: Option<Entity<TagsView>>,
     /// Экран «Избранное / История» (создаётся по кнопкам Library, этап 8a).
     saved: Option<Entity<SavedView>>,
+    /// Экран «Подписки» (создаётся по кнопке Library, этап 9b).
+    followed: Option<Entity<FollowedView>>,
 }
 
 /// Экраны приложения (этапы 2–7).
@@ -121,6 +124,8 @@ enum Screen {
     Tags,
     /// Избранное / история чтения (этап 8a, локальное хранилище).
     Saved,
+    /// Подписки: отслеживаемые авторы и группы (этап 9b, локальное хранилище).
+    Followed,
 }
 
 impl AppView {
@@ -151,6 +156,7 @@ impl AppView {
             settings: None,
             tags: None,
             saved: None,
+            followed: None,
         };
         // Стартовая проверка (§6 шаг 2): только keyring-бэкенд опрашивает
         // хранилище (блокирующий D-Bus / Credential Manager →
@@ -356,6 +362,15 @@ impl AppView {
             .and_then(|library| library.update(cx, |view, _| view.take_saved_request()));
         if let Some(mode) = saved_mode {
             this.open_saved(mode, cx);
+            return;
+        }
+        // Подписки (этап 9b): отслеживаемые авторы и группы.
+        let followed_requested = this
+            .library
+            .as_ref()
+            .is_some_and(|library| library.update(cx, |view, _| view.take_followed_request()));
+        if followed_requested {
+            this.open_followed(cx);
         }
     }
 
@@ -399,6 +414,37 @@ impl AppView {
         self.saved = Some(saved);
         self.screen = Screen::Saved;
         cx.notify();
+    }
+
+    /// Открывает экран «Подписки» (этап 9b): отслеживаемые авторы и группы —
+    /// локальное хранилище ([`crate::store`]), экран читает его при создании.
+    fn open_followed(&mut self, cx: &mut Context<Self>) {
+        let followed = cx.new(|_cx| FollowedView::new());
+        cx.observe(&followed, Self::on_followed_notify).detach();
+        self.followed = Some(followed);
+        self.screen = Screen::Followed;
+        cx.notify();
+    }
+
+    /// Подписки сообщил действие: выбор тега / возврат.
+    fn on_followed_notify(
+        this: &mut AppView,
+        entity: Entity<FollowedView>,
+        cx: &mut Context<AppView>,
+    ) {
+        // Клик по подписке → галереи с тегом (этап 9b, ручной просмотр).
+        if let Some(tag) = entity.update(cx, |view, _| view.take_tag_selected()) {
+            this.open_tagged_library(tag, cx);
+            return;
+        }
+        if entity.update(cx, |view, _| view.take_back()) {
+            this.screen = if this.library.is_some() {
+                Screen::Library
+            } else {
+                Screen::Onboarding
+            };
+            cx.notify();
+        }
     }
 
     /// Saved сообщил действие: выбор галереи / возврат.
@@ -675,6 +721,9 @@ impl Render for AppView {
             Screen::Saved => div()
                 .size_full()
                 .child(self.saved.clone().expect("saved set")),
+            Screen::Followed => div()
+                .size_full()
+                .child(self.followed.clone().expect("followed set")),
         }
     }
 }
