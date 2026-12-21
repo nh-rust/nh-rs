@@ -108,9 +108,27 @@ impl MangaApi for MockMangaApi {
         }))
     }
 
-    fn search(&self, query: &str, page: u32) -> GalleryListFuture {
+    fn search(&self, query: &str, page: u32, _sort: Option<&str>) -> GalleryListFuture {
         let query = query.trim().to_lowercase();
         let unauthorized = Arc::clone(&self.unauthorized);
+        // Пресет фильтров (этап 7b): мок понимает синтаксис компиляции
+        // [`Filters::compile`](crate::settings::Filters::compile): `language:<lang>`
+        // игнорируется (в мок-данных нет языка), `-tag:<slug>` исключает галереи
+        // с мок-тегом; остальные слова — подстрока названия (как раньше).
+        let mut excluded_tag_ids: Vec<u64> = Vec::new();
+        let mut words: Vec<&str> = Vec::new();
+        for token in query.split_whitespace() {
+            if let Some(slug) = token.strip_prefix("-tag:") {
+                if let Some(tag) = mock_tags(TagType::Tag).into_iter().find(|t| t.slug == slug) {
+                    excluded_tag_ids.push(tag.id);
+                }
+            } else if token.starts_with("language:") {
+                // Язык в мок-данных отсутствует — фильтр игнорируется.
+            } else {
+                words.push(token);
+            }
+        }
+        let needle = words.join(" ");
         async_compat::Compat::new(Box::pin(async move {
             if *unauthorized.lock().expect("unauthorized poisoned") {
                 return Err(ApiError::Unauthorized("mock: ключ не принят".into()));
@@ -120,7 +138,8 @@ impl MangaApi for MockMangaApi {
             let per_page = 25usize;
             let matched: Vec<_> = mock_galleries()
                 .into_iter()
-                .filter(|item| item.display_title().to_lowercase().contains(&query))
+                .filter(|item| item.display_title().to_lowercase().contains(&needle))
+                .filter(|item| !item.tag_ids.iter().any(|id| excluded_tag_ids.contains(id)))
                 .collect();
             let total = matched.len() as u64;
             let num_pages = if total == 0 {
@@ -195,7 +214,13 @@ impl MangaApi for MockMangaApi {
         }))
     }
 
-    fn tagged_galleries(&self, tag_id: u64, page: u32, per_page: Option<u32>) -> GalleryListFuture {
+    fn tagged_galleries(
+        &self,
+        tag_id: u64,
+        page: u32,
+        per_page: Option<u32>,
+        _sort: Option<&str>,
+    ) -> GalleryListFuture {
         let per_page = per_page.unwrap_or(25).max(1) as usize;
         let unauthorized = Arc::clone(&self.unauthorized);
         async_compat::Compat::new(Box::pin(async move {
@@ -352,13 +377,47 @@ mod tests {
     #[tokio::test]
     async fn mock_search_filters() {
         let api = MockMangaApi::new();
-        let page = api.search("Gallery 7 (mock)", 1).await.unwrap();
+        let page = api.search("Gallery 7 (mock)", 1, None).await.unwrap();
         assert_eq!(page.result.len(), 1);
         assert_eq!(page.result[0].id, 7);
 
         // Пустой запрос — весь список.
-        let all = api.search("", 1).await.unwrap();
+        let all = api.search("", 1, None).await.unwrap();
         assert_eq!(all.total, Some(30));
+    }
+
+    /// Поиск понимает компилированный пресет фильтров (этап 7b): `-tag:<slug>`
+    /// исключает галереи с мок-тегом, `language:<lang>` игнорируется (в
+    /// мок-данных нет языка), остальные слова — подстрока названия.
+    #[tokio::test]
+    async fn mock_search_applies_filter_preset() {
+        let api = MockMangaApi::new();
+
+        // Языковой фильтр мок игнорирует: список не меняется.
+        let lang = api.search("language:japanese", 1, None).await.unwrap();
+        assert_eq!(lang.total, Some(30));
+
+        // `-tag:tag-1` (мок-тег 1001) исключает галереи с этим тегом. Мок-тег
+        // у галереи детерминированный: `1001 + (id % 30)` и `1001 +
+        // ((id + 14) % 30)` — тег 1001 несут галереи 30 и 16, значит
+        // остаётся 30 - 2 = 28.
+        let excluded = api.search("-tag:tag-1", 1, None).await.unwrap();
+        assert_eq!(excluded.total, Some(28));
+        assert!(
+            !excluded
+                .result
+                .iter()
+                .any(|item| item.id == 30 || item.id == 16),
+            "галереи с исключённым тегом должны отсутствовать"
+        );
+
+        // Компиляция пресета: язык + исключение + слово.
+        let combined = api
+            .search("language:english -tag:tag-1 Gallery 5", 1, None)
+            .await
+            .unwrap();
+        assert_eq!(combined.total, Some(1));
+        assert_eq!(combined.result[0].id, 5);
     }
 
     #[tokio::test]
@@ -404,7 +463,7 @@ mod tests {
     async fn mock_tagged_galleries_filters_by_tag() {
         let api = MockMangaApi::new();
         for tag in mock_tags(TagType::Tag) {
-            let page = api.tagged_galleries(tag.id, 1, None).await.unwrap();
+            let page = api.tagged_galleries(tag.id, 1, None, None).await.unwrap();
             assert!(
                 !page.result.is_empty(),
                 "тег {} должен давать непустой список",
@@ -418,7 +477,7 @@ mod tests {
         }
 
         // Неизвестный тег — пустой список (но без ошибки).
-        let empty = api.tagged_galleries(999_999, 1, None).await.unwrap();
+        let empty = api.tagged_galleries(999_999, 1, None, None).await.unwrap();
         assert!(empty.result.is_empty());
         assert_eq!(empty.total, Some(0));
     }
@@ -454,7 +513,10 @@ mod tests {
             "list_galleries должен вернуть Unauthorized"
         );
         assert!(
-            matches!(api.search("test", 1).await, Err(ApiError::Unauthorized(_))),
+            matches!(
+                api.search("test", 1, None).await,
+                Err(ApiError::Unauthorized(_))
+            ),
             "search должен вернуть Unauthorized"
         );
         assert!(
@@ -470,7 +532,7 @@ mod tests {
         );
         assert!(
             matches!(
-                api.tagged_galleries(1, 1, None).await,
+                api.tagged_galleries(1, 1, None, None).await,
                 Err(ApiError::Unauthorized(_))
             ),
             "tagged_galleries должен вернуть Unauthorized"
@@ -486,6 +548,6 @@ mod tests {
         assert!(api.list_galleries(1, None).await.is_ok());
         assert!(api.gallery(1).await.is_ok());
         assert!(api.list_tags(TagType::Tag, 1, None).await.is_ok());
-        assert!(api.tagged_galleries(1, 1, None).await.is_ok());
+        assert!(api.tagged_galleries(1, 1, None, None).await.is_ok());
     }
 }

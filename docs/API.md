@@ -24,8 +24,8 @@
 | ---------------------------------------------- | ------------------------ | -------------------------------- |
 | `validate_key(&SecretString)`                  | `GET /user/profile`      | `Ok(true)` / `Ok(false)` (401/403) |
 | `list_galleries(page, per_page: Option<u32>)`  | `GET /galleries`         | `Pagination<GalleryListItem>`    |
-| `search(query, page)`                          | `GET /search`            | `Pagination<GalleryListItem>`    |
-| `tagged_galleries(tag_id, page, per_page)`     | `GET /galleries/tagged`  | `Pagination<GalleryListItem>`    |
+| `search(query, page, sort: Option<&str>)`      | `GET /search`            | `Pagination<GalleryListItem>`    |
+| `tagged_galleries(tag_id, page, per_page, sort: Option<&str>)` | `GET /galleries/tagged` | `Pagination<GalleryListItem>` |
 | `list_tags(tag_type, page, per_page)`          | `GET /tags/{type}`       | `Pagination<Tag>`                |
 | `gallery(id)`                                  | `GET /galleries/{id}`    | `Gallery`                        |
 | `popular()`                                    | `GET /galleries/popular` | `Pagination<GalleryListItem>`    |
@@ -49,8 +49,8 @@
 | Назначение     | Метод и путь             | Параметры                                              | Ответ (модель)                     |
 | -------------- | ------------------------ | ------------------------------------------------------ | ---------------------------------- |
 | Каталог        | `GET /galleries`         | `page` (1-based), `per_page` (до 100)                   | `Pagination<GalleryListItem>`      |
-| Поиск          | `GET /search`            | `query`, `page` (1-based)                               | `Pagination<GalleryListItem>` (25/стр.) |
-| Галереи с тегом | `GET /galleries/tagged` | `tag_id`, `page` (1-based), `per_page` (до 100)         | `Pagination<GalleryListItem>`      |
+| Поиск          | `GET /search`            | `query`, `page` (1-based), `sort` (опционально, этап 7b) | `Pagination<GalleryListItem>` (25/стр.) |
+| Галереи с тегом | `GET /galleries/tagged` | `tag_id`, `page` (1-based), `per_page` (до 100), `sort` (опционально, этап 7b) | `Pagination<GalleryListItem>` |
 | Список тегов   | `GET /tags/{type}`       | `type` ∈ artist, category, character, group, language, parody, tag; `page`, `per_page` (до 120) | `Pagination<Tag>` |
 | Детали тайтла  | `GET /galleries/{id}`    | `id`                                                    | `Gallery`                          |
 | Популярные     | `GET /galleries/popular` | —                                                       | массив элементов списка            |
@@ -71,6 +71,31 @@
 - `/galleries/popular` в живых ответах отдаёт «голый» массив без конверта.
 - В nhentai **нет глав**: объект `Gallery` содержит поле `pages`
   (список объектов страниц — см. ниже).
+
+## Фильтры-пресет (этап 7b)
+
+Пользовательские фильтры — сохраняемый пресет в `settings.toml`
+(`src/settings.rs`, `Filters`): язык, исключённые теги (слаги), сортировка.
+Пресет применяется «на все действия»:
+
+- **Компиляция в строку `/search`** (`Filters::compile`): язык →
+  `language:<lang>`, каждое исключение → `-tag:<slug>`; слова соединяются
+  через пробел. Пустые поля в строку не попадают.
+- **Каталог переключается на `/search`**, пока пресет ограничивает выборку
+  (язык или исключения заданы — `Filters::is_active`); иначе — `GET /galleries`.
+  Маршрутизация — `GalleryDelegate::plan()` (`ui/library.rs`):
+  непустой пользовательский запрос → `/search` (пресет добавляется к нему);
+  режим «по тегу» с пустым запросом → `/galleries/tagged`; каталог с
+  активными фильтрами → `/search`.
+- **Сортировка** (`Filters::sort`) передаётся параметром `sort` эндпоинтам
+  `/search` и `/galleries/tagged` и не активизирует переключение каталога
+  сама по себе. Значения — свободный текст (примеры из `AGENTS.md`:
+  `popular`, `date`); живой API не позволяет проверить полный словарь
+  значений, клиент ничего не валидирует.
+
+Синтаксис строки поиска (по референсному клиенту nhentaipy): ключевые слова,
+`"точная фраза"`, `-слово`, `artist:name`, `language:english`,
+`tag:"big breasts"`, `pages:>10`, `favorites:>=100`, `uploaded:<7d`.
 
 ## Схемы (проверены по живым ответам)
 

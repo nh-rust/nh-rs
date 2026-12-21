@@ -61,12 +61,13 @@ pub trait MangaApi: Send + Sync {
     /// `per_page` — до 100 (§2.2); `None` — серверное значение по умолчанию.
     fn list_galleries(&self, page: u32, per_page: Option<u32>) -> GalleryListFuture;
 
-    /// Поиск: `GET /search` с `query` и `page` (1-based).
+    /// Поиск: `GET /search` с `query`, `page` (1-based) и `sort` (этап 7b).
     ///
     /// Эндпоинт всегда отдаёт 25 элементов на страницу — `per_page`
     /// игнорируется (§2.2). Синтаксис запроса: ключевые слова, `tag:"..."`,
-    /// `language:...`, `-tag` для исключения.
-    fn search(&self, query: &str, page: u32) -> GalleryListFuture;
+    /// `language:...`, `-tag` для исключения. `sort` — параметр запроса
+    /// (словарь сервиса, например `popular`, `date`; `None` — не передаётся).
+    fn search(&self, query: &str, page: u32, sort: Option<&str>) -> GalleryListFuture;
 
     /// Детали галереи: `GET /galleries/{id}` (включает `pages`).
     fn gallery(&self, id: u64) -> GalleryFuture;
@@ -83,12 +84,19 @@ pub trait MangaApi: Send + Sync {
     /// Ответ — конверт `{result: Tag[], num_pages, per_page, total}`.
     fn list_tags(&self, tag_type: TagType, page: u32, per_page: Option<u32>) -> TagListFuture;
 
-    /// Галереи с тегом: `GET /galleries/tagged` с `tag_id`, `page`, `per_page`.
+    /// Галереи с тегом: `GET /galleries/tagged` с `tag_id`, `page`, `per_page`
+    /// и `sort` (этап 7b: сортировка из пресета фильтров).
     ///
     /// `per_page` — до 100; `None` — серверное значение по умолчанию.
     /// В записанных живых ответах `total` может быть `null` — [`Pagination`]
     /// это допускает.
-    fn tagged_galleries(&self, tag_id: u64, page: u32, per_page: Option<u32>) -> GalleryListFuture;
+    fn tagged_galleries(
+        &self,
+        tag_id: u64,
+        page: u32,
+        per_page: Option<u32>,
+        sort: Option<&str>,
+    ) -> GalleryListFuture;
 }
 
 /// Обёртка над ключом для построения заголовка авторизации.

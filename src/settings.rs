@@ -39,6 +39,70 @@ pub enum ThemeSetting {
     Light,
 }
 
+/// Пользовательский пресет фильтров (этап 7b, §3 «на все действия»).
+///
+/// Несекретный: хранится в `settings.toml`. Пока пресет ограничивает выборку
+/// (задан язык или исключения), каталог переключается на `/search` с
+/// компилированной строкой запроса ([`compile`](Self::compile)); сортировка
+/// передаётся параметром `sort` запросам `/search` и `/galleries/tagged`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Filters {
+    /// Язык (например, `english`): компилируется в `language:<lang>`.
+    pub language: Option<String>,
+    /// Исключённые теги (слаги): каждый компилируется в `-tag:<slug>`.
+    pub exclude_tags: Vec<String>,
+    /// Сортировка (словарь сервиса, например `popular`, `date`): параметр
+    /// запроса `sort`. Пустое значение не ограничивает выборку.
+    pub sort: Option<String>,
+}
+
+impl Filters {
+    /// Компилирует пресет в строку запроса `/search` (синтаксис §2.2):
+    /// `language:<lang>` и `-tag:<slug>` для каждого исключения через пробел.
+    ///
+    /// Возвращает `None`, если пресет не ограничивает выборку (нет ни языка,
+    /// ни исключений): каталог в этом случае остаётся на `GET /galleries`.
+    pub fn compile(&self) -> Option<String> {
+        let mut parts: Vec<String> = Vec::new();
+        if let Some(lang) = self
+            .language
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            parts.push(format!("language:{lang}"));
+        }
+        for slug in self
+            .exclude_tags
+            .iter()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+        {
+            parts.push(format!("-tag:{slug}"));
+        }
+        if parts.is_empty() {
+            None
+        } else {
+            Some(parts.join(" "))
+        }
+    }
+
+    /// Ограничивает ли пресет выборку (язык или исключения заданы).
+    pub fn is_active(&self) -> bool {
+        self.compile().is_some()
+    }
+
+    /// Значение параметра `sort` (обрезанное; `None` — не задана).
+    pub fn sort_param(&self) -> Option<String> {
+        self.sort
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    }
+}
+
 /// Настройки приложения. Несекретные поля; сериализуются в TOML.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -47,6 +111,8 @@ pub struct Settings {
     pub secret_backend: SecretBackend,
     /// Тема оформления (§9).
     pub theme: ThemeSetting,
+    /// Пресет фильтров каталога/поиска (этап 7b).
+    pub filters: Filters,
 }
 
 /// Ошибка записи настроек.
@@ -181,6 +247,7 @@ mod tests {
         let settings = Settings {
             secret_backend: SecretBackend::Session,
             theme: ThemeSetting::Light,
+            filters: Filters::default(),
         };
         let text = toml::to_string_pretty(&settings).unwrap();
         assert!(text.contains("session"));
@@ -195,6 +262,61 @@ mod tests {
         let settings: Settings = toml::from_str("").unwrap();
         assert_eq!(settings.secret_backend, SecretBackend::Keyring);
         assert_eq!(settings.theme, ThemeSetting::Dark);
+        assert_eq!(settings.filters, Filters::default());
+    }
+
+    /// Пустой пресет не ограничивает выборку (этап 7b).
+    #[test]
+    fn empty_filters_are_not_active() {
+        let filters = Filters::default();
+        assert!(!filters.is_active());
+        assert_eq!(filters.compile(), None);
+        assert_eq!(filters.sort_param(), None);
+    }
+
+    /// Пресет компилируется в строку `/search`: язык + исключения (этап 7b).
+    #[test]
+    fn filters_compile_to_search_query() {
+        let filters = Filters {
+            language: Some("english".into()),
+            exclude_tags: vec!["tag-1".into(), " ".into(), "group-2".into()],
+            sort: Some("popular".into()),
+        };
+        assert!(filters.is_active());
+        assert_eq!(
+            filters.compile().as_deref(),
+            Some("language:english -tag:tag-1 -tag:group-2")
+        );
+        assert_eq!(filters.sort_param().as_deref(), Some("popular"));
+    }
+
+    /// Только сортировка не ограничивает выборку: каталог остаётся на
+    /// `GET /galleries`, а `sort` используется в `/search` и `/galleries/tagged`.
+    #[test]
+    fn sort_only_does_not_activate_filters() {
+        let filters = Filters {
+            sort: Some("  date  ".into()),
+            ..Default::default()
+        };
+        assert!(!filters.is_active());
+        assert_eq!(filters.compile(), None);
+        assert_eq!(filters.sort_param().as_deref(), Some("date"));
+    }
+
+    /// Пресет переживает перезапуск: запись в TOML и обратное чтение (этап 7b).
+    #[test]
+    fn filters_survive_toml_roundtrip() {
+        let settings = Settings {
+            filters: Filters {
+                language: Some("japanese".into()),
+                exclude_tags: vec!["tag-5".into()],
+                sort: None,
+            },
+            ..Default::default()
+        };
+        let text = toml::to_string_pretty(&settings).unwrap();
+        let back: Settings = toml::from_str(&text).unwrap();
+        assert_eq!(back.filters, settings.filters);
     }
 
     #[test]

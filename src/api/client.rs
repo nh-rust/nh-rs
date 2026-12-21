@@ -254,22 +254,24 @@ impl MangaApi for NhentaiClient {
         }))
     }
 
-    fn search(&self, query: &str, page: u32) -> GalleryListFuture {
+    fn search(&self, query: &str, page: u32, sort: Option<&str>) -> GalleryListFuture {
         let http = self.http.clone();
         let base_url = self.base_url.clone();
         let limiter = Arc::clone(&self.limiter);
         let query = query.to_string();
+        let sort = sort.map(str::to_string);
         async_compat::Compat::new(Box::pin(async move {
-            // Поиск: `query` + `page`; эндпоинт всегда отдаёт 25 на страницу,
-            // `per_page` не отправляется (§2.2).
+            // Поиск: `query` + `page` + `sort` (этап 7b); эндпоинт всегда
+            // отдаёт 25 на страницу, `per_page` не отправляется (§2.2).
+            let mut params = vec![
+                ("query".to_string(), query.clone()),
+                ("page".to_string(), page.to_string()),
+            ];
+            if let Some(sort) = sort {
+                params.push(("sort".to_string(), sort));
+            }
             let url = format!("{}search", base_url);
-            let response = Self::send(&limiter, move || {
-                http.get(&url).query(&[
-                    ("query".to_string(), query.clone()),
-                    ("page".to_string(), page.to_string()),
-                ])
-            })
-            .await?;
+            let response = Self::send(&limiter, move || http.get(&url).query(&params)).await?;
             Self::json(response).await
         }))
     }
@@ -330,19 +332,30 @@ impl MangaApi for NhentaiClient {
         }))
     }
 
-    fn tagged_galleries(&self, tag_id: u64, page: u32, per_page: Option<u32>) -> GalleryListFuture {
+    fn tagged_galleries(
+        &self,
+        tag_id: u64,
+        page: u32,
+        per_page: Option<u32>,
+        sort: Option<&str>,
+    ) -> GalleryListFuture {
         let http = self.http.clone();
         let base_url = self.base_url.clone();
         let limiter = Arc::clone(&self.limiter);
+        let sort = sort.map(str::to_string);
         async_compat::Compat::new(Box::pin(async move {
             // `GET /galleries/tagged`: `tag_id` (числовой) + `page` + `per_page`
-            // (до 100). Публичный read-эндпоинт: авторизация не нужна.
+            // (до 100) + `sort` (этап 7b: из пресета фильтров). Публичный
+            // read-эндпоинт: авторизация не нужна.
             let mut query = vec![
                 ("tag_id".to_string(), tag_id.to_string()),
                 ("page".to_string(), page.to_string()),
             ];
             if let Some(per_page) = per_page {
                 query.push(("per_page".to_string(), per_page.to_string()));
+            }
+            if let Some(sort) = sort {
+                query.push(("sort".to_string(), sort));
             }
             let url = format!("{}galleries/tagged", base_url);
             let response = Self::send(&limiter, move || http.get(&url).query(&query)).await?;
@@ -684,6 +697,7 @@ mod tests {
             .and(path("/search"))
             .and(query_param("query", "language:japanese"))
             .and(query_param("page", "2"))
+            .and(query_param("sort", "popular"))
             .respond_with(
                 ResponseTemplate::new(200).set_body_json(
                     serde_json::json!({"result": [fixture_item(7)], "num_pages": 5}),
@@ -694,7 +708,7 @@ mod tests {
             .await;
 
         let result = client_at(&server.uri())
-            .search("language:japanese", 2)
+            .search("language:japanese", 2, Some("popular"))
             .await;
         match result {
             Ok(page) => {
@@ -703,6 +717,28 @@ mod tests {
             }
             Err(err) => panic!("ожидался Ok, получено {err:?}"),
         }
+    }
+
+    /// Поиск без сортировки: параметр `sort` не отправляется (этап 7b).
+    #[tokio::test]
+    async fn search_without_sort_omits_param() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/search"))
+            .and(query_param("query", "fixtures"))
+            .and(query_param("page", "1"))
+            .and(wiremock::matchers::query_param_is_missing("sort"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(
+                    serde_json::json!({"result": [fixture_item(7)], "num_pages": 1}),
+                ),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let result = client_at(&server.uri()).search("fixtures", 1, None).await;
+        assert!(result.is_ok(), "ожидался Ok, получено {result:?}");
     }
 
     /// Список тегов: `GET /tags/{type}` с `page` и `per_page` (этап 7a).
@@ -769,9 +805,9 @@ mod tests {
         }
     }
 
-    /// Галереи по тегу: `GET /galleries/tagged` с `tag_id`, `page`, `per_page`.
-    /// Форма — как в записанном живом ответе (`public-016-GET-galleries-tagged.json`):
-    /// `total` может быть `null`.
+    /// Галереи по тегу: `GET /galleries/tagged` с `tag_id`, `page`, `per_page`
+    /// и `sort` (этап 7b). Форма — как в записанном живом ответе
+    /// (`public-016-GET-galleries-tagged.json`): `total` может быть `null`.
     #[tokio::test]
     async fn tagged_galleries_sends_params_and_parses_envelope() {
         let server = MockServer::start().await;
@@ -780,6 +816,7 @@ mod tests {
             .and(query_param("tag_id", "49126"))
             .and(query_param("page", "2"))
             .and(query_param("per_page", "25"))
+            .and(query_param("sort", "date"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
                 "result": [fixture_item(7)],
                 "num_pages": 10,
@@ -791,7 +828,7 @@ mod tests {
             .await;
 
         let result = client_at(&server.uri())
-            .tagged_galleries(49126, 2, Some(25))
+            .tagged_galleries(49126, 2, Some(25), Some("date"))
             .await;
         match result {
             Ok(page) => {
@@ -940,7 +977,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        let result = client_at(&server.uri()).search("fixture", 1).await;
+        let result = client_at(&server.uri()).search("fixture", 1, None).await;
         match result {
             Err(ApiError::RateLimited { retry_after }) => {
                 assert_eq!(retry_after, Some(10));

@@ -347,12 +347,12 @@ impl AppView {
         }
     }
 
-    /// Открывает экран настроек (этап 6): тема, смена ключа, выход.
+    /// Открывает экран настроек (этапы 6–7b): тема, фильтры, смена ключа, выход.
     fn open_settings(&mut self, cx: &mut Context<Self>) {
         let theme = Settings::load().theme;
-        let settings = cx.new(|_cx| SettingsView::new(theme, self.backend));
-        cx.observe(&settings, Self::on_settings_notify).detach();
-        self.settings = Some(settings);
+        let view = cx.new(|_cx| SettingsView::new(theme, self.backend));
+        cx.observe(&view, Self::on_settings_notify).detach();
+        self.settings = Some(view);
         self.screen = Screen::Settings;
         cx.notify();
     }
@@ -397,7 +397,8 @@ impl AppView {
         cx.notify();
     }
 
-    /// Settings сообщил действие: выбор темы / смена ключа / выход / назад.
+    /// Settings сообщил действие: выбор темы / сохранение фильтров /
+    /// смена ключа / выход / назад.
     fn on_settings_notify(
         this: &mut AppView,
         entity: Entity<SettingsView>,
@@ -405,6 +406,16 @@ impl AppView {
     ) {
         if let Some(pick) = entity.update(cx, |view, _| view.take_theme_pick()) {
             this.apply_theme(pick, cx);
+            return;
+        }
+        // Фильтры сохранены (этап 7b): перечитать пресет из settings.toml
+        // и обновить каталог (если он открыт).
+        if entity.update(cx, |view, _| view.take_filters_saved()) {
+            let filters = Settings::load().filters;
+            if let Some(library) = &this.library {
+                library.update(cx, |view, cx| view.refresh_filters(filters, cx));
+            }
+            cx.notify();
             return;
         }
         if entity.update(cx, |view, _| view.take_change_key()) {
