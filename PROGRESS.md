@@ -597,6 +597,16 @@
   запуск GUI и сборка через PowerShell/MSVC не проверены: в Wine создание
   окна GPUI останавливается на `Direct Manipulation` (`0x80004001`).
 
+### AppStream для AppImage и Flatpak
+
+- `linuxdeploy` получает явный путь к ярлыку. AppImage и Flatpak используют
+  общее описание AppStream. В деревья исходников для DEB и Flatpak включён
+  корневой `build.rs`.
+- На Arch повторно собраны AppImage, Flatpak и DEB (Docker). Проверены
+  `appstreamcli validate`, ярлык и ссылки AppImage, импорт Flatpak во временный
+  репозиторий, каталог AppStream и его иконки. Docker без Buildx предупреждает
+  об устаревшем сборщике. Запуск Flatpak не проверялся.
+
 ## Открытые вопросы к пользователю
 
 - [ ] Живой API nhentai.net недоступен с машины разработчика — когда появится

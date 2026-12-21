@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.skadi_project.nh_rs</id>
+  <name>nh-rs</name>
+  <summary>Browse manga galleries and read saved works offline</summary>
+  <summary xml:lang="ru">Поиск манги и чтение сохранённых работ без сети</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.skadi_project">
+    <name>Alexey Nefedow</name>
+  </developer>
+  <description>
+    <p>Search galleries by author, tag or language, keep bookmarks and resume reading from the last page. Download works for offline reading or export them as CBZ archives.</p>
+    <p xml:lang="ru">Ищите галереи по автору, тегам или языку, добавляйте закладки и продолжайте чтение с последней страницы. Скачивайте работы для чтения без сети или экспортируйте их в архивы CBZ.</p>
+    <p>This unofficial nhentai client is intended for adults only (18+). An API key is required.</p>
+    <p xml:lang="ru">Неофициальный клиент nhentai предназначен только для совершеннолетних (18+). Для работы нужен API-ключ.</p>
+  </description>
+  <launchable type="desktop-id">io.github.skadi_project.nh_rs.desktop</launchable>
+  <url type="homepage">https://github.com/skadi-project</url>
+  <provides>
+    <binary>nh-rs</binary>
+  </provides>
+  <content_rating type="oars-1.1">
+    <content_attribute id="sex-nudity">intense</content_attribute>
+    <content_attribute id="sex-themes">intense</content_attribute>
+  </content_rating>
+  <releases>
+    <release version="1.0.0" date="2026-12-21"/>
+  </releases>
+</component>

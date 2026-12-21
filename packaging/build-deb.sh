@@ -15,7 +15,7 @@ case ${1:-docker} in
     docker build --platform linux/amd64 -t "$image" packaging/debian
     cache="$PWD/target/deb-docker"
     mkdir -p "$cache/cargo" "$cache/target" "$work/target"
-    cp -R Cargo.toml Cargo.lock CHANGELOG.md LICENSE README.md src assets "$work/"
+    cp -R Cargo.toml Cargo.lock build.rs CHANGELOG.md LICENSE README.md src assets "$work/"
     docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
       --mount "type=bind,src=$work,dst=/build" \
       --mount "type=bind,src=$cache/target,dst=/build/target" \

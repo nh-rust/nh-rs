@@ -16,7 +16,7 @@
 | Windows | [Установщик EXE](#nsis) | NSIS 3 | `dist\nh-rs-1.0.0-setup-x64.exe` |
 | Windows | [MSI](#msi) | .NET SDK, WiX Toolset | `dist\nh-rs-1.0.0-x64.msi` |
 
-**Что проверено:** на Arch собраны бинарник, ZIP и AppImage. DEB собран в Docker
+**Что проверено:** на Arch собраны бинарник, ZIP, AppImage и Flatpak. DEB собран в Docker
 и установлен через APT в чистом контейнере Debian 13 amd64. `ldd` нашёл все
 библиотеки. Установщик MSI проверен под Wine. Запуск графического интерфейса
 в Debian и проверка на настоящей Windows 10/11 не проводились.
@@ -51,6 +51,10 @@ bash packaging/build-linux.sh bin zip deb appimage flatpak
 3. Для сборки вне Docker используйте актуальный **Rust stable** через [rustup](https://rustup.rs/).
    Проект использует edition 2024; на Linux проверены Rust и Cargo 1.100.0.
    Крейты, включая GPUI, устанавливает Cargo по [Cargo.lock](Cargo.lock).
+
+Оставьте [build.rs](build.rs) рядом с `Cargo.toml`: Cargo автоматически запускает
+его перед компиляцией пакета. Только при сборке для Windows скрипт встраивает
+иконку в EXE. За создание установщиков и архивов отвечают скрипты `packaging/`.
 
 ```sh
 git clone https://github.com/skadi-project/nh-rs.git
@@ -188,7 +192,8 @@ python3 -m zipfile -t "dist/nh-rs-${VERSION}-linux-x86_64.zip"
 #### Arch Linux → Debian через Docker
 
 Установите Docker и запустите службу. `docker-buildx` нужен для современного
-сборщика BuildKit; скрипт работает и со старым `docker build`.
+сборщика BuildKit. Если Docker пишет `DEPRECATED: The legacy builder is deprecated`,
+установите `docker-buildx` из команды ниже.
 
 ```bash
 sudo pacman -Syu --needed docker docker-buildx
@@ -266,6 +271,12 @@ sudo pacman -Syu --needed curl file binutils desktop-file-utils
 Отдельно ставить `appimagetool` не требуется. При упаковке плагин может
 запрашивать runtime с GitHub даже при наличии `linuxdeploy` в кэше.
 
+Скрипт явно передаёт `linuxdeploy` ярлык и кладёт рядом с ним в пакет
+[описание AppStream](assets/io.github.skadi_project.nh_rs.metainfo.xml).
+Для AppImage используется суффикс `.appdata.xml`. Установите пакет `appstream`
+для проверки через `appstreamcli`: при наличии этой утилиты `appimagetool`
+проверяет в том числе доступность ссылок.
+
 ```bash
 bash packaging/build-linux.sh appimage
 ```
@@ -289,7 +300,9 @@ flatpak install --user flathub org.freedesktop.Platform//25.08 \
 
 Скрипт подготавливает отдельное дерево исходников, загружает зависимости
 через `cargo vendor` и запускает [манифест Flatpak](packaging/nh-rs.flatpak.json)
-в SDK без сети. Артефакт создаётся командой `flatpak build-bundle`.
+в SDK без сети. Из общего описания AppStream и ярлыка `flatpak-builder`
+создаёт каталог `share/app-info` с данными приложения и иконками для центра
+приложений. Артефакт создаётся командой `flatpak build-bundle`.
 
 ```bash
 bash packaging/build-linux.sh flatpak
