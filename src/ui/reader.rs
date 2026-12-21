@@ -18,6 +18,11 @@
 //!
 //! Навигация: Details → «Читать» → Reader → «Назад» → Details. Флаги
 //! `back`/`read` забирает AppView (паттерн §6.2: notify → take).
+//!
+//! Этап 8a: ридер может открыться с заданной страницы («Продолжить со
+//! стр. N» из истории чтения — якорь прокрутки списка); при выходе
+//! AppView записывает посещённую страницу в историю чтения
+//! ([`crate::store`], [`history_entry`](ReaderView::history_entry)).
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -77,10 +82,21 @@ impl ReaderView {
     /// Создаёт экран для загруженной галереи.
     ///
     /// `loader` — общий загрузчик изображений (AppView создаёт один на
-    /// приложение). Предзагрузка первой пачки страниц запускается сразу.
-    pub fn new(gallery: Gallery, loader: ImageLoaderHandle, cx: &mut Context<Self>) -> Self {
+    /// приложение). `start_page` — страница (1-based), с которой открывается
+    /// ридер: «Продолжить со стр. N» из истории чтения (этап 8a); `0` и `1` —
+    /// первая страница. Предзагрузка первой пачки страниц запускается сразу
+    /// вокруг стартовой страницы.
+    pub fn new(
+        gallery: Gallery,
+        loader: ImageLoaderHandle,
+        start_page: usize,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let count = gallery.pages.len();
         let list_state = ListState::new(count, ListAlignment::Top, LIST_OVERDRAW);
+        // Индекс стартовой страницы: «Продолжить со стр. N» (этап 8a). За
+        // пределами списка — первая страница.
+        let start = start_page.saturating_sub(1).min(count.saturating_sub(1));
         let mut view = Self {
             gallery,
             loader: loader.clone(),
@@ -88,13 +104,40 @@ impl ReaderView {
             pages: HashMap::new(),
             errors: HashMap::new(),
             loading: HashSet::new(),
-            current_page: 1,
+            current_page: start + 1,
             back: false,
         };
         view.setup_scroll_handler(cx);
-        // Первичная предзагрузка: первый экран страниц.
-        view.schedule_preload(0..count.min(INITIAL_PRELOAD), cx);
+        // Открытие с заданной страницы: якорь прокрутки к пункту списка —
+        // список резолвит его при первом layout (страницы выше якоря не
+        // рендерятся, прокрутка не «прыгает»).
+        if start > 0 {
+            view.list_state.scroll_to(ListOffset {
+                item_ix: start,
+                offset_in_item: px(0.),
+            });
+        }
+        // Первичная предзагрузка: стартовая страница + следующий экран.
+        let end = start.saturating_add(INITIAL_PRELOAD).min(count);
+        view.schedule_preload(start..end, cx);
         view
+    }
+
+    /// Текущая страница (1-based) — для записи истории чтения при выходе.
+    pub fn current_page(&self) -> usize {
+        self.current_page
+    }
+
+    /// Снимок для истории чтения (этап 8a): `(id, название, число страниц,
+    /// последняя страница)`. AppView записывает его в `history.json` при
+    /// выходе из ридера.
+    pub fn history_entry(&self) -> (u64, String, u32, usize) {
+        (
+            self.gallery.id,
+            self.gallery.display_title().to_string(),
+            self.gallery.num_pages.max(self.gallery.pages.len() as u32),
+            self.current_page,
+        )
     }
 
     /// Подписывает обработчик прокрутки: обновляет текущую страницу и
@@ -407,7 +450,7 @@ mod tests {
         }
 
         let (view, cx) = cx.add_window_view(move |_window, cx| {
-            ReaderView::new(gallery.clone(), loader.clone(), cx)
+            ReaderView::new(gallery.clone(), loader.clone(), 1, cx)
         });
         cx.run_until_parked();
 
@@ -460,7 +503,7 @@ mod tests {
         let gallery = mock_gallery(7);
         let expected = gallery.pages.len();
         let (view, cx) = cx.add_window_view(move |_window, cx| {
-            ReaderView::new(gallery.clone(), loader.clone(), cx)
+            ReaderView::new(gallery.clone(), loader.clone(), 1, cx)
         });
 
         // Сеть настоящая: ждём завершения с таймаутом (на ошибке тест не

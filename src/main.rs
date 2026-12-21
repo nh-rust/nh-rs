@@ -12,10 +12,14 @@
 //!   группы, паралели, персонажи, категории, языки; клик по тегу открывает
 //!   галереи с тегом;
 //! - Details: страница тайтла (`GET /galleries/{id}`), кликабельные теги,
-//!   вход в ридер;
+//!   закладка («☆/★ В избранном»), «Продолжить со стр. N» (этап 8a), вход
+//!   в ридер;
 //! - Reader: чтение галереи — страницы грузятся [`ImageLoader`]
 //!   (кэш память → диск → сеть, ротация зеркал i1–i4), виртуализированный
-//!   список с плейсхолдерами нужной высоты и предзагрузкой (§8);
+//!   список с плейсхолдерами нужной высоты и предзагрузкой (§8); открытие
+//!   с заданной страницы и запись истории чтения при выходе (этап 8a);
+//! - Saved (этап 8a): «Избранное» и «История» — локальное хранилище
+//!   ([`crate::store`]: `data_dir/bookmarks.json`, `history.json`);
 //! - Settings: тема оформления (§9), смена ключа, выход (§6).
 //!
 //! Жизненный цикл ключа (§6): при старте только keyring-бэкенд опрашивает
@@ -50,18 +54,20 @@ mod api;
 mod images;
 mod secrets;
 mod settings;
+mod store;
 mod ui;
 
 use crate::api::ApiHandle;
 use crate::api::client::NhentaiClient;
 use crate::api::mock::MockMangaApi;
-use crate::api::models::{Gallery, GalleryListItem, Tag};
+use crate::api::models::{Gallery, Tag};
 use crate::images::{DEFAULT_MEMORY_LIMIT_BYTES, ImageLoader, ImageLoaderHandle};
 use crate::settings::{SecretBackend, Settings, ThemeSetting};
 use crate::ui::details::DetailsView;
 use crate::ui::library::LibraryView;
 use crate::ui::onboarding::{OnboardingOutcome, OnboardingView, StorageChoiceView};
 use crate::ui::reader::ReaderView;
+use crate::ui::saved::{SavedMode, SavedView};
 use crate::ui::settings::SettingsView;
 use crate::ui::tags::TagsView;
 use crate::ui::theme::{Palette, set_palette};
@@ -90,6 +96,8 @@ struct AppView {
     settings: Option<Entity<SettingsView>>,
     /// Экран «Теги» (создаётся по кнопке «Теги», этап 7a).
     tags: Option<Entity<TagsView>>,
+    /// Экран «Избранное / История» (создаётся по кнопкам Library, этап 8a).
+    saved: Option<Entity<SavedView>>,
 }
 
 /// Экраны приложения (этапы 2–7).
@@ -110,6 +118,8 @@ enum Screen {
     Settings,
     /// Теги: авторы, группы, теги и т. п. (этап 7a).
     Tags,
+    /// Избранное / история чтения (этап 8a, локальное хранилище).
+    Saved,
 }
 
 impl AppView {
@@ -139,6 +149,7 @@ impl AppView {
             reader: None,
             settings: None,
             tags: None,
+            saved: None,
         };
         // Стартовая проверка (§6 шаг 2): только keyring-бэкенд опрашивает
         // хранилище (блокирующий D-Bus / Credential Manager →
@@ -247,8 +258,8 @@ impl AppView {
 
     /// Открывает галерею (экран Details, этап 4: детали грузятся самим
     /// экраном через `GET /galleries/{id}`).
-    fn open_gallery(&mut self, item: GalleryListItem, cx: &mut Context<Self>) {
-        let details = cx.new(|cx| DetailsView::new(self.api.clone(), item.id, cx));
+    fn open_gallery(&mut self, id: u64, cx: &mut Context<Self>) {
+        let details = cx.new(|cx| DetailsView::new(self.api.clone(), id, cx));
         // «Назад» на экране деталей → notify → возвращаемся в Library.
         cx.observe(&details, Self::on_details_notify).detach();
         self.details = Some(details);
@@ -286,8 +297,11 @@ impl AppView {
             entity.update(cx, |view, _| {
                 view.take_read();
             });
+            // «Продолжить со стр. N» (этап 8a): ридер открывается с этой
+            // страницы; «Читать» оставляет `None` → первая страница.
+            let start_page = entity.update(cx, |view, _| view.take_read_from());
             if let Some(gallery) = entity.read(cx).loaded_gallery() {
-                this.open_reader(gallery, cx);
+                this.open_reader(gallery, start_page, cx);
             } else {
                 tracing::warn!("«Читать» без загруженной галереи — пропущено");
             }
@@ -311,7 +325,8 @@ impl AppView {
         );
     }
 
-    /// Library сообщил запрос настроек или экрана «Теги» (этап 6/7a).
+    /// Library сообщил запрос настроек, экрана «Теги» или «Избранное /
+    /// История» (этап 6/7a/8a).
     fn on_library_notify(
         this: &mut AppView,
         _entity: Entity<LibraryView>,
@@ -331,6 +346,15 @@ impl AppView {
             .is_some_and(|library| library.update(cx, |view, _| view.take_tags_request()));
         if tags_requested {
             this.open_tags(cx);
+            return;
+        }
+        // Избранное / история чтения (этап 8a): локальное хранилище.
+        let saved_mode = this
+            .library
+            .as_ref()
+            .and_then(|library| library.update(cx, |view, _| view.take_saved_request()));
+        if let Some(mode) = saved_mode {
+            this.open_saved(mode, cx);
         }
     }
 
@@ -364,6 +388,32 @@ impl AppView {
         self.tags = Some(tags);
         self.screen = Screen::Tags;
         cx.notify();
+    }
+
+    /// Открывает экран «Избранное / История» (этап 8a): данные — локальное
+    /// хранилище ([`crate::store`]), экран читает его при создании.
+    fn open_saved(&mut self, mode: SavedMode, cx: &mut Context<Self>) {
+        let saved = cx.new(|_cx| SavedView::new(mode));
+        cx.observe(&saved, Self::on_saved_notify).detach();
+        self.saved = Some(saved);
+        self.screen = Screen::Saved;
+        cx.notify();
+    }
+
+    /// Saved сообщил действие: выбор галереи / возврат.
+    fn on_saved_notify(this: &mut AppView, entity: Entity<SavedView>, cx: &mut Context<AppView>) {
+        if let Some(id) = entity.update(cx, |view, _| view.take_open()) {
+            this.open_gallery(id, cx);
+            return;
+        }
+        if entity.update(cx, |view, _| view.take_back()) {
+            this.screen = if this.library.is_some() {
+                Screen::Library
+            } else {
+                Screen::Onboarding
+            };
+            cx.notify();
+        }
     }
 
     /// «Теги» сообщил действие: выбор тега / возврат / отклонённый ключ.
@@ -467,10 +517,13 @@ impl AppView {
 
     /// Открывает ридер (экран Reader, этап 5): страницы загруженной
     /// галереи. [`ImageLoaderHandle`] общий — кэш страниц переживает
-    /// переходы между галереями.
-    fn open_reader(&mut self, gallery: Gallery, cx: &mut Context<Self>) {
+    /// переходы между галереями. `start_page` — страница (1-based), с
+    /// которой открывается ридер («Продолжить со стр. N», этап 8a); `None` —
+    /// первая страница.
+    fn open_reader(&mut self, gallery: Gallery, start_page: Option<usize>, cx: &mut Context<Self>) {
         let loader = self.loader.clone();
-        let reader = cx.new(|cx| ReaderView::new(gallery, loader, cx));
+        let start = start_page.unwrap_or(1);
+        let reader = cx.new(|cx| ReaderView::new(gallery, loader, start, cx));
         // «Назад» в ридере → notify → возвращаемся на Details (сущность
         // ридера сбрасываем: список страниц при следующем открытии
         // перечитывается из кэша загрузчика).
@@ -480,12 +533,23 @@ impl AppView {
         cx.notify();
     }
 
-    /// Reader сообщил «Назад» → экран Details.
+    /// Reader сообщил «Назад» → экран Details; посещённая страница
+    /// фиксируется в истории чтения (этап 8a: файловый ввод-вывод — в
+    /// `background_executor`, §7).
     fn on_reader_notify(this: &mut AppView, entity: Entity<ReaderView>, cx: &mut Context<AppView>) {
         if entity.read(cx).back_requested() {
+            let entry = entity.read(cx).history_entry();
             entity.update(cx, |view, _| {
                 view.take_back();
             });
+            cx.background_executor()
+                .spawn(async move {
+                    let (id, title, num_pages, last_page) = entry;
+                    if let Err(err) = store::record_reading(id, &title, num_pages, last_page) {
+                        tracing::warn!(%err, "не удалось записать историю чтения");
+                    }
+                })
+                .detach();
             this.reader = None;
             this.screen = Screen::Details;
             cx.notify();
@@ -595,6 +659,9 @@ impl Render for AppView {
             Screen::Tags => div()
                 .size_full()
                 .child(self.tags.clone().expect("tags set")),
+            Screen::Saved => div()
+                .size_full()
+                .child(self.saved.clone().expect("saved set")),
         }
     }
 }
@@ -620,7 +687,7 @@ impl AppView {
                     .cloned()
             });
             if let Some(gallery) = gallery {
-                this.open_gallery(gallery, cx);
+                this.open_gallery(gallery.id, cx);
             } else {
                 tracing::warn!(row = ix.row, "строка списка не найдена в делегате");
             }

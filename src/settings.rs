@@ -185,7 +185,8 @@ impl Settings {
 /// Атомарная запись файла: временный файл в том же каталоге → `rename`.
 ///
 /// На Unix временный файл создаётся с правами 0600 до записи данных.
-fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+/// Используется и [`crate::store`] (книги закладок и истории чтения).
+pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let dir = path
         .parent()
         .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "нет родителя"))?;

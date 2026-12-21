@@ -11,14 +11,19 @@
 //!
 //! Кнопка «Назад» фиксирует [`DetailsView::back`]; AppView наблюдает за
 //! сущностью и навигирует в Library (паттерн §6.2: выбор → notify → take).
+//!
+//! Этап 8a: переключатель закладки («☆ В избранное» / «★ В избранном»,
+//! локальное хранилище [`crate::store`]) и «Продолжить со стр. N» — если в
+//! истории чтения есть запись, ридер открывается с этой страницы.
 
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::button::Button;
-use gpui_component::v_flex;
+use gpui_component::{h_flex, v_flex};
 
 use crate::api::models::{Gallery, Tag};
 use crate::api::{ApiError, ApiHandle};
+use crate::store;
 use crate::ui::theme::current_palette;
 
 /// Состояние экрана деталей.
@@ -48,6 +53,12 @@ pub struct DetailsView {
     /// AppView забирает флаг через [`take_key_rejected`](Self::take_key_rejected)
     /// и возвращает пользователя на Onboarding.
     key_rejected: bool,
+    /// Галерея в избранном (этап 8a): состояние локального хранилища
+    /// (`store.rs`), читается при создании экрана.
+    bookmarked: bool,
+    /// Запрошено открытие ридера с заданной страницы (этап 8a: «Продолжить
+    /// со стр. N» из истории чтения). AppView забирает через `take_read_from`.
+    read_from: Option<usize>,
 }
 
 impl DetailsView {
@@ -61,6 +72,8 @@ impl DetailsView {
             read: false,
             tag_clicked: None,
             key_rejected: false,
+            bookmarked: store::is_bookmarked(id),
+            read_from: None,
         };
         view.fetch(cx);
         view
@@ -133,6 +146,24 @@ impl DetailsView {
         std::mem::take(&mut self.key_rejected)
     }
 
+    /// Забирает запрос открытия ридера с заданной страницы (AppView,
+    /// этап 8a: «Продолжить со стр. N»).
+    pub fn take_read_from(&mut self) -> Option<usize> {
+        std::mem::take(&mut self.read_from)
+    }
+
+    /// Переключает закладку (этап 8a): запись в локальное хранилище
+    /// (`store.rs`) и обновление состояния кнопки.
+    fn toggle_bookmark(&mut self, title: String, num_pages: u32, cx: &mut Context<Self>) {
+        match store::toggle_bookmark(self.id, &title, num_pages) {
+            Ok(bookmarked) => self.bookmarked = bookmarked,
+            Err(err) => {
+                tracing::warn!(%err, "не удалось переключить закладку");
+            }
+        }
+        cx.notify();
+    }
+
     /// Загруженная галерея для ридера (None, если ещё не загружена или
     /// ошибка — кнопка «Читать» в этом случае не показывается).
     pub fn loaded_gallery(&self) -> Option<Gallery> {
@@ -170,15 +201,57 @@ impl Render for DetailsView {
                         gallery.id, gallery.media_id, gallery.num_pages
                     )));
 
-                // «Читать» — только если страницы есть (этап 5: ридер).
-                if !gallery.pages.is_empty() {
-                    view = view.child(Button::new("details-read").label("Читать").on_click(
+                // Панель действий (этап 8a): «Читать», закладка, «Продолжить
+                // со стр. N» (если в истории чтения есть запись). Данные для
+                // кликов клонируются заранее — слушатели не заимствуют `self`.
+                let has_pages = !gallery.pages.is_empty();
+                let bookmark_title = gallery.display_title().to_string();
+                let bookmark_pages = gallery.num_pages.max(gallery.pages.len() as u32);
+                let bookmarked = self.bookmarked;
+                let continue_page = store::last_page_for(self.id);
+                let actions = h_flex().gap_2().items_center();
+                let actions = if has_pages {
+                    actions.child(Button::new("details-read").label("Читать").on_click(
                         cx.listener(|this, _, _, cx| {
+                            // «Читать» — всегда с первой страницы: сбрасываем
+                            // возможный остаток «Продолжить со стр. N».
+                            this.read_from = None;
                             this.read = true;
                             cx.notify();
                         }),
-                    ));
-                }
+                    ))
+                } else {
+                    actions
+                };
+                let actions = actions.child(
+                    Button::new("details-bookmark")
+                        .label(if bookmarked {
+                            "★ В избранном"
+                        } else {
+                            "☆ В избранное"
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.toggle_bookmark(bookmark_title.clone(), bookmark_pages, cx);
+                        })),
+                );
+                let actions = if let (true, Some(page)) = (has_pages, continue_page) {
+                    if page > 1 {
+                        actions.child(
+                            Button::new("details-continue")
+                                .label(format!("Продолжить со стр. {page}"))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.read_from = Some(page);
+                                    this.read = true;
+                                    cx.notify();
+                                })),
+                        )
+                    } else {
+                        actions
+                    }
+                } else {
+                    actions
+                };
+                view = view.child(actions);
 
                 if !gallery.tags.is_empty() {
                     // Теги кликабельны (этап 7a): выбор тега открывает

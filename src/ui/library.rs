@@ -35,6 +35,7 @@ use gpui_component::{h_flex, v_flex};
 use crate::api::models::{GalleryListItem, Pagination, Tag};
 use crate::api::{ApiError, ApiHandle};
 use crate::settings::{Filters, Settings};
+use crate::ui::saved::SavedMode;
 use crate::ui::theme::current_palette;
 
 /// Высота строки списка галерей (px). Все элементы должны быть одной высоты.
@@ -387,6 +388,9 @@ pub struct LibraryView {
     /// Запрошено открытие экрана «Теги» (AppView забирает через
     /// `take_tags_request`, этап 7a).
     tags_requested: bool,
+    /// Запрошено открытие экрана «Избранное» / «История» (AppView забирает
+    /// через `take_saved_request`, этап 8a).
+    saved_requested: Option<SavedMode>,
 }
 
 impl LibraryView {
@@ -424,6 +428,7 @@ impl LibraryView {
             list,
             settings_requested: false,
             tags_requested: false,
+            saved_requested: None,
         };
         // Первичная загрузка: первая страница (каталог, поиск или тег —
         // зависит от делегата).
@@ -446,6 +451,12 @@ impl LibraryView {
     /// Забирает запрос открытия экрана «Теги» (AppView, этап 7a).
     pub fn take_tags_request(&mut self) -> bool {
         std::mem::take(&mut self.tags_requested)
+    }
+
+    /// Забирает запрос открытия экрана «Избранное» / «История» (AppView,
+    /// этап 8a).
+    pub fn take_saved_request(&mut self) -> Option<SavedMode> {
+        std::mem::take(&mut self.saved_requested)
     }
 
     /// Переключает страницу списка: обновляет делегат и перезагружает данные.
@@ -533,6 +544,24 @@ impl Render for LibraryView {
                     .child(div().text_lg().child(title))
                     // Прокладка: кнопки прижимаются к правому краю.
                     .child(div().flex_1())
+                    .child(
+                        // Избранное (этап 8a): локальные закладки.
+                        Button::new("library-saved-bookmarks")
+                            .label("Избранное")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.saved_requested = Some(SavedMode::Bookmarks);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        // История чтения (этап 8a): локальный журнал просмотров.
+                        Button::new("library-saved-history")
+                            .label("История")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.saved_requested = Some(SavedMode::History);
+                                cx.notify();
+                            })),
+                    )
                     .child(
                         // Теги (этап 7a): авторы, группы, теги и т. п.
                         Button::new("library-tags")
