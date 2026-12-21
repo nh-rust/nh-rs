@@ -7,22 +7,86 @@
 //! `https://nhentai.net/api/v2/`); это позволяет тестам и dev-сборкам
 //! работать против локального mock-сервера без изменения кода.
 //!
+//! Клиентский rate limit: token bucket (по умолчанию 120 запросов / 60 с —
+//! как во внутренних лимитерах клиентских библиотек, §2.1). Пустой бакет —
+//! отказ [`ApiError::RateLimited`] без сетевого запроса: внутри клиента нет
+//! сна/повторов (на исполнителе GPUI нет таймера, раздел 7; UI показывает
+//! сообщение и повторяет по действию пользователя). Серверный 429
+//! обрабатывается: `Retry-After` записывается в ошибку (§2.1).
+//!
 //! reqwest-фьючерсы оборачиваются в [`async_compat::Compat`], чтобы их можно
 //! было запускать на исполнителе GPUI (раздел 7 `AGENTS.md`).
-#![allow(dead_code)] // Этап 4: клиент подключается к живому API.
+
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use secrecy::SecretString;
+use serde::de::DeserializeOwned;
 
 use super::error::ApiError;
-use super::{AuthenticatedClient, MangaApi};
+use super::{
+    AuthenticatedClient, GalleryFuture, GalleryListFuture, MangaApi, RandomGalleryFuture,
+    ValidateKeyFuture,
+};
 
 /// Базовый URL API по умолчанию (§2.1).
 pub const DEFAULT_BASE_URL: &str = "https://nhentai.net/api/v2/";
+
+/// Вместимость token bucket по умолчанию: 120 запросов (§2.1 — клиентские
+/// библиотеки используют внутренние token bucket, например 120 / 60 секунд).
+pub const DEFAULT_RATE_CAPACITY: f64 = 120.0;
+
+/// Период пополнения token bucket по умолчанию, секунды.
+pub const DEFAULT_RATE_PERIOD_SECS: f64 = 60.0;
+
+/// Потолок `Retry-After` от сервиса, секунды (референсный клиент ограничивает
+/// 60 — так битый заголовок не подвесит UI надолго).
+const MAX_RETRY_AFTER_SECS: u64 = 60;
+
+/// Token bucket: клиентское ограничение частоты запросов (§2.1).
+///
+/// Пустой бакет — `try_acquire` возвращает число секунд до появления токена:
+/// запрос отклоняется локально, без обращения к сервису.
+struct TokenBucket {
+    capacity: f64,
+    tokens: f64,
+    /// Токенов в секунду (вместимость / период).
+    refill_per_sec: f64,
+    last: Instant,
+}
+
+impl TokenBucket {
+    fn new(capacity: f64, period_secs: f64) -> Self {
+        Self {
+            capacity,
+            tokens: capacity,
+            refill_per_sec: capacity / period_secs,
+            last: Instant::now(),
+        }
+    }
+
+    /// Берёт один токен. `Err(секунды)` — бакет пуст: повторить позже.
+    fn try_acquire(&mut self) -> Result<(), u64> {
+        let now = Instant::now();
+        let elapsed = now.duration_since(self.last).as_secs_f64();
+        self.tokens = (self.tokens + elapsed * self.refill_per_sec).min(self.capacity);
+        self.last = now;
+        if self.tokens >= 1.0 {
+            self.tokens -= 1.0;
+            Ok(())
+        } else {
+            let missing = 1.0 - self.tokens;
+            let wait = (missing / self.refill_per_sec).ceil() as u64;
+            Err(wait.max(1))
+        }
+    }
+}
 
 /// Реальный клиент nhentai API.
 pub struct NhentaiClient {
     http: reqwest::Client,
     base_url: String,
+    limiter: Arc<Mutex<TokenBucket>>,
 }
 
 impl NhentaiClient {
@@ -35,10 +99,7 @@ impl NhentaiClient {
 
     /// Создаёт клиент с указанным базовым URL (тесты, dev-сборки).
     pub fn with_base_url(base_url: &str) -> Self {
-        Self {
-            http: reqwest::Client::new(),
-            base_url: base_url.to_string(),
-        }
+        Self::with_rate_limit(base_url, DEFAULT_RATE_CAPACITY, DEFAULT_RATE_PERIOD_SECS)
     }
 
     /// Создаёт клиент с базовым URL и таймаутом запросов (тесты, §11).
@@ -49,46 +110,62 @@ impl NhentaiClient {
                 .build()
                 .expect("не удалось построить HTTP-клиент"),
             base_url: base_url.to_string(),
+            limiter: Arc::new(Mutex::new(TokenBucket::new(
+                DEFAULT_RATE_CAPACITY,
+                DEFAULT_RATE_PERIOD_SECS,
+            ))),
         }
     }
 
-    /// Проверяет ключ: `GET /user/profile` (§2.1).
-    ///
-    /// `Ok(true)` — 200 OK; `Ok(false)` — 401/403; остальное — [`ApiError`].
-    /// При 429 учитывает заголовок `Retry-After` (§2.1).
-    async fn validate_key_owned(
-        http: reqwest::Client,
-        base_url: String,
-        key: SecretString,
-    ) -> Result<bool, ApiError> {
-        let url = format!("{}user/profile", base_url);
-        // Ключ раскрывается только здесь — в момент построения заголовка (§6).
-        // `HeaderValue::set_sensitive(true)` — значение не попадёт в логи
-        // reqwest/http (§6 «Запреты»).
-        let mut header =
-            http::HeaderValue::from_str(&AuthenticatedClient::new(key).auth_header_value())
-                .map_err(|err| ApiError::BadResponse(err.to_string()))?;
-        header.set_sensitive(true);
+    /// Создаёт клиент с настраиваемым rate limit (тесты бакета).
+    pub fn with_rate_limit(base_url: &str, capacity: f64, period_secs: f64) -> Self {
+        Self {
+            http: reqwest::Client::new(),
+            base_url: base_url.to_string(),
+            limiter: Arc::new(Mutex::new(TokenBucket::new(capacity, period_secs))),
+        }
+    }
 
-        let response = http
-            .get(&url)
-            .header("Authorization", header)
-            .send()
-            .await
-            .map_err(ApiError::Network)?;
+    /// Отправляет собранный запрос через token bucket (§2.1).
+    ///
+    /// Пустой бакет — локальный [`ApiError::RateLimited`] без сетевого
+    /// запроса. На не-2xx статусе ошибка классифицируется через
+    /// [`ApiError::from_response`], для 429 записывается `Retry-After`
+    /// (с потолком [`MAX_RETRY_AFTER_SECS`]).
+    async fn send(
+        limiter: &Mutex<TokenBucket>,
+        builder: reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response, ApiError> {
+        {
+            let mut bucket = limiter.lock().unwrap_or_else(|err| err.into_inner());
+            bucket.try_acquire().map_err(|secs| ApiError::RateLimited {
+                retry_after: Some(secs),
+            })?;
+        }
+
+        let response = builder.send().await.map_err(ApiError::Network)?;
         let status = response.status();
         if status.is_success() {
-            // Тело профиля на этапе 2 не разбираем: важен только факт 200.
-            return Ok(true);
+            return Ok(response);
         }
 
         let retry_after = response
             .headers()
             .get(reqwest::header::RETRY_AFTER)
             .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.parse::<u64>().ok());
+            .and_then(|value| value.parse::<u64>().ok())
+            .map(|secs| secs.min(MAX_RETRY_AFTER_SECS));
         let body = response.text().await.unwrap_or_default();
         Err(ApiError::from_response(status, &body).with_retry_after(retry_after))
+    }
+
+    /// Разбирает JSON-тело успешного ответа (§2.1: битый JSON —
+    /// [`ApiError::BadResponse`], не паника).
+    async fn json<T: DeserializeOwned>(response: reqwest::Response) -> Result<T, ApiError> {
+        response
+            .json::<T>()
+            .await
+            .map_err(|err| ApiError::BadResponse(err.to_string()))
     }
 }
 
@@ -99,14 +176,96 @@ impl Default for NhentaiClient {
 }
 
 impl MangaApi for NhentaiClient {
-    fn validate_key(&self, key: &SecretString) -> super::ValidateKeyFuture {
+    fn validate_key(&self, key: &SecretString) -> ValidateKeyFuture {
         // Копируем данные во фьючерс, чтобы он был 'static (trait-объект
         // `dyn Future + Send` требует 'static по умолчанию).
         let http = self.http.clone();
         let base_url = self.base_url.clone();
+        let limiter = Arc::clone(&self.limiter);
         let key = key.clone();
         async_compat::Compat::new(Box::pin(async move {
-            Self::validate_key_owned(http, base_url, key).await
+            let url = format!("{}user/profile", base_url);
+            // Ключ раскрывается только здесь — в момент построения заголовка (§6).
+            // `HeaderValue::set_sensitive(true)` — значение не попадёт в логи
+            // reqwest/http (§6 «Запреты»).
+            let mut header =
+                http::HeaderValue::from_str(&AuthenticatedClient::new(key).auth_header_value())
+                    .map_err(|err| ApiError::BadResponse(err.to_string()))?;
+            header.set_sensitive(true);
+
+            let builder = http.get(&url).header("Authorization", header);
+            Self::send(&limiter, builder).await?;
+            // Тело профиля не разбираем: важен только факт 200 (§2.1).
+            Ok(true)
+        }))
+    }
+
+    fn list_galleries(&self, page: u32, per_page: Option<u32>) -> GalleryListFuture {
+        let http = self.http.clone();
+        let base_url = self.base_url.clone();
+        let limiter = Arc::clone(&self.limiter);
+        async_compat::Compat::new(Box::pin(async move {
+            // Каталог: `page` (1-based) + `per_page` (до 100, §2.2).
+            let mut query = vec![("page".to_string(), page.to_string())];
+            if let Some(per_page) = per_page {
+                query.push(("per_page".to_string(), per_page.to_string()));
+            }
+            let builder = http.get(format!("{}galleries", base_url)).query(&query);
+            let response = Self::send(&limiter, builder).await?;
+            Self::json(response).await
+        }))
+    }
+
+    fn search(&self, query: &str, page: u32) -> GalleryListFuture {
+        let http = self.http.clone();
+        let base_url = self.base_url.clone();
+        let limiter = Arc::clone(&self.limiter);
+        let query = query.to_string();
+        async_compat::Compat::new(Box::pin(async move {
+            // Поиск: `query` + `page`; эндпоинт всегда отдаёт 25 на страницу,
+            // `per_page` не отправляется (§2.2).
+            let builder = http.get(format!("{}search", base_url)).query(&[
+                ("query".to_string(), query.clone()),
+                ("page".to_string(), page.to_string()),
+            ]);
+            let response = Self::send(&limiter, builder).await?;
+            Self::json(response).await
+        }))
+    }
+
+    fn gallery(&self, id: u64) -> GalleryFuture {
+        let http = self.http.clone();
+        let base_url = self.base_url.clone();
+        let limiter = Arc::clone(&self.limiter);
+        async_compat::Compat::new(Box::pin(async move {
+            // Детали: страницы входят в объект галереи (§2.2).
+            let builder = http.get(format!("{}galleries/{id}", base_url));
+            let response = Self::send(&limiter, builder).await?;
+            Self::json(response).await
+        }))
+    }
+
+    fn popular(&self) -> GalleryListFuture {
+        let http = self.http.clone();
+        let base_url = self.base_url.clone();
+        let limiter = Arc::clone(&self.limiter);
+        async_compat::Compat::new(Box::pin(async move {
+            // эндпоинт может вернуть конверт или «голый» массив — лояльный
+            // десериализатор [`Pagination`] принимает обе формы (§2.2).
+            let builder = http.get(format!("{}galleries/popular", base_url));
+            let response = Self::send(&limiter, builder).await?;
+            Self::json(response).await
+        }))
+    }
+
+    fn random(&self) -> RandomGalleryFuture {
+        let http = self.http.clone();
+        let base_url = self.base_url.clone();
+        let limiter = Arc::clone(&self.limiter);
+        async_compat::Compat::new(Box::pin(async move {
+            let builder = http.get(format!("{}galleries/random", base_url));
+            let response = Self::send(&limiter, builder).await?;
+            Self::json(response).await
         }))
     }
 }
@@ -114,7 +273,7 @@ impl MangaApi for NhentaiClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wiremock::matchers::{header, method, path};
+    use wiremock::matchers::{header, method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     /// Тестовый ключ: заведомо фиктивный (§11: реальных ключей в тестах нет).
@@ -128,6 +287,24 @@ mod tests {
     fn client_at(uri: &str) -> NhentaiClient {
         // `server.uri()` — без завершающего слэша; клиент добавляет путь сам.
         NhentaiClient::with_base_url(&format!("{uri}/"))
+    }
+
+    /// Нейтральная фикстура элемента списка (форма живого ответа, данные
+    /// выдуманные — контента реального сервиса в тестах нет).
+    fn fixture_item(id: u64) -> serde_json::Value {
+        serde_json::json!({
+            "id": id,
+            "media_id": format!("000{id:06}"),
+            "english_title": format!("Gallery {id} (fixture)"),
+            "japanese_title": null,
+            "thumbnail": format!("galleries/000{id:06}/thumb.webp"),
+            "thumbnail_width": 250,
+            "thumbnail_height": 356,
+            "num_pages": 16,
+            "num_favorites": 2,
+            "tag_ids": [2937, 17249],
+            "blacklisted": false
+        })
     }
 
     /// Успех: 200 OK на `GET /user/profile` с заголовком `Authorization: Key <key>`.
@@ -304,5 +481,254 @@ mod tests {
             matches!(result, Err(ApiError::BadResponse(_))),
             "ожидался BadResponse, получено {result:?}"
         );
+    }
+
+    /// Каталог: конверт `{result, num_pages, per_page, total}` (§2.2).
+    #[tokio::test]
+    async fn list_galleries_parses_envelope() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/galleries"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "result": [fixture_item(1), fixture_item(2)],
+                "num_pages": 100,
+                "per_page": 2,
+                "total": 200
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let result = client_at(&server.uri()).list_galleries(1, Some(2)).await;
+        match result {
+            Ok(page) => {
+                assert_eq!(page.result.len(), 2);
+                assert_eq!(page.result[0].display_title(), "Gallery 1 (fixture)");
+                assert_eq!(page.num_pages, Some(100));
+                assert_eq!(page.per_page, Some(2));
+                assert_eq!(page.total, Some(200));
+            }
+            Err(err) => panic!("ожидался Ok, получено {err:?}"),
+        }
+    }
+
+    /// Каталог: параметры `page` и `per_page` уходят в запрос (§2.2).
+    #[tokio::test]
+    async fn list_galleries_sends_query_params() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/galleries"))
+            .and(query_param("page", "3"))
+            .and(query_param("per_page", "50"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({"result": [], "num_pages": 10})),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let result = client_at(&server.uri()).list_galleries(3, Some(50)).await;
+        assert!(result.is_ok(), "ожидался Ok, получено {result:?}");
+    }
+
+    /// Поиск: `/search` с `query` и `page`; `per_page` не отправляется (§2.2).
+    #[tokio::test]
+    async fn search_sends_query_and_page() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/search"))
+            .and(query_param("query", "language:japanese"))
+            .and(query_param("page", "2"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(
+                    serde_json::json!({"result": [fixture_item(7)], "num_pages": 5}),
+                ),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let result = client_at(&server.uri())
+            .search("language:japanese", 2)
+            .await;
+        match result {
+            Ok(page) => {
+                assert_eq!(page.result.len(), 1);
+                assert_eq!(page.result[0].id, 7);
+            }
+            Err(err) => panic!("ожидался Ok, получено {err:?}"),
+        }
+    }
+
+    /// Детали: `GET /galleries/{id}` — полная карточка со страницами (§2.2).
+    #[tokio::test]
+    async fn gallery_parses_detail() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/galleries/42"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "id": 42,
+                "media_id": "000042",
+                "title": {"english": "Fixture", "japanese": null, "pretty": "Fixture"},
+                "cover": {"path": "galleries/000042/cover.jpg", "width": 350, "height": 518},
+                "thumbnail": {"path": "galleries/000042/thumb.jpg", "width": 250, "height": 370},
+                "scanlator": "",
+                "upload_date": 1653241615,
+                "tags": [
+                    {"id": 2937, "type": "tag", "name": "fixture", "slug": "fixture",
+                     "url": "/tag/fixture/", "count": 1}
+                ],
+                "num_pages": 2,
+                "num_favorites": 5,
+                "pages": [
+                    {"number": 1, "path": "galleries/000042/1.jpg", "width": 1280, "height": 1893},
+                    {"number": 2, "path": "galleries/000042/2.jpg", "width": 1280, "height": 1893}
+                ]
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let result = client_at(&server.uri()).gallery(42).await;
+        match result {
+            Ok(gallery) => {
+                assert_eq!(gallery.id, 42);
+                assert_eq!(gallery.display_title(), "Fixture");
+                assert_eq!(gallery.tags[0].tag_type, "tag");
+                assert_eq!(gallery.pages.len(), 2);
+                assert_eq!(gallery.pages[1].number, 2);
+            }
+            Err(err) => panic!("ожидался Ok, получено {err:?}"),
+        }
+    }
+
+    /// Детали: 404 → `Http` (галерея не найдена).
+    #[tokio::test]
+    async fn gallery_not_found() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/galleries/999999"))
+            .respond_with(
+                ResponseTemplate::new(404).set_body_json(serde_json::json!({"error": "Not found"})),
+            )
+            .mount(&server)
+            .await;
+
+        let result = client_at(&server.uri()).gallery(999999).await;
+        match result {
+            Err(ApiError::Http { status, .. }) => assert_eq!(status, 404),
+            other => panic!("ожидался Http 404, получено {other:?}"),
+        }
+    }
+
+    /// Детали: 200 с битым JSON → `BadResponse` (не паника).
+    #[tokio::test]
+    async fn gallery_bad_json() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/galleries/42"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("not-json{{{"))
+            .mount(&server)
+            .await;
+
+        let result = client_at(&server.uri()).gallery(42).await;
+        assert!(
+            matches!(result, Err(ApiError::BadResponse(_))),
+            "ожидался BadResponse, получено {result:?}"
+        );
+    }
+
+    /// Популярное: «голый» массив (форма записанного живого ответа) →
+    /// [`Pagination`] без метаданных конверта (§2.2).
+    #[tokio::test]
+    async fn popular_parses_bare_array() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/galleries/popular"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!([fixture_item(1), fixture_item(2)])),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let result = client_at(&server.uri()).popular().await;
+        match result {
+            Ok(page) => {
+                assert_eq!(page.result.len(), 2);
+                assert_eq!(page.num_pages, None);
+                assert_eq!(page.total, None);
+            }
+            Err(err) => panic!("ожидался Ok, получено {err:?}"),
+        }
+    }
+
+    /// Случайная галерея: `{"id": N}`.
+    #[tokio::test]
+    async fn random_parses_id() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/galleries/random"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"id": 123})))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let result = client_at(&server.uri()).random().await;
+        match result {
+            Ok(random) => assert_eq!(random.id, 123),
+            Err(err) => panic!("ожидался Ok, получено {err:?}"),
+        }
+    }
+
+    /// 429 + `Retry-After` на поисковом эндпоинте → `RateLimited` (§2.1).
+    #[tokio::test]
+    async fn search_rate_limited_with_retry_after() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/search"))
+            .respond_with(
+                ResponseTemplate::new(429)
+                    .insert_header("retry-after", "10")
+                    .set_body_json(serde_json::json!({"error": "Too Many Requests"})),
+            )
+            .mount(&server)
+            .await;
+
+        let result = client_at(&server.uri()).search("fixture", 1).await;
+        match result {
+            Err(ApiError::RateLimited { retry_after }) => {
+                assert_eq!(retry_after, Some(10));
+            }
+            other => panic!("ожидался RateLimited, получено {other:?}"),
+        }
+    }
+
+    /// Token bucket: при пустом бакете третий запрос отклоняется локально —
+    /// до сервера доходят только первые два (§2.1: не создавать нагрузку).
+    #[tokio::test]
+    async fn rate_limit_rejects_when_bucket_empty() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/galleries/random"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"id": 1})))
+            .expect(2) // третий запрос не должен дойти до сервера
+            .mount(&server)
+            .await;
+
+        let client = NhentaiClient::with_rate_limit(&format!("{}/", server.uri()), 2.0, 60.0);
+        assert!(client.random().await.is_ok(), "первый запрос должен пройти");
+        assert!(client.random().await.is_ok(), "второй запрос должен пройти");
+        match client.random().await {
+            Err(ApiError::RateLimited { retry_after }) => {
+                assert!(
+                    retry_after.is_some(),
+                    "локальный отказ должен нести retry_after"
+                );
+            }
+            other => panic!("ожидался RateLimited, получено {other:?}"),
+        }
     }
 }

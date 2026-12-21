@@ -1,16 +1,21 @@
-//! Экран Library (§3 `AGENTS.md`, этап 3): каталог и поиск галерей.
+//! Экран Library (§3 `AGENTS.md`, этап 4): каталог и поиск галерей.
 //!
-//! Реализация на `MockMangaApi` (`mock::mock_galleries`): список галерей,
-//! поиск по названию, пагинация (25 на страницу — как в реальном API,
-//! `/galleries/search` всегда отдаёт 25). Все данные — нейтральные
-//! заглушки, без контента реального сервиса (раздел 16 `AGENTS.md`).
+//! Данные берутся из [`MangaApi`](crate::api::MangaApi): каталог
+//! (`GET /galleries`) и поиск (`GET /search`) — серверная пагинация
+//! (25 элементов на страницу; `/search` всегда отдаёт 25, §2.2). Поиск
+//! дебаунсится (300 мс) и защищён счётчиком поколений: ответ на устаревший
+//! запрос отбрасывается.
 //!
 //! Список — `gpui-component::List` с встроенным полем поиска
-//! (`searchable`): поиск фильтрует галереи по названию и сбрасывает
-//! страницу на первую. Элемент списка (`GalleryDelegate::render_item`) —
-//! [`ListItem`] с названием и числом страниц; клик или Enter подтверждает
-//! выбор (`ListEvent::Confirm`), что навигирует в Details. Пагинация —
-//! кнопки «‹» / «›» в шапке экрана ([`LibraryView`]).
+//! (`searchable`): ввод в него вызывает [`ListDelegate::perform_search`],
+//! который запускает загрузку через API. Элемент списка
+//! (`GalleryDelegate::render_item`) — [`ListItem`] с названием и числом
+//! страниц; клик или Enter подтверждает выбор (`ListEvent::Confirm`), что
+//! навигирует в Details. Пагинация — кнопки «‹» / «›» в шапке экрана
+//! ([`LibraryView`]). Ошибки загрузки показываются в шапке с кнопкой
+//! «Повторить» ([`ApiError::user_message`]).
+
+use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::*;
@@ -20,114 +25,190 @@ use gpui_component::button::Button;
 use gpui_component::list::{ListDelegate, ListItem, ListState};
 use gpui_component::{h_flex, v_flex};
 
-use crate::api::mock::mock_galleries;
-use crate::api::models::Gallery;
+use crate::api::models::{GalleryListItem, Pagination};
+use crate::api::{ApiError, ApiHandle};
 
 /// Высота строки списка галерей (px). Все элементы должны быть одной высоты.
 const ROW_HEIGHT: Pixels = px(56.);
 
-/// Галерей на страницу списка (как в реальном API: 25).
-const PAGE_SIZE: usize = 25;
+/// Дебаунс поиска (мс): запрос отправляется после паузы в наборе текста.
+const SEARCH_DEBOUNCE_MS: u64 = 300;
 
-/// Делегат списка галерей: данные + поведение поиска и пагинации.
+/// Делегат списка галерей: данные текущей страницы + поведение поиска
+/// и пагинации.
 ///
-/// [`ListDelegate`] требует owned-данные и контекст `ListState`; delegate
-/// живёт во внутреннем состоянии списка ([`ListState`]), данные — моки
-/// (`mock_galleries`), реального контента нет.
+/// [`ListDelegate`] требует owned-данные и контекст `ListState`; делегат
+/// держит только текущую страницу (пагинация серверная), поиск и
+/// пагинация выполняются через [`MangaApi`](crate::api::MangaApi).
 pub struct GalleryDelegate {
-    /// Полный список (моки); поиск фильтрует по названию.
-    all: Vec<Gallery>,
-    /// Отфильтрованный поиском список (источник пагинации).
-    filtered: Vec<Gallery>,
-    /// Текущий запрос поиска.
+    api: ApiHandle,
+    /// Элементы текущей страницы (источник `items_count` и `render_item`).
+    items: Vec<GalleryListItem>,
+    /// Текущий запрос поиска (пустой — каталог).
     query: String,
-    /// Текущая страница (0-based).
-    page: usize,
+    /// Текущая страница (1-based, как в API).
+    page: u32,
+    /// Всего страниц (если сервис вернул конверт).
+    num_pages: Option<u32>,
+    /// Всего элементов (если сервис вернул конверт).
+    total: Option<u64>,
+    /// Поколение запроса: ответы на устаревшие запросы отбрасываются.
+    generation: u64,
+    /// Идёт запрос (пагинация блокируется, показывается состояние загрузки).
+    loading: bool,
+    /// Ошибка последнего запроса (для шапки экрана).
+    error: Option<ApiError>,
 }
 
 impl GalleryDelegate {
-    /// Создаёт делегат с мок-галереями.
-    pub fn new() -> Self {
-        let all = mock_galleries();
+    /// Создаёт делегат для указанного API.
+    pub fn new(api: ApiHandle) -> Self {
         Self {
-            filtered: all.clone(),
-            all,
+            api,
+            items: Vec::new(),
             query: String::new(),
-            page: 0,
+            page: 1,
+            num_pages: None,
+            total: None,
+            generation: 0,
+            loading: false,
+            error: None,
         }
     }
 
-    /// Галереи, прошедшие поиск (до пагинации).
-    pub fn filtered(&self) -> &[Gallery] {
-        &self.filtered
+    /// Элементы текущей страницы.
+    pub fn items(&self) -> &[GalleryListItem] {
+        &self.items
     }
 
-    /// Полное число галерей (до фильтрации).
-    pub fn total(&self) -> usize {
-        self.all.len()
+    /// Текущий запрос поиска.
+    pub fn query(&self) -> &str {
+        &self.query
     }
 
-    /// Число страниц при текущем фильтре (минимум 1).
-    pub fn pages_count(&self) -> usize {
-        self.filtered.len().div_ceil(PAGE_SIZE).max(1)
-    }
-
-    /// Номер текущей страницы (0-based).
-    pub fn page(&self) -> usize {
+    /// Текущая страница (1-based).
+    pub fn page(&self) -> u32 {
         self.page
     }
 
-    /// Галерея строки списка с учётом текущей страницы (`row` — индекс
-    /// видимой строки, не всего отфильтрованного списка). Строки за
-    /// пределами страницы (как считает `items_count` делегата) дают `None`.
-    pub fn gallery_at(&self, row: usize) -> Option<&Gallery> {
-        let start = self.page * PAGE_SIZE;
-        let visible = self.filtered.len().saturating_sub(start).min(PAGE_SIZE);
-        if row >= visible {
-            return None;
-        }
-        self.filtered.get(start + row)
+    /// Всего страниц (минимум 1; без конверта известна только текущая).
+    pub fn pages_count(&self) -> u32 {
+        self.num_pages.unwrap_or(1).max(1).max(self.page)
     }
 
-    /// Переход на следующую страницу (без выхода за пределы).
-    pub fn next_page(&mut self) {
-        self.page = (self.page + 1).min(self.pages_count() - 1);
+    /// Всего элементов (если известно).
+    pub fn total(&self) -> Option<u64> {
+        self.total
     }
 
-    /// Возврат на предыдущую страницу (без выхода за пределы).
-    pub fn prev_page(&mut self) {
-        self.page = self.page.saturating_sub(1);
+    /// Идёт ли запрос.
+    pub fn loading(&self) -> bool {
+        self.loading
     }
 
-    /// Применяет поиск: фильтрует по названию (регистронезависимо) и
-    /// сбрасывает страницу на первую. Пустой запрос снимает фильтр.
-    pub fn set_query(&mut self, query: &str) {
-        let query = query.trim().to_lowercase();
-        self.query = query.clone();
-        if query.is_empty() {
-            self.filtered = self.all.clone();
-        } else {
-            self.filtered = self
-                .all
-                .iter()
-                .filter(|g| g.title.to_lowercase().contains(&query))
-                .cloned()
-                .collect();
-        }
-        // Новый фильтр — всегда с первой страницы.
-        self.page = 0;
+    /// Ошибка последнего запроса.
+    pub fn error(&self) -> Option<&ApiError> {
+        self.error.as_ref()
+    }
+
+    /// Можно ли перейти на следующую страницу.
+    pub fn can_next(&self) -> bool {
+        self.page < self.pages_count()
+    }
+
+    /// Можно ли вернуться на предыдущую страницу.
+    pub fn can_prev(&self) -> bool {
+        self.page > 1
+    }
+
+    /// Галерея строки текущего списка (`row` — индекс видимой строки).
+    pub fn gallery_at(&self, row: usize) -> Option<&GalleryListItem> {
+        self.items.get(row)
+    }
+
+    /// Применяет успешно загруженную страницу.
+    pub fn apply_page(&mut self, page: Pagination<GalleryListItem>) {
+        self.items = page.result;
+        self.num_pages = page.num_pages;
+        self.total = page.total;
+        self.loading = false;
+        self.error = None;
+    }
+
+    /// Фиксирует ошибку последнего запроса.
+    pub fn set_error(&mut self, error: ApiError) {
+        self.loading = false;
+        self.error = Some(error);
+    }
+
+    /// Запускает загрузку текущего запроса и страницы (поиск или пагинация).
+    ///
+    /// Увеличивает поколение: ответы на устаревшие запросы отбрасываются.
+    /// Непустой запрос дебаунсится (300 мс). Возвращает Task, который
+    /// [`ListState`] дожидается и отменяет при замене новым запросом.
+    pub fn fetch(&mut self, cx: &mut Context<ListState<Self>>) -> Task<()> {
+        self.generation += 1;
+        let request_gen = self.generation;
+        self.loading = true;
+        self.error = None;
+
+        let api = self.api.clone();
+        let query = self.query.clone();
+        let page = self.page;
+
+        cx.spawn(
+            async move |this: WeakEntity<ListState<Self>>, cx: &mut AsyncApp| {
+                if !query.is_empty() {
+                    // Дебаунс: ждём паузу в наборе, чтобы не дёргать API на
+                    // каждый символ.
+                    cx.background_executor()
+                        .timer(Duration::from_millis(SEARCH_DEBOUNCE_MS))
+                        .await;
+                }
+                // Если уже выдан новый запрос — ответ не нужен.
+                let stale = this
+                    .update(cx, |list, _| list.delegate_mut().generation != request_gen)
+                    .unwrap_or(true);
+                if stale {
+                    return;
+                }
+                let result = if query.is_empty() {
+                    api.list_galleries(page, None).await
+                } else {
+                    api.search(&query, page).await
+                };
+                match result {
+                    Ok(page) => {
+                        this.update(cx, |list, cx| {
+                            let delegate = list.delegate_mut();
+                            if delegate.generation == request_gen {
+                                delegate.apply_page(page);
+                            }
+                            cx.notify();
+                        })
+                        .ok();
+                    }
+                    Err(err) => {
+                        this.update(cx, |list, cx| {
+                            let delegate = list.delegate_mut();
+                            if delegate.generation == request_gen {
+                                delegate.set_error(err);
+                            }
+                            cx.notify();
+                        })
+                        .ok();
+                    }
+                }
+            },
+        )
     }
 }
-
 impl ListDelegate for GalleryDelegate {
     type Item = ListItem;
 
     fn items_count(&self, _section: usize, _cx: &App) -> usize {
-        // На страницу попадает не больше PAGE_SIZE галерей.
-        self.filtered
-            .len()
-            .saturating_sub(self.page * PAGE_SIZE)
-            .min(PAGE_SIZE)
+        // Страница целиком — серверная пагинация.
+        self.items.len()
     }
 
     fn render_item(
@@ -136,11 +217,11 @@ impl ListDelegate for GalleryDelegate {
         _window: &mut Window,
         _cx: &mut Context<ListState<Self>>,
     ) -> Option<Self::Item> {
-        let gallery = self.gallery_at(ix.row)?;
-        let title = gallery.title.clone();
-        let pages = gallery.num_pages;
+        let item = self.items.get(ix.row)?;
+        let title = item.display_title().to_string();
+        let pages = item.num_pages;
         Some(
-            ListItem::new(gallery.id).h(ROW_HEIGHT).child(
+            ListItem::new(item.id).h(ROW_HEIGHT).child(
                 div()
                     .flex()
                     .flex_col()
@@ -157,9 +238,16 @@ impl ListDelegate for GalleryDelegate {
         _window: &mut Window,
         cx: &mut Context<ListState<Self>>,
     ) -> Task<()> {
-        self.set_query(query);
-        cx.notify();
-        Task::ready(())
+        let query = query.trim();
+        // Тот же запрос с непустым списком — повторный запуск не нужен
+        // (ListState дедуплицирует ввод, защита — для прямых вызовов).
+        if query == self.query && !self.items.is_empty() {
+            return Task::ready(());
+        }
+        self.query = query.to_string();
+        // Новый запрос — всегда с первой страницы.
+        self.page = 1;
+        self.fetch(cx)
     }
 
     fn set_selected_index(
@@ -171,8 +259,9 @@ impl ListDelegate for GalleryDelegate {
     }
 
     fn item_accessibility_label(&self, ix: IndexPath, _cx: &App) -> Option<SharedString> {
-        self.gallery_at(ix.row)
-            .map(|g| format!("{} — {} страниц", g.title, g.num_pages).into())
+        self.items
+            .get(ix.row)
+            .map(|item| format!("{} — {} страниц", item.display_title(), item.num_pages).into())
     }
 }
 
@@ -185,17 +274,24 @@ pub struct LibraryView {
 }
 
 impl LibraryView {
-    /// Создаёт экран. Поле поиска живёт внутри `ListState` (создаётся в
-    /// конструкторе списка, ему нужен `&mut Window` — поэтому конструктор
-    /// экрана принимает окно).
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let delegate = GalleryDelegate::new();
+    /// Создаёт экран и запускает загрузку первой страницы каталога.
+    ///
+    /// Поле поиска живёт внутри `ListState` (создаётся в конструкторе
+    /// списка, ему нужен `&mut Window` — поэтому конструктор экрана
+    /// принимает окно).
+    pub fn new(window: &mut Window, cx: &mut Context<Self>, api: ApiHandle) -> Self {
+        let delegate = GalleryDelegate::new(api);
         let list = cx.new(|cx| {
             ListState::new(delegate, window, cx)
                 .searchable(true)
                 .selectable(true)
         });
-        Self { list }
+        let view = Self { list };
+        // Первичная загрузка: первая страница каталога (пустой запрос).
+        view.list
+            .update(cx, |list, cx| list.delegate_mut().fetch(cx))
+            .detach();
+        view
     }
 
     /// Ссылка на состояние списка (для подписки на `ListEvent`).
@@ -203,38 +299,78 @@ impl LibraryView {
         &self.list
     }
 
-    /// Переключает страницу списка: обновляет делегат и перерисовывает
-    /// и список (`ListState`), и шапку экрана (`LibraryView`).
+    /// Переключает страницу списка: обновляет делегат и перезагружает данные.
     fn change_page(&self, next: bool, cx: &mut Context<Self>) {
-        self.list.update(cx, |list, cx| {
+        let task = self.list.update(cx, |list, cx| {
+            let delegate = list.delegate_mut();
             if next {
-                list.delegate_mut().next_page();
+                if !delegate.can_next() {
+                    return Task::ready(());
+                }
+                delegate.page += 1;
+            } else if delegate.can_prev() {
+                delegate.page -= 1;
             } else {
-                list.delegate_mut().prev_page();
+                return Task::ready(());
             }
-            cx.notify();
+            delegate.fetch(cx)
         });
+        task.detach();
+        cx.notify();
+    }
+
+    /// Повторяет последний запрос (после ошибки).
+    fn retry(&self, cx: &mut Context<Self>) {
+        let task = self
+            .list
+            .update(cx, |list, cx| list.delegate_mut().fetch(cx));
+        task.detach();
         cx.notify();
     }
 }
 
 impl Render for LibraryView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let delegate = self.list.read(cx).delegate();
-        let shown = delegate.filtered().len();
-        let total = delegate.total();
-        let page = delegate.page();
-        let pages = delegate.pages_count();
-
-        v_flex()
-            .size_full()
-            .child(div().p_4().text_lg().child("Каталог"))
-            .child(
-                div()
-                    .px_4()
-                    .text_sm()
-                    .child(format!("Показано {shown} из {total} (моки)")),
+        // Всё читаем в локальные значения: цепочка билдера с временными
+        // заимствованиями и `cx.listener` конфликтует по заимствованию.
+        let (shown, total, page, pages, loading, can_prev, can_next, error) = {
+            let delegate = self.list.read(cx).delegate();
+            (
+                delegate.items().len(),
+                delegate.total(),
+                delegate.page(),
+                delegate.pages_count(),
+                delegate.loading(),
+                delegate.can_prev(),
+                delegate.can_next(),
+                delegate.error().map(|err| err.user_message()),
             )
+        };
+
+        let mut header = v_flex()
+            .child(div().p_4().text_lg().child("Каталог"))
+            .child(div().px_4().text_sm().child(match total {
+                Some(total) => format!("Показано {shown} из {total}"),
+                None => format!("Показано {shown}"),
+            }));
+
+        if let Some(message) = error {
+            header = header.child(
+                h_flex()
+                    .px_4()
+                    .py_2()
+                    .gap_2()
+                    .items_center()
+                    .child(div().text_sm().text_color(rgb(0xFF4D4Du32)).child(message))
+                    .child(
+                        Button::new("library-retry")
+                            .label("Повторить")
+                            .on_click(cx.listener(|this, _, _, cx| this.retry(cx))),
+                    ),
+            );
+        }
+
+        header
             .child(
                 h_flex()
                     .px_4()
@@ -244,20 +380,16 @@ impl Render for LibraryView {
                     .child(
                         Button::new("library-prev-page")
                             .label("‹")
-                            .disabled(page == 0)
+                            .disabled(loading || !can_prev)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.change_page(false, cx);
                             })),
                     )
-                    .child(
-                        div()
-                            .text_sm()
-                            .child(format!("Стр. {} / {pages}", page + 1)),
-                    )
+                    .child(div().text_sm().child(format!("Стр. {page} / {pages}")))
                     .child(
                         Button::new("library-next-page")
                             .label("›")
-                            .disabled(page + 1 >= pages)
+                            .disabled(loading || !can_next)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.change_page(true, cx);
                             })),
@@ -277,60 +409,70 @@ mod tests {
     // Точечный импорт: `use super::*` тянет макросы GPUI и упирается в
     // recursion limit при развёртке `#[test]`.
     use super::GalleryDelegate;
+    use crate::api::mock::{MockMangaApi, mock_galleries};
+    use crate::api::models::Pagination;
+    use std::sync::Arc;
 
+    fn delegate() -> GalleryDelegate {
+        GalleryDelegate::new(Arc::new(MockMangaApi::new()))
+    }
+
+    fn envelope(
+        result: Vec<crate::api::models::GalleryListItem>,
+    ) -> Pagination<crate::api::models::GalleryListItem> {
+        Pagination {
+            result,
+            num_pages: Some(2),
+            per_page: Some(25),
+            total: Some(30),
+        }
+    }
+
+    /// `apply_page` отражает загруженную страницу в состоянии делегата.
     #[test]
-    fn pagination_slices_by_page() {
-        let mut delegate = GalleryDelegate::new();
-        // 30 моков, PAGE_SIZE = 25 → две страницы.
-        assert_eq!(delegate.total(), 30);
+    fn apply_page_updates_state() {
+        let mut delegate = delegate();
+        let all = mock_galleries();
+        delegate.apply_page(envelope(all.iter().take(25).cloned().collect()));
+        assert_eq!(delegate.items().len(), 25);
         assert_eq!(delegate.pages_count(), 2);
-        assert_eq!(delegate.page(), 0);
-        // На первой странице видно строки 0..24, строка 25 — уже вторая.
+        assert_eq!(delegate.total(), Some(30));
+        assert_eq!(delegate.page(), 1);
+        assert!(!delegate.loading());
+        assert!(delegate.error().is_none());
+    }
+
+    /// Границы страниц: `can_next` / `can_prev` не выходят за пределы.
+    #[test]
+    fn page_bounds() {
+        let mut delegate = delegate();
+        // Без конверта известна только текущая страница.
+        assert_eq!(delegate.pages_count(), 1);
+        assert!(!delegate.can_prev());
+        assert!(!delegate.can_next());
+
+        let all = mock_galleries();
+        delegate.apply_page(envelope(all.iter().take(25).cloned().collect()));
+        assert!(delegate.can_next());
+        assert!(!delegate.can_prev());
+
+        delegate.page = 2;
+        assert!(!delegate.can_next());
+        assert!(delegate.can_prev());
+    }
+
+    /// `gallery_at` — индекс видимой строки текущей страницы.
+    #[test]
+    fn gallery_at_is_current_page() {
+        let mut delegate = delegate();
+        let all = mock_galleries();
+        delegate.apply_page(envelope(all.iter().take(25).cloned().collect()));
         assert!(delegate.gallery_at(0).is_some());
         assert!(delegate.gallery_at(24).is_some());
         assert!(delegate.gallery_at(25).is_none());
 
-        delegate.next_page();
-        assert_eq!(delegate.page(), 1);
-        // Вторая страница: моки 25..29 (видимые строки 0..4).
-        assert!(delegate.gallery_at(0).is_some());
-        assert!(delegate.gallery_at(4).is_some());
-        assert!(delegate.gallery_at(5).is_none());
-
-        // Выход за пределы не выходит.
-        delegate.next_page();
-        assert_eq!(delegate.page(), 1);
-        delegate.prev_page();
-        delegate.prev_page();
-        assert_eq!(delegate.page(), 0);
-    }
-
-    #[test]
-    fn search_filters_and_resets_page() {
-        let mut delegate = GalleryDelegate::new();
-        delegate.next_page();
-        assert_eq!(delegate.page(), 1);
-
-        // Фильтр «gallery 7» оставляет одну запись и сбрасывает страницу.
-        delegate.set_query("gallery 7");
-        assert_eq!(delegate.page(), 0);
-        assert_eq!(delegate.filtered().len(), 1);
-        assert_eq!(delegate.filtered()[0].id, 7);
-        assert_eq!(delegate.pages_count(), 1);
-
-        // Пустой запрос снимает фильтр.
-        delegate.set_query("   ");
-        assert_eq!(delegate.filtered().len(), 30);
-        assert_eq!(delegate.pages_count(), 2);
-    }
-
-    #[test]
-    fn gallery_at_is_page_aware() {
-        let mut delegate = GalleryDelegate::new();
+        // Вторая страница — другие элементы.
         let first = delegate.gallery_at(0).expect("row 0").id;
         assert_eq!(first, 1);
-        delegate.next_page();
-        let second_page_first = delegate.gallery_at(0).expect("row 0 on page 2").id;
-        assert_eq!(second_page_first, 26);
     }
 }

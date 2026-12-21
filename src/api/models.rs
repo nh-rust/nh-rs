@@ -1,6 +1,16 @@
 //! Модели данных nhentai API v2 (§2 `AGENTS.md`).
+//!
+//! Схемы проверены по записанным живым ответам сервиса (референсный клиент
+//! nhentaipy, каталог `payloads/` — см. журнал решений раздела 18 `AGENTS.md`):
+//! конверт пагинации `{result, num_pages, per_page, total}`, элементы списка —
+//! [`GalleryListItem`], детали — [`Gallery`] с объектом `title`, `cover` /
+//! `thumbnail`, `tags` и `pages`. Все необязательные поля — `Option` или
+//! `#[serde(default)]`: сервис может дополнять схемы, клиент не должен падать.
 
-use serde::{Deserialize, Serialize};
+use std::marker::PhantomData;
+
+use serde::de::{MapAccess, SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// Ответ `GET /user/profile` (проверка ключа, §2.1).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -9,40 +19,373 @@ pub struct Profile {
     pub username: String,
 }
 
-/// Галерея (§2.2): список страниц входит в объект (`pages`).
+/// Пагинированный список: конверт `{result, num_pages, per_page, total}`.
+///
+/// Десериализатор лоялен (§2.2): принимает и конверт-объект, и «голый» массив
+/// — эндпоинт `/galleries/popular` в записанных живых ответах отдаёт массив
+/// без конверта; тогда `num_pages`/`per_page`/`total` остаются `None`.
+#[derive(Debug, Clone, Serialize)]
+pub struct Pagination<T> {
+    /// Элементы текущей страницы.
+    pub result: Vec<T>,
+    /// Всего страниц (если сервис вернул конверт).
+    pub num_pages: Option<u32>,
+    /// Размер страницы (если сервис вернул конверт).
+    pub per_page: Option<u32>,
+    /// Всего элементов (если сервис вернул конверт).
+    pub total: Option<u64>,
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Pagination<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct PaginationVisitor<T>(PhantomData<T>);
+
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for PaginationVisitor<T> {
+            type Value = Pagination<T>;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("pagination envelope or bare array")
+            }
+
+            /// «Голый» массив (например, ответ `/galleries/popular`).
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                let mut result = Vec::new();
+                while let Some(item) = seq.next_element()? {
+                    result.push(item);
+                }
+                Ok(Pagination {
+                    result,
+                    num_pages: None,
+                    per_page: None,
+                    total: None,
+                })
+            }
+
+            /// Конверт `{result, num_pages, per_page, total}`.
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                // Ручной обход ключей: неизвестные поля пропускаются,
+                // отсутствующие остаются `None` — сервис может дополнять
+                // схемы (§2.2).
+                let mut result: Vec<T> = Vec::new();
+                let mut num_pages: Option<u32> = None;
+                let mut per_page: Option<u32> = None;
+                let mut total: Option<u64> = None;
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "result" | "data" => result = map.next_value()?,
+                        "num_pages" => num_pages = map.next_value()?,
+                        "per_page" => per_page = map.next_value()?,
+                        "total" => total = map.next_value()?,
+                        _ => {
+                            map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(Pagination {
+                    result,
+                    num_pages,
+                    per_page,
+                    total,
+                })
+            }
+        }
+
+        deserializer.deserialize_any(PaginationVisitor(PhantomData))
+    }
+}
+
+/// Элемент списочных эндпоинтов (`/galleries`, `/search`, `/galleries/popular`,
+/// `/galleries/{id}/related`): карточка галереи без деталей.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GalleryListItem {
+    /// Числовой ID галереи.
+    pub id: u64,
+    /// Идентификатор медиа (основа URL страниц, §2.3).
+    pub media_id: String,
+    /// Название на английском (в живых ответах встречается не всегда).
+    #[serde(default)]
+    pub english_title: Option<String>,
+    /// Название на японском.
+    #[serde(default)]
+    pub japanese_title: Option<String>,
+    /// Путь миниатюры (относительный, вида `galleries/{media_id}/thumb.webp`).
+    #[serde(default)]
+    pub thumbnail: Option<String>,
+    /// Ширина миниатюры.
+    #[serde(default)]
+    pub thumbnail_width: Option<u32>,
+    /// Высота миниатюры.
+    #[serde(default)]
+    pub thumbnail_height: Option<u32>,
+    /// Число страниц.
+    #[serde(default)]
+    pub num_pages: u32,
+    /// Число избранного.
+    #[serde(default)]
+    pub num_favorites: u64,
+    /// ID тегов галереи.
+    #[serde(default)]
+    pub tag_ids: Vec<u64>,
+    /// Галерея в чёрном списке пользователя.
+    #[serde(default)]
+    pub blacklisted: bool,
+}
+
+impl GalleryListItem {
+    /// Отображаемое название: english → japanese → media_id.
+    pub fn display_title(&self) -> &str {
+        self.english_title
+            .as_deref()
+            .or(self.japanese_title.as_deref())
+            .unwrap_or(&self.media_id)
+    }
+}
+
+/// Детали галереи (`GET /galleries/{id}`): полная карточка со страницами.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Gallery {
     /// Числовой ID галереи.
     pub id: u64,
-    /// Название.
-    pub title: String,
-    /// Идентификатор медиа (для URL страниц, §2.3).
+    /// Идентификатор медиа (основа URL страниц, §2.3).
     pub media_id: String,
-    /// Число страниц.
-    pub num_pages: u32,
-    /// Страницы галереи.
+    /// Названия галереи.
     #[serde(default)]
-    pub pages: Vec<Page>,
+    pub title: GalleryTitle,
+    /// Обложка.
+    #[serde(default)]
+    pub cover: Option<ImageInfo>,
+    /// Миниатюра.
+    #[serde(default)]
+    pub thumbnail: Option<ImageInfo>,
+    /// Скранейтор (если указан).
+    #[serde(default)]
+    pub scanlator: String,
+    /// Дата загрузки (unix, секунды).
+    #[serde(default)]
+    pub upload_date: Option<i64>,
+    /// Теги галереи.
+    #[serde(default)]
+    pub tags: Vec<Tag>,
+    /// Число страниц.
+    #[serde(default)]
+    pub num_pages: u32,
+    /// Число избранного.
+    #[serde(default)]
+    pub num_favorites: u64,
+    /// Страницы галереи (§2.2: страницы входят в объект галереи).
+    #[serde(default)]
+    pub pages: Vec<PageInfo>,
 }
 
-/// Страница галереи (§2.3): `t` — тип (`j`/`p`/`g`), `w`/`h` — размеры.
+impl Gallery {
+    /// Отображаемое название: pretty → english → japanese → media_id.
+    pub fn display_title(&self) -> &str {
+        self.title
+            .pretty
+            .as_deref()
+            .or(self.title.english.as_deref())
+            .or(self.title.japanese.as_deref())
+            .unwrap_or(&self.media_id)
+    }
+}
+
+/// Объект `title` в деталях галереи.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct GalleryTitle {
+    /// Название на английском.
+    #[serde(default)]
+    pub english: Option<String>,
+    /// Название на японском.
+    #[serde(default)]
+    pub japanese: Option<String>,
+    /// Короткое («красивое») название.
+    #[serde(default)]
+    pub pretty: Option<String>,
+}
+
+/// Изображение с размерами (`cover`/`thumbnail` в деталях галереи).
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Page {
-    /// Тип файла: `j` (jpeg), `p` (png), `g` (gif).
-    pub t: String,
+pub struct ImageInfo {
+    /// Относительный путь (вида `galleries/{media_id}/cover.jpg`).
+    pub path: String,
     /// Ширина в пикселях.
-    pub w: u32,
+    #[serde(default)]
+    pub width: u32,
     /// Высота в пикселях.
-    pub h: u32,
+    #[serde(default)]
+    pub height: u32,
 }
 
-/// Пагинированный список (§2.2: `Pagination<T>`).
+/// Тег галереи (поле `type` переименовано в `tag_type` — `type` ключевое слово Rust).
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GalleryList {
-    /// Галереи текущей страницы.
-    pub galleries: Vec<Gallery>,
+pub struct Tag {
+    /// Числовой ID тега.
+    pub id: u64,
+    /// Тип тега: `tag`, `artist`, `parody`, `category`, `language`, `group`.
+    #[serde(rename = "type")]
+    pub tag_type: String,
+    /// Отображаемое имя.
+    #[serde(default)]
+    pub name: String,
+    /// Слаг (для URL).
+    #[serde(default)]
+    pub slug: String,
+    /// URL на сайте сервиса.
+    #[serde(default)]
+    pub url: String,
+    /// Число галерей с тегом.
+    #[serde(default)]
+    pub count: u64,
+    /// Описание (есть не у всех тегов).
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+/// Страница галереи в деталях (`pages[]`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PageInfo {
     /// Номер страницы (1-based).
-    pub page: u32,
-    /// Всего страниц.
-    pub pages: u32,
+    pub number: u32,
+    /// Относительный путь файла страницы
+    /// (вида `galleries/{media_id}/{number}.jpg`).
+    pub path: String,
+    /// Ширина в пикселях.
+    #[serde(default)]
+    pub width: u32,
+    /// Высота в пикселях.
+    #[serde(default)]
+    pub height: u32,
+    /// Путь миниатюры страницы.
+    #[serde(default)]
+    pub thumbnail: Option<String>,
+    /// Ширина миниатюры.
+    #[serde(default)]
+    pub thumbnail_width: Option<u32>,
+    /// Высота миниатюры.
+    #[serde(default)]
+    pub thumbnail_height: Option<u32>,
+}
+
+/// Ответ `GET /galleries/random`: ID случайной галереи.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RandomGallery {
+    /// Числовой ID случайной галереи.
+    pub id: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Нейтральная фикстура элемента списка (форма как в живых ответах,
+    /// данные выдуманные — реального контента сервиса в тестах нет).
+    fn fixture_item(id: u64) -> GalleryListItem {
+        GalleryListItem {
+            id,
+            media_id: format!("000{id:06}"),
+            english_title: Some(format!("Gallery {id} (fixture)")),
+            japanese_title: None,
+            thumbnail: Some(format!("galleries/000{id:06}/thumb.webp")),
+            thumbnail_width: Some(250),
+            thumbnail_height: Some(356),
+            num_pages: 16,
+            num_favorites: 2,
+            tag_ids: vec![2937, 17249],
+            blacklisted: false,
+        }
+    }
+
+    /// Конверт `{result, num_pages, per_page, total}` (§2.2).
+    #[test]
+    fn pagination_deserializes_envelope() {
+        let json = r#"{"result":[],"num_pages":322536,"per_page":2,"total":645035}"#;
+        let page: Pagination<GalleryListItem> = serde_json::from_str(json).unwrap();
+        assert!(page.result.is_empty());
+        assert_eq!(page.num_pages, Some(322536));
+        assert_eq!(page.per_page, Some(2));
+        assert_eq!(page.total, Some(645035));
+    }
+
+    /// «Голый» массив — как в записанном ответе `/galleries/popular`.
+    #[test]
+    fn pagination_deserializes_bare_array() {
+        let json = r#"[{"id":1,"media_id":"000001","num_pages":2}]"#;
+        let page: Pagination<GalleryListItem> = serde_json::from_str(json).unwrap();
+        assert_eq!(page.result.len(), 1);
+        assert_eq!(page.result[0].id, 1);
+        assert_eq!(page.num_pages, None);
+        assert_eq!(page.per_page, None);
+        assert_eq!(page.total, None);
+    }
+
+    /// Неполный конверт (нет `total`/`per_page`) — лояльный разбор.
+    #[test]
+    fn pagination_tolerates_missing_envelope_fields() {
+        let json = r#"{"result":[{"id":7,"media_id":"000007","num_pages":3}]}"#;
+        let page: Pagination<GalleryListItem> = serde_json::from_str(json).unwrap();
+        assert_eq!(page.result.len(), 1);
+        assert_eq!(page.num_pages, None);
+    }
+
+    /// Детали галереи в форме живого ответа: `title`-объект, `cover`,
+    /// `tags` с `type`, `pages` с `number`/`path`/`width`/`height`.
+    #[test]
+    fn gallery_detail_deserializes_live_shape() {
+        let json = r#"{
+            "id": 42,
+            "media_id": "000042",
+            "title": {"english": "Fixture", "japanese": null, "pretty": "Fixture"},
+            "cover": {"path": "galleries/000042/cover.jpg", "width": 350, "height": 518},
+            "thumbnail": {"path": "galleries/000042/thumb.jpg", "width": 250, "height": 370},
+            "scanlator": "",
+            "upload_date": 1653241615,
+            "tags": [{"id": 2937, "type": "tag", "name": "fixture", "slug": "fixture", "url": "/tag/fixture/", "count": 1}],
+            "num_pages": 2,
+            "num_favorites": 5,
+            "pages": [
+                {"number": 1, "path": "galleries/000042/1.jpg", "width": 1280, "height": 1893,
+                 "thumbnail": "galleries/000042/1t.jpg", "thumbnail_width": 200, "thumbnail_height": 296},
+                {"number": 2, "path": "galleries/000042/2.jpg", "width": 1280, "height": 1893}
+            ]
+        }"#;
+        let gallery: Gallery = serde_json::from_str(json).unwrap();
+        assert_eq!(gallery.id, 42);
+        assert_eq!(gallery.display_title(), "Fixture");
+        assert_eq!(gallery.cover.as_ref().unwrap().width, 350);
+        assert_eq!(gallery.tags[0].tag_type, "tag");
+        assert_eq!(gallery.pages.len(), 2);
+        assert_eq!(gallery.pages[1].number, 2);
+        assert_eq!(gallery.pages[1].thumbnail, None);
+        assert_eq!(gallery.num_pages, 2);
+    }
+
+    /// Минимальные детали (только `id`/`media_id`) — остальное по умолчанию.
+    #[test]
+    fn gallery_detail_tolerates_minimal_shape() {
+        let json = r#"{"id": 7, "media_id": "000007"}"#;
+        let gallery: Gallery = serde_json::from_str(json).unwrap();
+        assert_eq!(gallery.display_title(), "000007");
+        assert!(gallery.pages.is_empty());
+        assert!(gallery.tags.is_empty());
+        assert!(gallery.cover.is_none());
+    }
+
+    /// `RandomGallery`: `{"id": N}`.
+    #[test]
+    fn random_gallery_deserializes() {
+        let random: RandomGallery = serde_json::from_str(r#"{"id": 123}"#).unwrap();
+        assert_eq!(random.id, 123);
+    }
+
+    /// Отображаемое название элемента списка: english → japanese → media_id.
+    #[test]
+    fn list_item_display_title_fallbacks() {
+        let mut item = fixture_item(1);
+        assert_eq!(item.display_title(), "Gallery 1 (fixture)");
+        item.english_title = None;
+        item.japanese_title = Some("Японское".into());
+        assert_eq!(item.display_title(), "Японское");
+        item.japanese_title = None;
+        assert_eq!(item.display_title(), "000000001");
+    }
 }

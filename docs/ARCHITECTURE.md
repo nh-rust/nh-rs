@@ -5,10 +5,14 @@
 
 ## Текущее состояние
 
-Этап 3 (каркас на моках): к этапу 2 (`secrets/`, `api/`, `settings.rs`, Onboarding)
-добавлены экраны Library (каталог с поиском и пагинацией) и Details (страница
-тайтла); навигация Onboarding → Library → Details → Library. Приложение работает
-на моках (`MockMangaApi`); реальный API подключается на этапе 4, ридер — на этапе 5.
+Этап 4 (реальный API): к этапу 3 добавлен `NhentaiClient` (reqwest + rustls)
+всеми шестью методами трейта `MangaApi` — проверка ключа (`GET /user/profile`),
+каталог (`GET /galleries`), поиск (`GET /search`), детали (`GET /galleries/{id}`),
+популярные (`GET /galleries/popular`), random (`GET /galleries/random`).
+Модели сверены с записанными живыми ответами сервиса (ленивый десериализатор
+пагинации принимает конверт и «голый» массив). Клиентский token bucket
+120/60с; серверный 429 с `Retry-After` показывается пользователю. Ридер и
+кэш изображений — этап 5.
 
 ## Структура модулей
 
@@ -20,11 +24,13 @@ src/
     error.rs         ✅ SecretsError (thiserror, без технических деталей)
     passphrase_file.rs ✅ ТОЛЬКО Linux: api-key.age (age + парольная фраза)
   api/
-    mod.rs           ✅ трейт MangaApi, ValidateKeyFuture, AuthenticatedClient
-    mock.rs          ✅ MockMangaApi (этапы 2–3), заглушки галерей (этап 3)
-    client.rs        🚧 NhentaiClient: сейчас только validate_key (этап 4 — каталог/поиск)
-    models.rs        ✅ Gallery, Page, Profile, GalleryList (serde)
+    mod.rs           ✅ трейт MangaApi (6 методов), ApiHandle, AuthenticatedClient
+    mock.rs          ✅ MockMangaApi: тестовые данные всех методов трейта
+    client.rs        ✅ NhentaiClient: reqwest + rustls, token bucket, все 6 эндпоинтов
+    models.rs        ✅ Gallery, GalleryListItem, GalleryTitle, Tag, PageInfo,
+                     Pagination (ленивый десериализатор), Profile, RandomGallery
     error.rs         ✅ ApiError (thiserror): Network/Unauthorized/RateLimited/BadResponse/Http
+                     + user_message() для UI
   images/
     mod.rs           🚧 этап 5: загрузка, декодирование, RenderImage
     cache.rs         🚧 этап 5: moka + дисковый кэш
@@ -41,12 +47,12 @@ src/
 Правила:
 
 - Весь код сервиса прячется за трейтом `MangaApi`; UI зависит от трейта, а не от reqwest
-  (моки, тесты, смена сервиса).
-- До подключения реального API используется `MockMangaApi` с тестовыми данными.
+  (моки, тесты, смена сервиса). Общий handle — `ApiHandle = Arc<dyn MangaApi>`.
+- `MockMangaApi` — тестовые данные и разработка UI без сети (`NH_RS_MOCK_API=1`).
 - Работа с ключом — только через `secrets::SecretStore`; единственное место `expose_secret()`
   для построения заголовка/записи — `api::AuthenticatedClient` и бэкенды хранилища.
 
-## Экраны и навигация (этапы 2–3) ✅
+## Экраны и навигация (этапы 2–4) ✅
 
 ```mermaid
 flowchart TD
@@ -67,11 +73,20 @@ flowchart TD
 - `OnboardingView` сообщил `StorageUnavailable` → экран выбора хранилища;
 - `OnboardingView` сообщил `KeySaved` → экран Library;
 - `StorageChoiceView` зафиксировал `choice` → `apply_backend`: запись `secret_backend`
-  в `settings.toml`, пересоздание `MockMangaApi` и `OnboardingView` с новым бэкендом;
+  в `settings.toml`, пересоздание `OnboardingView` с новым бэкендом (API не меняется —
+  бэкенд влияет только на хранение ключа);
 - `DetailsView` зафиксировал «Назад» → экран Library.
 
 Открытие галереи — через `cx.subscribe` на `ListState`: `ListEvent::Confirm(ix)` →
-`GalleryDelegate::gallery_at(ix.row)` (индекс с учётом поиска и страницы) → Details.
+`GalleryDelegate::gallery_at(ix.row)` (индекс текущей страницы) → Details. С этапа 4
+`DetailsView` сам грузит детали по ID (`GET /galleries/{id}`) через `cx.spawn`
+в конструкторе; состояния — загрузка / загружено / ошибка с кнопкой «Повторить».
+
+`LibraryView` (этап 4) держит `GalleryDelegate` с серверной пагинацией: только
+текущая страница (`items`), счётчик поколений отбрасывает устаревшие ответы,
+поиск дебаунсится (300 мс через `background_executor().timer`). `ListState::new`
+не запускает поиск автоматически — первая страница каталога грузится вручную
+в конструкторе экрана.
 
 Поля ввода (`InputState`) создаются лениво в `render` (нужен `&mut Window`), поэтому
 экраны можно пересоздавать без окна; «Забыл пароль» обнуляет сущности полей.
@@ -90,10 +105,11 @@ flowchart LR
   Secrets[secrets::SecretStore] -->|SecretString| API
 ```
 
-Реализовано (этапы 2–3): UI → `MangaApi::validate_key` → `SecretString`; хранение —
-`secrets/`; Library/Details читают мок-галереи (`api::mock::mock_galleries`) напрямую —
-методы трейта `MangaApi` для каталога/поиска/деталей и их реализация на `NhentaiClient`
-добавляются на этапе 4 (тогда делегат Library переключится на трейт). Остальное — этапы 4–5.
+Реализовано (этапы 2–4): UI → трейт `MangaApi` (каталог, поиск, детали,
+проверка ключа, популярные, random) → `NhentaiClient` (reqwest) → модели;
+хранение ключа — `secrets/`. Выбор реализации — при старте: `NH_RS_MOCK_API=1`
+→ `MockMangaApi`, иначе `NhentaiClient` (`build_api` в main.rs). Ридер и
+кэш изображений — этап 5.
 
 ## Модель потоков
 
@@ -119,7 +135,8 @@ flowchart LR
 | Платформа UI       | Wayland / X11                      | Win32                            |
 
 Весь код `passphrase_file` — под `#[cfg(target_os = "linux")]`; на Windows модуль не
-компилируется. Match'и по `SecretBackend`/`MockBackend` исчерпывающи на обеих ОС
-(`#[cfg(not(target_os = "linux"))]`-ветки).
+компилируется. Match'и по `SecretBackend` исчерпывающи на обеих ОС
+(`#[cfg(not(target_os = "linux"))]`-ветки; вне Linux `passphrase_file`
+заменяется на `session` — `effective_backend` в main.rs).
 
 macOS не поддерживается: код под `cfg(target_os = "macos")` не добавляется.

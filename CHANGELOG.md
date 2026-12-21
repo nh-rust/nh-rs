@@ -23,3 +23,11 @@
   пагинацией (25 на страницу, как в API); страница тайтла (экран Details) со списком
   страниц галереи; навигация Onboarding → Library → Details → Library. Данные — моки
   (`MockMangaApi`), реальный API подключается на этапе 4.
+- Реальный API nhentai v2 (этап 4): клиент `NhentaiClient` (reqwest + rustls) со
+  всеми методами `MangaApi` — проверка ключа, каталог `GET /galleries`, поиск
+  `GET /search`, детали `GET /galleries/{id}`, популярные `GET /galleries/popular`,
+  random `GET /galleries/random`; клиентский token bucket (120 запросов / 60 секунд),
+  обработка 429 + `Retry-After` с сообщением для пользователя; модели сверены с
+  живыми ответами сервиса и лояльны к их дополнениям. Library и Details работают
+  через трейт `MangaApi` (серверная пагинация, дебаунс поиска); выбор реализации —
+  `NH_RS_MOCK_API=1` (мок) или реальный клиент (базовый URL — `NH_RS_API_BASE_URL`).

@@ -1,8 +1,13 @@
-//! Экран Details (§3 `AGENTS.md`, этап 3): страница тайтла.
+//! Экран Details (§3 `AGENTS.md`, этап 4): страница тайтла.
 //!
-//! Показывает выбранную галерею: название, media_id, число страниц и список
-//! страниц (`t` — формат, `w`×`h` — размеры). Данные — `MockMangaApi`
-//! (`mock_galleries`), реального контента нет (раздел 16 `AGENTS.md`).
+//! Загружает детали галереи из [`MangaApi`](crate::api::MangaApi)
+//! (`GET /galleries/{id}`):
+//! название, media_id, число страниц, теги и список страниц
+//! ([`PageInfo`](crate::api::models::PageInfo): номер и размеры).
+//! Состояния — загрузка / успешно / ошибка; при ошибке показывается
+//! [`ApiError::user_message`] и кнопка «Повторить». Данные — `MockMangaApi`
+//! или реальный клиент; контента реального сервиса нет (README, раздел 16
+//! `AGENTS.md`).
 //!
 //! Кнопка «Назад» фиксирует [`DetailsView::back`]; AppView наблюдает за
 //! сущностью и навигирует в Library (паттерн §6.2: выбор → notify → take).
@@ -13,21 +18,71 @@ use gpui_component::button::Button;
 use gpui_component::v_flex;
 
 use crate::api::models::Gallery;
+use crate::api::{ApiError, ApiHandle};
+
+/// Состояние экрана деталей.
+enum DetailsState {
+    /// Запрос в полёте.
+    Loading,
+    /// Детали загружены.
+    Loaded(Box<Gallery>),
+    /// Запрос завершился ошибкой.
+    Err(ApiError),
+}
 
 /// Экран Details: карточка галереи.
 pub struct DetailsView {
-    gallery: Gallery,
+    api: ApiHandle,
+    /// ID загружаемой галереи.
+    id: u64,
+    state: DetailsState,
     /// Запрошен возврат в Library (AppView забирает через `take_back`).
     back: bool,
 }
 
 impl DetailsView {
-    /// Создаёт экран для галереи.
-    pub fn new(gallery: Gallery) -> Self {
-        Self {
-            gallery,
+    /// Создаёт экран и запускает загрузку деталей галереи с указанным ID.
+    pub fn new(api: ApiHandle, id: u64, cx: &mut Context<Self>) -> Self {
+        let view = Self {
+            api: api.clone(),
+            id,
+            state: DetailsState::Loading,
             back: false,
-        }
+        };
+        view.fetch(cx);
+        view
+    }
+
+    /// Запускает (или перезапускает) загрузку деталей.
+    fn fetch(&self, cx: &mut Context<Self>) {
+        let api = self.api.clone();
+        let id = self.id;
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            match api.gallery(id).await {
+                Ok(gallery) => {
+                    this.update(cx, |view, cx| {
+                        view.state = DetailsState::Loaded(Box::new(gallery));
+                        cx.notify();
+                    })
+                    .ok();
+                }
+                Err(err) => {
+                    this.update(cx, |view, cx| {
+                        view.state = DetailsState::Err(err);
+                        cx.notify();
+                    })
+                    .ok();
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// «Повторить» после ошибки.
+    fn retry(&mut self, cx: &mut Context<Self>) {
+        self.state = DetailsState::Loading;
+        cx.notify();
+        self.fetch(cx);
     }
 
     /// Запрошен ли возврат (AppView: показать Library).
@@ -39,52 +94,76 @@ impl DetailsView {
     pub fn take_back(&mut self) -> bool {
         std::mem::take(&mut self.back)
     }
-
-    /// Галерея, которую показывает экран.
-    pub fn gallery(&self) -> &Gallery {
-        &self.gallery
-    }
 }
 
 impl Render for DetailsView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let gallery = &self.gallery;
-        let mut view = v_flex()
-            .size_full()
-            .p_4()
-            .gap_3()
-            .child(div().text_lg().child(gallery.title.clone()))
-            .child(div().text_sm().child(format!(
-                "ID {} · media_id {} · {} страниц",
-                gallery.id, gallery.media_id, gallery.num_pages
-            )));
+        let mut view = v_flex().size_full().p_4().gap_3();
 
-        if gallery.pages.is_empty() {
-            view = view.child(div().text_sm().child("Страниц нет"));
-        } else {
-            let pages = gallery
-                .pages
-                .iter()
-                .enumerate()
-                .map(|(i, page)| {
-                    div()
-                        .p_2()
-                        .rounded(px(6.))
-                        .child(div().text_sm().child(format!(
-                            "Стр. {}: {} · {}×{}",
-                            i + 1,
-                            page.t,
-                            page.w,
-                            page.h
-                        )))
-                })
-                .collect::<Vec<_>>();
-            view = view.child(
-                v_flex()
-                    .gap_1()
-                    .child(div().text_sm().child("Страницы:"))
-                    .children(pages),
-            );
+        match &self.state {
+            DetailsState::Loading => {
+                view = view.child(div().text_sm().child("Загрузка…"));
+            }
+            DetailsState::Err(err) => {
+                let message = err.user_message();
+                view = view
+                    .child(div().text_sm().text_color(rgb(0xFF4D4Du32)).child(message))
+                    .child(
+                        Button::new("details-retry")
+                            .label("Повторить")
+                            .on_click(cx.listener(|this, _, _, cx| this.retry(cx))),
+                    );
+            }
+            DetailsState::Loaded(gallery) => {
+                view = view
+                    .child(div().text_lg().child(gallery.display_title().to_string()))
+                    .child(div().text_sm().child(format!(
+                        "ID {} · media_id {} · {} страниц",
+                        gallery.id, gallery.media_id, gallery.num_pages
+                    )));
+
+                if !gallery.tags.is_empty() {
+                    let tags = gallery
+                        .tags
+                        .iter()
+                        .map(|tag| {
+                            div()
+                                .text_sm()
+                                .child(format!("{} · {}", tag.tag_type, tag.name))
+                        })
+                        .collect::<Vec<_>>();
+                    view = view.child(
+                        v_flex()
+                            .gap_1()
+                            .child(div().text_sm().child("Теги:"))
+                            .children(tags),
+                    );
+                }
+
+                if gallery.pages.is_empty() {
+                    view = view.child(div().text_sm().child("Страниц нет"));
+                } else {
+                    let pages = gallery
+                        .pages
+                        .iter()
+                        .map(|page| {
+                            div()
+                                .p_2()
+                                .rounded(px(6.))
+                                .child(div().text_sm().child(format!(
+                                    "Стр. {}: {}×{}",
+                                    page.number, page.width, page.height
+                                )))
+                        })
+                        .collect::<Vec<_>>();
+                    view = view.child(
+                        v_flex()
+                            .gap_1()
+                            .child(div().text_sm().child("Страницы:"))
+                            .children(pages),
+                    );
+                }
+            }
         }
 
         view.child(

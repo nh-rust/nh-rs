@@ -1,13 +1,23 @@
 //! nh-rs — desktop manga viewer for the nhentai API (Rust + GPUI).
 //!
-//! Этап 3: каркас приложения на моках. Экраны (§3 `AGENTS.md`):
-//! - Onboarding (§6/§6.2): ввод API-ключа, выбор хранилища при ошибке keyring;
-//! - Library (этап 3): каталог галерей с поиском (`MockMangaApi`);
-//! - Details (этап 3): страница тайтла (список страниц галереи).
+//! Этап 4: реальный API (§2 `AGENTS.md`). Экраны (§3):
+//! - Onboarding (§6/§6.2): ввод API-ключа, проверка `GET /user/profile`,
+//!   выбор хранилища при ошибке keyring;
+//! - Library: каталог (`GET /galleries`) и поиск (`GET /search`) через
+//!   [`MangaApi`](crate::api::MangaApi) с серверной пагинацией;
+//! - Details: страница тайтла (`GET /galleries/{id}`).
+//!
+//! [`MangaApi`](crate::api::MangaApi) — трейт (§5): UI зависит от трейта,
+//! а не от reqwest.
+//! Реализация выбирается при старте: `NH_RS_MOCK_API=1` → `MockMangaApi`,
+//! иначе `NhentaiClient` (базовый URL можно переопределить через
+//! `NH_RS_API_BASE_URL`).
 //!
 //! Навигация: Onboarding → Library → Details → Library. Состояние экранов —
 //! entities; переходы через `cx.observe` + `entity.update` (раздел 7).
 #![allow(dead_code)] // Этапы 3–10: код добавляется наперёд и подключается по этапам.
+
+use std::sync::Arc;
 
 use gpui::prelude::*;
 use gpui::*;
@@ -19,7 +29,10 @@ mod secrets;
 mod settings;
 mod ui;
 
-use crate::api::mock::{MockBackend, MockMangaApi, arc_mock};
+use crate::api::ApiHandle;
+use crate::api::client::NhentaiClient;
+use crate::api::mock::MockMangaApi;
+use crate::api::models::GalleryListItem;
 use crate::settings::{SecretBackend, Settings};
 use crate::ui::details::DetailsView;
 use crate::ui::library::LibraryView;
@@ -27,7 +40,10 @@ use crate::ui::onboarding::{OnboardingOutcome, OnboardingView, StorageChoiceView
 
 /// Корневой вид приложения: переключает экраны приложения.
 struct AppView {
-    api: std::sync::Arc<MockMangaApi>,
+    /// API-слой (реальный клиент или мок — см. [`build_api`]).
+    api: ApiHandle,
+    /// Эффективный бэкенд хранения ключа (см. [`effective_backend`]).
+    backend: SecretBackend,
     screen: Screen,
     onboarding: Entity<OnboardingView>,
     storage_choice: Entity<StorageChoiceView>,
@@ -52,8 +68,9 @@ enum Screen {
 impl AppView {
     fn new(cx: &mut Context<Self>) -> Self {
         let settings = Settings::load();
-        let api = arc_mock(mock_backend_for(settings.secret_backend));
-        let onboarding = cx.new(|cx| OnboardingView::new(cx, api.clone()));
+        let api = build_api();
+        let backend = effective_backend(settings.secret_backend);
+        let onboarding = cx.new(|cx| OnboardingView::new(cx, api.clone(), backend));
         let storage_choice = cx.new(|_cx| StorageChoiceView::new());
 
         // Onboarding сообщил «хранилище недоступно» → экран выбора (§6.2).
@@ -64,6 +81,7 @@ impl AppView {
 
         Self {
             api,
+            backend,
             screen: Screen::Onboarding,
             onboarding,
             storage_choice,
@@ -98,7 +116,8 @@ impl AppView {
     }
 
     /// Применяет выбор хранилища: пишет `secret_backend` в `settings.toml`
-    /// и пересоздаёт Onboarding с новым бэкендом (§6.2).
+    /// и пересоздаёт Onboarding с новым бэкендом (§6.2). API не меняется —
+    /// бэкенд влияет только на хранение ключа.
     fn apply_backend(&mut self, backend: SecretBackend, cx: &mut Context<Self>) {
         let mut settings = Settings::load();
         settings.secret_backend = backend;
@@ -106,9 +125,8 @@ impl AppView {
             tracing::warn!(%err, "не удалось записать settings.toml — выбор не переживёт перезапуск");
         }
 
-        let api = arc_mock(mock_backend_for(backend));
-        self.api = api.clone();
-        self.onboarding = cx.new(|cx| OnboardingView::new(cx, api));
+        self.backend = effective_backend(backend);
+        self.onboarding = cx.new(|cx| OnboardingView::new(cx, self.api.clone(), self.backend));
         // Наблюдатель старого экрана отвязался вместе с сущностью;
         // подписываемся на новый.
         cx.observe(&self.onboarding, Self::on_onboarding_notify)
@@ -118,9 +136,10 @@ impl AppView {
         cx.notify();
     }
 
-    /// Открывает галерею (экран Details, этап 3).
-    fn open_gallery(&mut self, gallery: crate::api::models::Gallery, cx: &mut Context<Self>) {
-        let details = cx.new(|_cx| DetailsView::new(gallery));
+    /// Открывает галерею (экран Details, этап 4: детали грузятся самим
+    /// экраном через `GET /galleries/{id}`).
+    fn open_gallery(&mut self, item: GalleryListItem, cx: &mut Context<Self>) {
+        let details = cx.new(|cx| DetailsView::new(self.api.clone(), item.id, cx));
         // «Назад» на экране деталей → notify → возвращаемся в Library.
         cx.observe(&details, Self::on_details_notify).detach();
         self.details = Some(details);
@@ -144,18 +163,34 @@ impl AppView {
     }
 }
 
-/// Mock-бэкенд по выбору из настроек.
+/// Создаёт API-слой (§5 `AGENTS.md`): мок или реальный клиент.
+///
+/// `NH_RS_MOCK_API=1` (или `true`) — `MockMangaApi` (разработка UI без
+/// сети); иначе `NhentaiClient` (базовый URL настраивается через
+/// `NH_RS_API_BASE_URL`, §2.1).
+fn build_api() -> ApiHandle {
+    let mock = std::env::var("NH_RS_MOCK_API")
+        .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    if mock {
+        tracing::info!("NH_RS_MOCK_API — используется MockMangaApi");
+        Arc::new(MockMangaApi::new())
+    } else {
+        Arc::new(NhentaiClient::new())
+    }
+}
+
+/// Эффективный бэкенд хранения ключа.
 ///
 /// Вне Linux `passphrase_file` недоступен (§6.2): если он вдруг попал в
 /// настройки (битый файл), используем session-бэкенд — он всегда доступен.
-fn mock_backend_for(backend: SecretBackend) -> MockBackend {
+fn effective_backend(backend: SecretBackend) -> SecretBackend {
     match backend {
-        SecretBackend::Keyring => MockBackend::Keyring,
         #[cfg(target_os = "linux")]
-        SecretBackend::PassphraseFile => MockBackend::PassphraseFile,
+        SecretBackend::PassphraseFile => SecretBackend::PassphraseFile,
         #[cfg(not(target_os = "linux"))]
-        SecretBackend::PassphraseFile => MockBackend::Session,
-        SecretBackend::Session => MockBackend::Session,
+        SecretBackend::PassphraseFile => SecretBackend::Session,
+        other => other,
     }
 }
 
@@ -183,7 +218,7 @@ impl Render for AppView {
             Screen::Library => {
                 // ListState требует `&mut Window` — создаём лениво при первом показе.
                 if self.library.is_none() {
-                    let library = cx.new(|cx| LibraryView::new(window, cx));
+                    let library = cx.new(|cx| LibraryView::new(window, cx, self.api.clone()));
                     // Открытие галереи (клик/Enter) → экран Details.
                     let list = library.read(cx).list().clone();
                     cx.subscribe(&list, Self::on_list_event).detach();
@@ -204,8 +239,7 @@ impl AppView {
     /// Подписка на `ListEvent` из списка галерей: выбор → Details.
     ///
     /// `ix.row` — индекс видимой строки (поиск и пагинация меняют
-    /// видимость), поэтому галерея берётся из делегата с учётом страницы,
-    /// а не из полного списка моков.
+    /// видимость), поэтому элемент берётся из делегата текущей страницы.
     fn on_list_event(
         this: &mut AppView,
         _list: Entity<gpui_component::list::ListState<crate::ui::library::GalleryDelegate>>,

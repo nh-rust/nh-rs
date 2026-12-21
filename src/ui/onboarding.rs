@@ -1,8 +1,9 @@
 //! Модуль экранов Onboarding (§6, §6.2 `AGENTS.md`).
 //!
-//! Экраны этапа 2:
+//! Экраны этапа 2 (с этапа 4 — поверх [`MangaApi`](crate::api::MangaApi),
+//! реального клиента или мока):
 //! - [`OnboardingView`] — ввод API-ключа (маскированный ввод) и проверка
-//!   `GET /user/profile` на `MockMangaApi`; для бэкенда `passphrase_file`
+//!   `GET /user/profile` через API; для бэкенда `passphrase_file`
 //!   дополнительно запрашивает парольную фразу (дважды, §6.2) и предлагает
 //!   «Забыл пароль» (удаление файла `api-key.age`);
 //! - [`StorageChoiceView`] — выбор хранилища при ошибке keyring (§6.2):
@@ -24,8 +25,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
 use secrecy::SecretString;
 
-use crate::api::MangaApi;
-use crate::api::mock::{MockBackend, MockMangaApi};
+use crate::api::ApiHandle;
 use crate::secrets::{self, SecretStore, SecretsError, SessionStore};
 use crate::settings::SecretBackend;
 
@@ -50,7 +50,11 @@ pub enum OnboardingOutcome {
 
 /// Экран Onboarding: ввод API-ключа.
 pub struct OnboardingView {
-    api: std::sync::Arc<MockMangaApi>,
+    api: ApiHandle,
+    /// Бэкенд хранения ключа (эффективный: AppView применяет
+    /// `effective_backend` при создании экрана — на не-Linux
+    /// `passphrase_file` уже заменён на `session`).
+    backend: SecretBackend,
     /// Поле API-ключа (создаётся лениво в `render`).
     key_input: Option<Entity<InputState>>,
     /// Поле парольной фразы (только для бэкенда passphrase_file, §6.2).
@@ -66,11 +70,12 @@ pub struct OnboardingView {
 }
 
 impl OnboardingView {
-    /// Создаёт экран для указанного бэкенда. Поля ввода создаются лениво
-    /// в [`Render::render`] — окно на этом шаге не нужно.
-    pub fn new(_cx: &mut Context<Self>, api: std::sync::Arc<MockMangaApi>) -> Self {
+    /// Создаёт экран для указанного API и бэкенда. Поля ввода создаются
+    /// лениво в [`Render::render`] — окно на этом шаге не нужно.
+    pub fn new(_cx: &mut Context<Self>, api: ApiHandle, backend: SecretBackend) -> Self {
         Self {
             api,
+            backend,
             key_input: None,
             #[cfg(target_os = "linux")]
             passphrase_input: None,
@@ -96,7 +101,7 @@ impl OnboardingView {
             }));
         }
         #[cfg(target_os = "linux")]
-        if self.passphrase_input.is_none() && self.api.backend() == MockBackend::PassphraseFile {
+        if self.passphrase_input.is_none() && self.backend == SecretBackend::PassphraseFile {
             self.passphrase_input = Some(cx.new(|cx| {
                 InputState::new(window, cx)
                     .masked(true)
@@ -125,7 +130,7 @@ impl OnboardingView {
 
         // Валидация парольной фразы до expensive-операций (§6.2).
         #[cfg(target_os = "linux")]
-        if self.api.backend() == MockBackend::PassphraseFile {
+        if self.backend == SecretBackend::PassphraseFile {
             let phrase = self
                 .passphrase_input
                 .as_ref()
@@ -154,9 +159,11 @@ impl OnboardingView {
 
         let key = SecretString::from(key_input.read(cx).value().to_string());
         let api = self.api.clone();
+        // Бэкенд уже эффективный (AppView применяет `effective_backend`).
+        let backend = self.backend;
 
         #[cfg(target_os = "linux")]
-        let passphrase = if self.api.backend() == MockBackend::PassphraseFile {
+        let passphrase = if self.backend == SecretBackend::PassphraseFile {
             self.passphrase_input
                 .as_ref()
                 .map(|entity| SecretString::from(entity.read(cx).value().to_string()))
@@ -199,19 +206,6 @@ impl OnboardingView {
             }
 
             // Сохранение в хранилище (блокирующее — в фоне).
-            let backend = match backend_for(&api) {
-                Some(backend) => backend,
-                None => {
-                    this.update(cx, |view, cx| {
-                        view.busy = false;
-                        view.outcome = Some(OnboardingOutcome::StorageUnavailable);
-                        cx.notify();
-                    })
-                    .ok();
-                    return;
-                }
-            };
-
             let save_result = match backend {
                 SecretBackend::Keyring => {
                     let store = secrets::store_for_backend(SecretBackend::Keyring);
@@ -236,8 +230,8 @@ impl OnboardingView {
                         Err(err) => Err(err),
                     }
                 }
-                // Вне Linux passphrase_file недоступен (§6.2); `backend_for`
-                // сюда этот бэкенд не вернёт, но match должен быть полным.
+                // Вне Linux passphrase_file недоступен (§6.2); AppView
+                // передаёт эффективный бэкенд, но match должен быть полным.
                 #[cfg(not(target_os = "linux"))]
                 SecretBackend::PassphraseFile => Err(SecretsError::StorageUnavailable),
                 SecretBackend::Session => {
@@ -307,19 +301,6 @@ impl OnboardingView {
     }
 }
 
-/// Определяет бэкенд по mock-клиенту.
-fn backend_for(api: &MockMangaApi) -> Option<SecretBackend> {
-    match api.backend() {
-        MockBackend::Keyring => Some(SecretBackend::Keyring),
-        #[cfg(target_os = "linux")]
-        MockBackend::PassphraseFile => Some(SecretBackend::PassphraseFile),
-        // Вне Linux passphrase_file недоступен (§6.2 — только Linux).
-        #[cfg(not(target_os = "linux"))]
-        MockBackend::PassphraseFile => None,
-        MockBackend::Session => Some(SecretBackend::Session),
-    }
-}
-
 impl Render for OnboardingView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_inputs(window, cx);
@@ -338,7 +319,7 @@ impl Render for OnboardingView {
         }
         #[cfg(target_os = "linux")]
         {
-            if self.api.backend() == MockBackend::PassphraseFile {
+            if self.backend == SecretBackend::PassphraseFile {
                 view = view
                     .child(
                         div()

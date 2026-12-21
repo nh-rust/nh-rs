@@ -4,67 +4,130 @@
 > [nhentai API — Swagger UI](https://nhentai.net/api/v2/docs)
 > (OpenAPI 3.1.0).
 >
-> **Реализовано (этап 2):** трейт `MangaApi` (`src/api/mod.rs`) с методом
-> `validate_key` (`GET /user/profile`); реализации — `MockMangaApi` (тестовые
-> данные) и `NhentaiClient` (reqwest + rustls, интеграционные тесты на wiremock).
-> Каталога, поиска и деталей ещё нет (этап 4); после реализации документ
-> синхронизируется с реальным кодом.
+> **Реализовано (этап 4):** трейт `MangaApi` (`src/api/mod.rs`) шестью методами
+> (проверка ключа, каталог, поиск, детали, популярные, random); реализации —
+> `NhentaiClient` (reqwest + rustls, интеграционные тесты на wiremock) и
+> `MockMangaApi` (тестовые данные, `NH_RS_MOCK_API=1`).
+>
+> Схемы моделей проверены по записанным живым ответам сервиса (референсный
+> клиент nhentaipy, каталог `payloads/`). Там, где записи живых ответов
+> расходятся с разделом 2 `AGENTS.md`, приоритет — за записями; расхождение
+> зафиксировано в журнале решений §18 `AGENTS.md`.
 
-## Реализованные части клиента
+## Трейт `MangaApi`
 
-- `MangaApi::validate_key(&SecretString) -> ValidateKeyFuture` — фьючерс уже
-  завёрнут в `async_compat::Compat` и запускается на исполнителе GPUI (раздел 7
-  `AGENTS.md`); `Ok(true)` — 200 OK, `Ok(false)` — 401/403, остальное — `ApiError`.
-- `ApiError::from_response` классифицирует ответы: 400/422 → `BadResponse`,
-  401/403 → `Unauthorized`, 429 → `RateLimited` (с `Retry-After`, если есть),
-  5xx/битый JSON → `Http`/`BadResponse`; сетевые ошибки → `Network`.
-- Заголовок авторизации строится через `AuthenticatedClient` и помечается
-  `HeaderValue::set_sensitive(true)`; ключ не логируется (§6).
-- Базовый URL переопределяется переменной окружения `NH_RS_API_BASE_URL`
-  (по умолчанию `https://nhentai.net/api/v2/`) — нужно для тестов и dev-сборок.
+Все методы возвращают фьючерсы в `async_compat::Compat` — их можно запускать
+на исполнителе GPUI без tokio (раздел 7 `AGENTS.md`). UI зависит от трейта,
+а не от reqwest: общий handle — `ApiHandle = Arc<dyn MangaApi>`.
+
+| Метод                                          | Эндпоинт                 | Ответ                            |
+| ---------------------------------------------- | ------------------------ | -------------------------------- |
+| `validate_key(&SecretString)`                  | `GET /user/profile`      | `Ok(true)` / `Ok(false)` (401/403) |
+| `list_galleries(page, per_page: Option<u32>)`  | `GET /galleries`         | `Pagination<GalleryListItem>`    |
+| `search(query, page)`                          | `GET /search`            | `Pagination<GalleryListItem>`    |
+| `gallery(id)`                                  | `GET /galleries/{id}`    | `Gallery`                        |
+| `popular()`                                    | `GET /galleries/popular` | `Pagination<GalleryListItem>`    |
+| `random()`                                     | `GET /galleries/random`  | `RandomGallery` (только `id`)    |
+
+Выбор реализации — при старте приложения (`src/main.rs`):
+`NH_RS_MOCK_API=1` (или `true`) → `MockMangaApi`, иначе `NhentaiClient`.
 
 ## Базовые параметры
 
-- Base URL: `https://nhentai.net/api/v2/`
-- Авторизация: заголовок `Authorization: Key <ключ>` (API-ключ) или
-  `Authorization: User <токен>` (пользовательский токен).
-  Для публичного чтения (галереи, поиск, теги) авторизация не требуется.
-- Эндпоинт проверки ключа: `GET /user/profile`
-  (успех — `200 OK`, неверный ключ — `401 Unauthorized`).
+- Base URL: `https://nhentai.net/api/v2/`; переопределяется переменной
+  окружения `NH_RS_API_BASE_URL` — нужно для тестов и dev-сборок.
+- Авторизация: заголовок `Authorization: Key <ключ>` (API-ключ).
+  Для публичного чтения (галереи, поиск) авторизация не требуется — заголовок
+  отправляется только на `GET /user/profile`.
+- Заголовок авторизации строится через `AuthenticatedClient` и помечается
+  `set_sensitive(true)`; ключ не логируется (§6 `AGENTS.md`).
 
 ## Эндпоинты
 
-| Назначение       | Метод и путь                                          | Параметры                                                                              | Ответ (модель)                     |
-| ---------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------- |
-| Каталог          | `GET /galleries`                                       | `page`, `per_page`, `sort` (`popular`, `date`)                                          | `Pagination<Gallery>`              |
-| Поиск            | `GET /galleries/search`                                | `query` (ключевые слова, теги, `language:...`, `-tag`), `page`, `sort`                  | `Pagination<Gallery>` (25/стр.)    |
-| Детали тайтла    | `GET /galleries/{id}`                                  | `id`; опционально `include=comments,related`                                            | `Gallery` (с `pages`, `media_id`, `num_pages`) |
-| Случайная        | `GET /galleries/random`                                | —                                                                                         | `Gallery`                          |
-| Популярные       | `GET /galleries/popular`                               | —                                                                                         | `Pagination<Gallery>`              |
-| Похожие          | `GET /galleries/{id}/related`                          | соответствующие параметры                                                                | `Pagination<Gallery>`              |
-| Комментарии      | `GET /galleries/{id}/comments`                         | соответствующие параметры                                                                | `Pagination<Comment>`              |
-| Профиль (ключ)   | `GET /user/profile`                                    | —                                                                                         | профиль пользователя               |
+| Назначение     | Метод и путь             | Параметры                                              | Ответ (модель)                     |
+| -------------- | ------------------------ | ------------------------------------------------------ | ---------------------------------- |
+| Каталог        | `GET /galleries`         | `page` (1-based), `per_page` (до 100)                   | `Pagination<GalleryListItem>`      |
+| Поиск          | `GET /search`            | `query`, `page` (1-based)                               | `Pagination<GalleryListItem>` (25/стр.) |
+| Детали тайтла  | `GET /galleries/{id}`    | `id`                                                    | `Gallery`                          |
+| Популярные     | `GET /galleries/popular` | —                                                       | массив элементов списка            |
+| Случайная      | `GET /galleries/random`  | —                                                       | `{"id": N}`                        |
+| Профиль (ключ) | `GET /user/profile`      | —                                                       | `Profile`                          |
 
-Особенности:
+Особенности (по записанным живым ответам, `/tmp`-каталог nhentaipy `payloads/`):
 
-- В nhentai **нет глав**: объект `Gallery` содержит поле `pages` (список страниц с `t`, `w`, `h`).
-- Пагинация: `page` (1-based) + `per_page` (по умолчанию 25, обычно до 100).
-  **Важно:** `/galleries/search` игнорирует `per_page` и всегда возвращает 25 элементов на страницу.
+- Путь поиска — **`/search`**, а не `/galleries/search` (как в разделе 2.2
+  `AGENTS.md`). Эндпоинт всегда отдаёт 25 элементов на страницу, `per_page`
+  не отправляется.
+- Каталог: `page` + `per_page` (до 100, §2.2); по умолчанию — серверное значение.
+- `/galleries/popular` в живых ответах отдаёт «голый» массив без конверта.
+- В nhentai **нет глав**: объект `Gallery` содержит поле `pages`
+  (список объектов страниц — см. ниже).
 
-## Доставка изображений
+## Схемы (проверены по живым ответам)
 
-- Схема URL страницы: `https://i{1-4}.nhentai.net/galleries/{media_id}/{page_number}.{ext}`;
-  хост выбирается из пула `i1`–`i4` (ротация/fallback).
-- Заголовок авторизации при скачивании картинок **не нужен** (CDN отдаёт изображения без ключа).
-- Форматы: `jpeg` (`j`), `png` (`p`), `gif` (`g`), `webp` — определяется полем `t` в объекте страницы.
-- Миниатюры/обложки: хост `t*.nhentai.net`.
+### Пагинация: конверт `{result, num_pages, per_page, total}`
+
+Десериализатор `Pagination<T>` лоялен: принимает и конверт-объект
+(в том числе с алиасом `data` для `result`), и «голый» массив — тогда
+`num_pages`/`per_page`/`total` остаются `None`. Неизвестные поля пропускаются.
+
+### Элемент списка (`GalleryListItem`)
+
+Карточка без деталей: `id`, `media_id` (строка), `english_title?`,
+`japanese_title?`, `thumbnail?` + размеры, `num_pages`, `num_favorites`,
+`tag_ids[]`, `blacklisted`. Отображаемое название — `display_title()`:
+english → japanese → `media_id`.
+
+### Детали (`Gallery`)
+
+`id`, `media_id`, объект `title` (`{english?, japanese?, pretty?}`),
+`cover?` / `thumbnail?` — `{path, width, height}` (относительные пути вида
+`galleries/{media_id}/...`), `scanlator`, `upload_date?`, `tags[]`,
+`num_pages`, `num_favorites`, `pages[]`.
+
+- `tags[]`: `{id, type, name, slug, url, count, description?}` — поле `type`
+  в Rust переименовано в `tag_type` (ключевое слово); типы: `tag`, `artist`,
+  `parody`, `category`, `language`, `group`.
+- `pages[]` (`PageInfo`): `{number, path, width, height, thumbnail?, ...}` —
+  номер, относительный путь файла, размеры и миниатюра.
+
+### Доставка изображений (этап 5)
+
+- Пути в схемах — относительные (`galleries/{media_id}/{number}.jpg`);
+  хост `https://i{1-4}.nhentai.net` подставляется в ридере (этап 5),
+  миниатюры/обложки — `t*.nhentai.net`.
+- Заголовок авторизации при скачивании картинок **не нужен** (CDN отдаёт
+  изображения без ключа).
+- Форматы: `jpeg` (`j`), `png` (`p`), `gif` (`g`), `webp` — определяется
+  расширением пути.
 - URL статические и не токенизированы — TTL отсутствует.
 
 ## Ошибки и лимиты
 
-- Формат ошибок: JSON-объект с полем `error` (строка) и опциональным `details` (массив строк).
-- HTTP-статусы: `400/422` — bad request, `401` — неверные/отсутствующие учётные данные,
-  `403` — forbidden, `404` — not found, `429` — rate limit, `5xx` — server error.
-- Лимиты официально не документированы; клиентские библиотеки используют token bucket
-  (например, 120 запросов / 60 секунд). При `429` уважать заголовок `Retry-After` (секунды) и делать backoff.
+- Формат ошибок: JSON-объект с полем `error` (строка) и опциональным
+  `details` (массив строк); из тела извлекается сообщение (до 200 символов).
+- `ApiError::from_response` классифицирует ответы: 400/422 → `BadResponse`,
+  401/403 → `Unauthorized`, 429 → `RateLimited` (с `Retry-After`, если есть,
+  потолок 60 с), 5xx → `Http`; битый JSON успешного ответа → `BadResponse`;
+  сетевые ошибки → `Network`.
+- `ApiError::user_message()` — человекочитаемое сообщение для UI без
+  технических деталей (§6 `AGENTS.md`).
+- Клиентский rate limiting: token bucket 120 запросов / 60 секунд
+  (дефолт референсного клиента nhentaipy). Пустой бакет — локальный
+  `RateLimited` **без** сетевого запроса; автоматического backoff/повтора
+  нет — ошибка показывается пользователю с кнопкой «Повторить»
+  (автоповтор — этап 6). Серверный `429` с `Retry-After` уважается и
+  показывается («Повторите через N с»).
+- Серверные лимиты (по документации референсного клиента): ~10 запросов/мин
+  на IP анонимно, ~20/мин с авторизацией — клиентский bucket их не превышает
+  при обычном пользовании.
 - Массовый скрейпинг и обход Cloudflare/защиты контента не предусматриваются.
+
+## Проверка без живой сети
+
+Интеграционные тесты клиента (`src/api/client.rs`, wiremock) покрывают:
+успех, 401/403, 429 с/без `Retry-After`, таймаут, отказ соединения,
+битый JSON, 400/422, разбор конверта и «голого» массива, параметры запроса.
+Схемы моделей дополнительно сверены с записанными живыми ответами
+(nhentaipy `payloads/`) — юнит-тесты в `src/api/models.rs`. Живой API с
+этой машины недоступен: «не проверено на живом API» (см. `PROGRESS.md`).

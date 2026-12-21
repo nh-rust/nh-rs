@@ -3,37 +3,75 @@
 //! Весь код взаимодействия с сервисом спрятан за трейтом `MangaApi` (§5
 //! `AGENTS.md`): UI зависит от трейта, а не от reqwest. Это нужно для моков,
 //! тестов и смены сервиса.
+//!
+//! Все методы возвращают фьючерсы в [`async_compat::Compat`] — их можно
+//! запускать на исполнителе GPUI без tokio (раздел 7 `AGENTS.md`).
 
 pub mod client;
 pub mod error;
 pub mod mock;
 pub mod models;
 
-pub use error::ApiError;
-pub use models::{Gallery, Page};
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
 
 use secrecy::SecretString;
 
+pub use error::ApiError;
+pub use models::{Gallery, GalleryListItem, Pagination, RandomGallery};
+
 /// Фьючерс проверки ключа для исполнителя GPUI (§7 `AGENTS.md`).
-///
-/// `async_compat::Compat` позволяет запускать reqwest-фьючерсы на
-/// foreground-исполнителе GPUI без tokio.
-pub type ValidateKeyFuture = async_compat::Compat<
-    std::pin::Pin<Box<dyn std::future::Future<Output = Result<bool, ApiError>> + Send>>,
+pub type ValidateKeyFuture =
+    async_compat::Compat<Pin<Box<dyn Future<Output = Result<bool, ApiError>> + Send>>>;
+
+/// Фьючерс списочного эндпоинта (каталог / поиск / популярные).
+pub type GalleryListFuture = async_compat::Compat<
+    Pin<Box<dyn Future<Output = Result<Pagination<GalleryListItem>, ApiError>> + Send>>,
 >;
+
+/// Фьючерс деталей галереи.
+pub type GalleryFuture =
+    async_compat::Compat<Pin<Box<dyn Future<Output = Result<Gallery, ApiError>> + Send>>>;
+
+/// Фьючерс случайной галереи.
+pub type RandomGalleryFuture =
+    async_compat::Compat<Pin<Box<dyn Future<Output = Result<RandomGallery, ApiError>> + Send>>>;
+
+/// Общий handle API для UI: `Arc<dyn MangaApi>` (реальный клиент или мок).
+pub type ApiHandle = Arc<dyn MangaApi>;
 
 /// Трейт доступа к API манги (§5 `AGENTS.md`).
 ///
-/// Реализации: [`client::NhentaiClient`] (реальный сервис) и
-/// [`mock::MockMangaApi`] (тестовые данные, этапы 2–3).
+/// Реализации: [`client::NhentaiClient`] (реальный сервис, этап 4) и
+/// [`mock::MockMangaApi`] (тестовые данные). UI зависит только от трейта.
 pub trait MangaApi: Send + Sync {
     /// Проверяет ключ: `GET /user/profile` с `Authorization: Key <key>`.
     ///
-    /// Возвращает [`ValidateKeyFuture`] для запуска на исполнителе
-    /// GPUI (раздел 7 `AGENTS.md`). `Ok(true)` — ключ валиден; `Ok(false)` —
-    /// 401/403 (неверный ключ); сетевые ошибки — [`ApiError::Network`],
-    /// 429 — [`ApiError::RateLimited`].
+    /// `Ok(true)` — ключ валиден; `Ok(false)` — 401/403 (неверный ключ);
+    /// сетевые ошибки — [`ApiError::Network`], 429 — [`ApiError::RateLimited`].
     fn validate_key(&self, key: &SecretString) -> ValidateKeyFuture;
+
+    /// Каталог галерей: `GET /galleries` с `page` (1-based) и `per_page`.
+    ///
+    /// `per_page` — до 100 (§2.2); `None` — серверное значение по умолчанию.
+    fn list_galleries(&self, page: u32, per_page: Option<u32>) -> GalleryListFuture;
+
+    /// Поиск: `GET /search` с `query` и `page` (1-based).
+    ///
+    /// Эндпоинт всегда отдаёт 25 элементов на страницу — `per_page`
+    /// игнорируется (§2.2). Синтаксис запроса: ключевые слова, `tag:"..."`,
+    /// `language:...`, `-tag` для исключения.
+    fn search(&self, query: &str, page: u32) -> GalleryListFuture;
+
+    /// Детали галереи: `GET /galleries/{id}` (включает `pages`).
+    fn gallery(&self, id: u64) -> GalleryFuture;
+
+    /// Популярные галереи: `GET /galleries/popular`.
+    fn popular(&self) -> GalleryListFuture;
+
+    /// Случайная галереи: `GET /galleries/random` (только ID).
+    fn random(&self) -> RandomGalleryFuture;
 }
 
 /// Обёртка над ключом для построения заголовка авторизации.
@@ -42,12 +80,10 @@ pub trait MangaApi: Send + Sync {
 /// [`auth_header_value`](Self::auth_header_value) (§6 `AGENTS.md`).
 /// `Debug` безопасен: [`SecretString`] печатается как `[REDACTED]`.
 #[derive(Clone, Debug)]
-#[allow(dead_code)] // Этап 4: используется реальным клиентом.
 pub struct AuthenticatedClient {
     key: SecretString,
 }
 
-#[allow(dead_code)] // Этап 4: используется реальным клиентом.
 impl AuthenticatedClient {
     /// Создаёт обёртку над ключом.
     pub fn new(key: SecretString) -> Self {
@@ -68,7 +104,7 @@ impl AuthenticatedClient {
 
 #[cfg(test)]
 mod tests {
-    use super::models::{Gallery, GalleryList, Page, Profile};
+    use super::models::{Gallery, GalleryListItem, GalleryTitle, PageInfo, Pagination, Profile};
     use super::*;
     use secrecy::SecretString;
 
@@ -89,24 +125,55 @@ mod tests {
             },
             Gallery {
                 id: 1,
-                title: "t".into(),
                 media_id: "000001".into(),
+                title: GalleryTitle::default(),
+                cover: None,
+                thumbnail: None,
+                scanlator: String::new(),
+                upload_date: None,
+                tags: vec![],
                 num_pages: 2,
-                pages: vec![Page {
-                    t: "j".into(),
-                    w: 800,
-                    h: 1200
+                num_favorites: 0,
+                pages: vec![PageInfo {
+                    number: 1,
+                    path: "galleries/000001/1.jpg".into(),
+                    width: 800,
+                    height: 1200,
+                    thumbnail: None,
+                    thumbnail_width: None,
+                    thumbnail_height: None,
                 }],
             },
-            GalleryList {
-                galleries: vec![],
-                page: 1,
-                pages: 1,
+            Pagination {
+                result: vec![GalleryListItem {
+                    id: 1,
+                    media_id: "000001".into(),
+                    english_title: Some("t".into()),
+                    japanese_title: None,
+                    thumbnail: None,
+                    thumbnail_width: None,
+                    thumbnail_height: None,
+                    num_pages: 2,
+                    num_favorites: 0,
+                    tag_ids: vec![],
+                    blacklisted: false,
+                }],
+                num_pages: Some(1),
+                per_page: Some(25),
+                total: Some(1),
             },
-            Page {
-                t: "p".into(),
-                w: 1,
-                h: 1
+            GalleryListItem {
+                id: 1,
+                media_id: "000001".into(),
+                english_title: None,
+                japanese_title: None,
+                thumbnail: None,
+                thumbnail_width: None,
+                thumbnail_height: None,
+                num_pages: 0,
+                num_favorites: 0,
+                tag_ids: vec![],
+                blacklisted: false,
             },
         );
         assert!(
@@ -135,6 +202,12 @@ mod tests {
             assert!(
                 !debug.contains(FAKE_KEY) && !display.contains(FAKE_KEY),
                 "ключ просочился в ошибку API: {debug} / {display}"
+            );
+            // Человекочитаемое сообщение для UI не раскрывает деталей (§6).
+            let user_message = error.user_message();
+            assert!(
+                !user_message.contains(FAKE_KEY),
+                "ключ просочился в сообщение для пользователя: {user_message}"
             );
         }
     }
