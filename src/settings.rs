@@ -1,7 +1,7 @@
 //! Несекретные настройки приложения (`settings.toml`).
 //!
 //! Секреты (API-ключ, парольная фраза) здесь никогда не хранятся — только выбор
-//! хранилища ключа и другие параметры (§6.2 `AGENTS.md`).
+//! хранилища ключа (§6.2 `AGENTS.md`), тема оформления (§9) и другие параметры.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -25,12 +25,28 @@ pub enum SecretBackend {
     Session,
 }
 
+/// Тема оформления (§9 `AGENTS.md`).
+///
+/// Выбор записывается в `settings.toml` (это несекретно). «Системной» темы нет:
+/// `ThemeMode` в gpui-component содержит только Light/Dark.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeSetting {
+    /// Тёмная тема (§9): фон `#121212`, акцент `#ED2553`.
+    #[default]
+    Dark,
+    /// Светлая тема (§9): фон `#FFFFFF`, акцент `#D81B60`.
+    Light,
+}
+
 /// Настройки приложения. Несекретные поля; сериализуются в TOML.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// Бэкенд хранения API-ключа.
     pub secret_backend: SecretBackend,
+    /// Тема оформления (§9).
+    pub theme: ThemeSetting,
 }
 
 /// Ошибка записи настроек.
@@ -156,20 +172,29 @@ mod tests {
     }
 
     #[test]
+    fn default_theme_is_dark() {
+        assert_eq!(Settings::default().theme, ThemeSetting::Dark);
+    }
+
+    #[test]
     fn serde_roundtrip() {
         let settings = Settings {
             secret_backend: SecretBackend::Session,
+            theme: ThemeSetting::Light,
         };
         let text = toml::to_string_pretty(&settings).unwrap();
         assert!(text.contains("session"));
+        assert!(text.contains("light"));
         let back: Settings = toml::from_str(&text).unwrap();
         assert_eq!(back.secret_backend, SecretBackend::Session);
+        assert_eq!(back.theme, ThemeSetting::Light);
     }
 
     #[test]
     fn missing_fields_fall_back_to_default() {
         let settings: Settings = toml::from_str("").unwrap();
         assert_eq!(settings.secret_backend, SecretBackend::Keyring);
+        assert_eq!(settings.theme, ThemeSetting::Dark);
     }
 
     #[test]

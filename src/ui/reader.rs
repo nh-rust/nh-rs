@@ -30,6 +30,7 @@ use gpui_component::{h_flex, v_flex};
 
 use crate::api::models::{Gallery, PageInfo};
 use crate::images::{DecodedImage, ImageLoaderHandle};
+use crate::ui::theme::current_palette;
 
 /// Страниц к предзагрузке за видимой областью (§8: по умолчанию 3).
 const PRELOAD_PAGES: usize = 3;
@@ -190,6 +191,7 @@ impl Render for ReaderView {
         let current = self.current_page;
         let list_state = self.list_state.clone();
         let weak = cx.weak_entity();
+        let palette = current_palette(cx);
 
         let header = h_flex()
             .px_4()
@@ -208,7 +210,7 @@ impl Render for ReaderView {
             .child(
                 div()
                     .text_sm()
-                    .text_color(rgb(0xA8A8A8u32))
+                    .text_color(palette.text_secondary)
                     .child(self.gallery.display_title().to_string()),
             );
 
@@ -261,6 +263,7 @@ fn render_page(
             .child(img(decoded.image.clone()).w_full().h_full())
             .into_any_element(),
         PageContent::Error(message) => {
+            let palette = current_palette(cx);
             let retry_weak = weak.clone();
             div()
                 .h(height)
@@ -269,7 +272,7 @@ fn render_page(
                 .items_center()
                 .justify_center()
                 .gap_2()
-                .child(div().text_sm().text_color(rgb(0xFF4D4Du32)).child(message))
+                .child(div().text_sm().text_color(palette.error).child(message))
                 .child(
                     Button::new(format!("reader-retry-{ix}"))
                         .label("Повторить")
@@ -290,6 +293,7 @@ fn render_page(
             // (дедупликация внутри `spawn_load`). Покрывает прыжки по
             // скроллбару и изменение размера окна.
             weak.update(cx, |view, cx| view.spawn_load(ix, cx)).ok();
+            let palette = current_palette(cx);
             div()
                 .h(height)
                 .w_full()
@@ -299,7 +303,7 @@ fn render_page(
                 .child(
                     div()
                         .text_sm()
-                        .text_color(rgb(0xA8A8A8u32))
+                        .text_color(palette.text_secondary)
                         .child(format!("Страница {} — загружается…", ix + 1)),
                 )
                 .into_any_element()

@@ -1,14 +1,27 @@
 //! nh-rs — desktop manga viewer for the nhentai API (Rust + GPUI).
 //!
-//! Этап 5: ридер и кэш изображений (§8 `AGENTS.md`). Экраны (§3):
+//! Этап 6: полировка ядра (§6, §9 `AGENTS.md`). Экраны (§3):
 //! - Onboarding (§6/§6.2): ввод API-ключа, проверка `GET /user/profile`,
-//!   выбор хранилища при ошибке keyring;
+//!   выбор хранилища при ошибке keyring, уведомления («ключ не принят
+//!   сервисом», «вы вышли», смена ключа);
 //! - Library: каталог (`GET /galleries`) и поиск (`GET /search`) через
-//!   [`MangaApi`](crate::api::MangaApi) с серверной пагинацией;
+//!   [`MangaApi`](crate::api::MangaApi) с серверной пагинацией; кнопка
+//!   «Настройки»;
 //! - Details: страница тайтла (`GET /galleries/{id}`) и вход в ридер;
 //! - Reader: чтение галереи — страницы грузятся [`ImageLoader`]
 //!   (кэш память → диск → сеть, ротация зеркал i1–i4), виртуализированный
-//!   список с плейсхолдерами нужной высоты и предзагрузкой (§8).
+//!   список с плейсхолдерами нужной высоты и предзагрузкой (§8);
+//! - Settings: тема оформления (§9), смена ключа, выход (§6).
+//!
+//! Жизненный цикл ключа (§6): при старте только keyring-бэкенд опрашивает
+//! хранилище в `background_executor` (ключ найден → Library, записи нет →
+//! Onboarding, хранилище недоступно → StorageChoice/«Повторить»). Дальше —
+//! ленивая валидация: 401/403 с любого контент-экрана поднимает флаг,
+//! AppView удаляет ключ и возвращает на Onboarding.
+//!
+//! Тема (§9): палитра в GPUI-глобали (модуль `ui::theme`), смена — запись в
+//! `settings.toml` + [`gpui_component::Theme::change`] без пересоздания
+//! экранов.
 //!
 //! [`MangaApi`](crate::api::MangaApi) — трейт (§5): UI зависит от трейта,
 //! а не от reqwest.
@@ -16,9 +29,9 @@
 //! иначе `NhentaiClient` (базовый URL можно переопределить через
 //! `NH_RS_API_BASE_URL`). Зеркала изображений — `NH_RS_IMAGE_HOSTS`.
 //!
-//! Навигация: Onboarding → Library → Details → Reader → Details → Library.
-//! Состояние экранов — entities; переходы через `cx.observe` + `entity.update`
-//! (раздел 7).
+//! Навигация: Onboarding → Library → Details → Reader → Details → Library;
+//! Library → Settings. Состояние экранов — entities; переходы через
+//! `cx.observe` + `entity.update` (раздел 7).
 #![allow(dead_code)] // Этапы 3–10: код добавляется наперёд и подключается по этапам.
 
 use std::sync::Arc;
@@ -39,11 +52,13 @@ use crate::api::client::NhentaiClient;
 use crate::api::mock::MockMangaApi;
 use crate::api::models::{Gallery, GalleryListItem};
 use crate::images::{DEFAULT_MEMORY_LIMIT_BYTES, ImageLoader, ImageLoaderHandle};
-use crate::settings::{SecretBackend, Settings};
+use crate::settings::{SecretBackend, Settings, ThemeSetting};
 use crate::ui::details::DetailsView;
 use crate::ui::library::LibraryView;
 use crate::ui::onboarding::{OnboardingOutcome, OnboardingView, StorageChoiceView};
 use crate::ui::reader::ReaderView;
+use crate::ui::settings::SettingsView;
+use crate::ui::theme::{Palette, set_palette};
 
 /// Корневой вид приложения: переключает экраны приложения.
 struct AppView {
@@ -62,10 +77,14 @@ struct AppView {
     details: Option<Entity<DetailsView>>,
     /// Экран ридера (создаётся при открытии «Читать», этап 5).
     reader: Option<Entity<ReaderView>>,
+    /// Экран настроек (создаётся по кнопке «Настройки», этап 6).
+    settings: Option<Entity<SettingsView>>,
 }
 
-/// Экраны приложения (этапы 2–5).
+/// Экраны приложения (этапы 2–6).
 enum Screen {
+    /// Стартовое чтение ключа из keyring (§6 шаг 2).
+    Boot,
     /// Ввод API-ключа.
     Onboarding,
     /// Выбор хранилища при ошибке keyring (§6.2).
@@ -76,6 +95,8 @@ enum Screen {
     Details,
     /// Чтение галереи (этап 5).
     Reader,
+    /// Настройки: тема, смена ключа, выход (этап 6).
+    Settings,
 }
 
 impl AppView {
@@ -83,7 +104,7 @@ impl AppView {
         let settings = Settings::load();
         let api = build_api();
         let backend = effective_backend(settings.secret_backend);
-        let onboarding = cx.new(|cx| OnboardingView::new(cx, api.clone(), backend));
+        let onboarding = cx.new(|cx| OnboardingView::new(cx, api.clone(), backend, None));
         let storage_choice = cx.new(|_cx| StorageChoiceView::new());
 
         // Onboarding сообщил «хранилище недоступно» → экран выбора (§6.2).
@@ -92,7 +113,7 @@ impl AppView {
         cx.observe(&storage_choice, Self::on_storage_choice_notify)
             .detach();
 
-        Self {
+        let mut this = Self {
             api,
             loader: Arc::new(ImageLoader::new(DEFAULT_MEMORY_LIMIT_BYTES)),
             backend,
@@ -102,7 +123,48 @@ impl AppView {
             library: None,
             details: None,
             reader: None,
+            settings: None,
+        };
+        // Стартовая проверка (§6 шаг 2): только keyring-бэкенд опрашивает
+        // хранилище (блокирующий D-Bus / Credential Manager →
+        // `background_executor`). Session и PassphraseFile — сразу
+        // Onboarding (фразу пользователь вводит сам).
+        if backend == SecretBackend::Keyring {
+            this.boot_keyring(cx);
         }
+        this
+    }
+
+    /// Стартовое чтение ключа из keyring (§6 шаг 2): ключ найден → Library,
+    /// записи нет → Onboarding, хранилище недоступно → StorageChoice
+    /// (§6.2, на Windows тот же экран с кнопкой «Повторить»).
+    fn boot_keyring(&mut self, cx: &mut Context<Self>) {
+        self.screen = Screen::Boot;
+        cx.notify();
+
+        let task = cx
+            .background_executor()
+            .spawn(async { secrets::read_keyring_key() });
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = task.await;
+            this.update(cx, |this, cx| {
+                match result {
+                    Ok(Some(_)) => {
+                        // Ключ есть — сразу каталог; валидация ленивая (§6):
+                        // 401/403 с контент-экрана вернёт на Onboarding.
+                        this.screen = Screen::Library;
+                    }
+                    Ok(None) => this.screen = Screen::Onboarding,
+                    Err(err) => {
+                        tracing::warn!(%err, "хранилище недоступно при старте");
+                        this.screen = Screen::StorageChoice;
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn on_onboarding_notify(
@@ -126,27 +188,44 @@ impl AppView {
         cx: &mut Context<AppView>,
     ) {
         if let Some(backend) = this.storage_choice.update(cx, |view, _| view.choice.take()) {
-            this.apply_backend(backend, cx);
+            if backend == SecretBackend::Keyring {
+                // «Повторить» (§6.2): записать настройку и заново опросить
+                // хранилище — ключ мог появиться после запуска gnome-keyring.
+                this.save_backend(backend);
+                this.boot_keyring(cx);
+            } else {
+                this.apply_backend(backend, cx);
+            }
         }
+    }
+
+    /// Записывает выбор хранилища в `settings.toml` и обновляет эффективный
+    /// бэкенд (§6.2).
+    fn save_backend(&mut self, backend: SecretBackend) {
+        let mut settings = Settings::load();
+        settings.secret_backend = backend;
+        if let Err(err) = settings.save() {
+            tracing::warn!(%err, "не удалось записать settings.toml — выбор не переживёт перезапуск");
+        }
+        self.backend = effective_backend(backend);
     }
 
     /// Применяет выбор хранилища: пишет `secret_backend` в `settings.toml`
     /// и пересоздаёт Onboarding с новым бэкендом (§6.2). API не меняется —
     /// бэкенд влияет только на хранение ключа.
     fn apply_backend(&mut self, backend: SecretBackend, cx: &mut Context<Self>) {
-        let mut settings = Settings::load();
-        settings.secret_backend = backend;
-        if let Err(err) = settings.save() {
-            tracing::warn!(%err, "не удалось записать settings.toml — выбор не переживёт перезапуск");
-        }
+        self.save_backend(backend);
+        self.reset_to_onboarding(None, cx);
+    }
 
-        self.backend = effective_backend(backend);
-        self.onboarding = cx.new(|cx| OnboardingView::new(cx, self.api.clone(), self.backend));
-        // Наблюдатель старого экрана отвязался вместе с сущностью;
-        // подписываемся на новый.
+    /// Пересоздаёт Onboarding с уведомлением и показывает его (§6: ленивая
+    /// валидация, «Выйти», смена ключа). Наблюдатель старого экрана отвязался
+    /// вместе с сущностью; подписываемся на новый.
+    fn reset_to_onboarding(&mut self, notice: Option<String>, cx: &mut Context<Self>) {
+        self.onboarding =
+            cx.new(|cx| OnboardingView::new(cx, self.api.clone(), self.backend, notice));
         cx.observe(&self.onboarding, Self::on_onboarding_notify)
             .detach();
-
         self.screen = Screen::Onboarding;
         cx.notify();
     }
@@ -164,12 +243,17 @@ impl AppView {
 
     /// Details сообщил «Назад» → экран Library; «Читать» → экран Reader
     /// (этап 5). Сущность Details сохраняется: возврат из ридера — обратно
-    /// на неё (состояние галереи не сбрасывается).
+    /// на неё (состояние галереи не сбрасывается). 401/403 → ленивая
+    /// валидация ключа (§6, этап 6).
     fn on_details_notify(
         this: &mut AppView,
         entity: Entity<DetailsView>,
         cx: &mut Context<AppView>,
     ) {
+        if entity.update(cx, |view, _| view.take_key_rejected()) {
+            this.on_key_rejected(cx);
+            return;
+        }
         if entity.read(cx).back_requested() {
             entity.update(cx, |view, _| {
                 view.take_back();
@@ -188,6 +272,118 @@ impl AppView {
                 tracing::warn!("«Читать» без загруженной галереи — пропущено");
             }
         }
+    }
+
+    /// Сервер отклонил ключ (401/403, ленивая валидация §6): удалить ключ
+    /// согласно бэкенду (в фоне, §7) и вернуть пользователя на Onboarding
+    /// с уведомлением.
+    fn on_key_rejected(&mut self, cx: &mut Context<Self>) {
+        tracing::warn!("сервер отклонил ключ (401/403) — удаление и возврат на Onboarding");
+        let backend = self.backend;
+        cx.background_executor()
+            .spawn(async move {
+                secrets::delete_stored_key(backend);
+            })
+            .detach();
+        self.reset_to_onboarding(
+            Some("Ключ не принят сервисом. Введите API-ключ заново.".into()),
+            cx,
+        );
+    }
+
+    /// Library сообщил запрос настроек (кнопка «Настройки», этап 6).
+    fn on_library_notify(
+        this: &mut AppView,
+        _entity: Entity<LibraryView>,
+        cx: &mut Context<AppView>,
+    ) {
+        let requested = this
+            .library
+            .as_ref()
+            .is_some_and(|library| library.update(cx, |view, _| view.take_settings_request()));
+        if requested {
+            this.open_settings(cx);
+        }
+    }
+
+    /// ListState сообщил notify: проверяем флаг «ключ отклонён» (ошибка
+    /// запроса каталога/поиска, этап 6).
+    fn on_list_notify(
+        this: &mut AppView,
+        list: Entity<gpui_component::list::ListState<crate::ui::library::GalleryDelegate>>,
+        cx: &mut Context<AppView>,
+    ) {
+        let rejected = list.update(cx, |list, _| list.delegate_mut().take_key_rejected());
+        if rejected {
+            this.on_key_rejected(cx);
+        }
+    }
+
+    /// Открывает экран настроек (этап 6): тема, смена ключа, выход.
+    fn open_settings(&mut self, cx: &mut Context<Self>) {
+        let theme = Settings::load().theme;
+        let settings = cx.new(|_cx| SettingsView::new(theme, self.backend));
+        cx.observe(&settings, Self::on_settings_notify).detach();
+        self.settings = Some(settings);
+        self.screen = Screen::Settings;
+        cx.notify();
+    }
+
+    /// Settings сообщил действие: выбор темы / смена ключа / выход / назад.
+    fn on_settings_notify(
+        this: &mut AppView,
+        entity: Entity<SettingsView>,
+        cx: &mut Context<AppView>,
+    ) {
+        if let Some(pick) = entity.update(cx, |view, _| view.take_theme_pick()) {
+            this.apply_theme(pick, cx);
+            return;
+        }
+        if entity.update(cx, |view, _| view.take_change_key()) {
+            // Смена ключа (§6): повтор Onboarding; сохранение перезапишет
+            // запись в хранилище.
+            this.reset_to_onboarding(Some("Введите новый API-ключ.".into()), cx);
+            return;
+        }
+        if entity.update(cx, |view, _| view.take_logout()) {
+            this.logout(cx);
+            return;
+        }
+        if entity.update(cx, |view, _| view.take_back()) {
+            this.screen = if this.library.is_some() {
+                Screen::Library
+            } else {
+                Screen::Onboarding
+            };
+            cx.notify();
+        }
+    }
+
+    /// «Выйти» (§6): удалить ключ согласно бэкенду (в фоне, §7) и показать
+    /// Onboarding. Сессионный ключ затирается при drop — удаление не нужно.
+    fn logout(&mut self, cx: &mut Context<Self>) {
+        let backend = self.backend;
+        cx.background_executor()
+            .spawn(async move {
+                secrets::delete_stored_key(backend);
+            })
+            .detach();
+        self.reset_to_onboarding(Some("Вы вышли. Введите API-ключ заново.".into()), cx);
+    }
+
+    /// Применяет тему (§9, этап 6): палитра в глобаль + виджеты
+    /// gpui-component + запись в `settings.toml`. Экраны не пересоздаются:
+    /// палитра читается из глобали в `render`, [`gpui_component::Theme::change`]
+    /// перерисовывает все окна.
+    fn apply_theme(&mut self, setting: ThemeSetting, cx: &mut Context<Self>) {
+        let mut settings = Settings::load();
+        settings.theme = setting;
+        if let Err(err) = settings.save() {
+            tracing::warn!(%err, "не удалось записать settings.toml — тема не переживёт перезапуск");
+        }
+        set_palette(Palette::for_setting(setting), cx);
+        gpui_component::Theme::change(theme_mode(setting), None, cx);
+        cx.notify();
     }
 
     /// Открывает ридер (экран Reader, этап 5): страницы загруженной
@@ -249,9 +445,23 @@ fn effective_backend(backend: SecretBackend) -> SecretBackend {
     }
 }
 
+/// Тема §9 → [`gpui_component::ThemeMode`] (виджеты gpui-component).
+fn theme_mode(setting: ThemeSetting) -> gpui_component::ThemeMode {
+    match setting {
+        ThemeSetting::Dark => gpui_component::ThemeMode::Dark,
+        ThemeSetting::Light => gpui_component::ThemeMode::Light,
+    }
+}
+
 impl Render for AppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         match self.screen {
+            Screen::Boot => div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(div().text_sm().child("Проверка сохранённого ключа…")),
             Screen::Onboarding => div().size_full().child(self.onboarding.clone()).child(
                 // Отладочная кнопка: позволяет показать экран выбора
                 // хранилища (§6.2) без реальной ошибки keyring.
@@ -274,9 +484,13 @@ impl Render for AppView {
                 // ListState требует `&mut Window` — создаём лениво при первом показе.
                 if self.library.is_none() {
                     let library = cx.new(|cx| LibraryView::new(window, cx, self.api.clone()));
+                    // Кнопка «Настройки» (этап 6) → экран настроек.
+                    cx.observe(&library, Self::on_library_notify).detach();
                     // Открытие галереи (клик/Enter) → экран Details.
                     let list = library.read(cx).list().clone();
                     cx.subscribe(&list, Self::on_list_event).detach();
+                    // Ленивая валидация ключа (§6, этап 6): 401/403 в списке.
+                    cx.observe(&list, Self::on_list_notify).detach();
                     self.library = Some(library);
                 }
                 div()
@@ -289,6 +503,9 @@ impl Render for AppView {
             Screen::Reader => div()
                 .size_full()
                 .child(self.reader.clone().expect("reader set")),
+            Screen::Settings => div()
+                .size_full()
+                .child(self.settings.clone().expect("settings set")),
         }
     }
 }
@@ -334,6 +551,12 @@ fn main() {
         .run(move |cx| {
             // Must run before any gpui-component feature is used.
             gpui_component::init(cx);
+            // Тема из settings.toml до открытия окна (§9, этап 6): палитра
+            // в глобаль + виджеты gpui-component. До открытия окон нет —
+            // `Theme::change` просто применит режим.
+            let settings = Settings::load();
+            set_palette(Palette::for_setting(settings.theme), cx);
+            gpui_component::Theme::change(theme_mode(settings.theme), None, cx);
             cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::centered(None, size(px(560.), px(640.)), cx)),

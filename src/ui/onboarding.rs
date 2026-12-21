@@ -28,6 +28,7 @@ use secrecy::SecretString;
 use crate::api::ApiHandle;
 use crate::secrets::{self, SecretStore, SecretsError, SessionStore};
 use crate::settings::SecretBackend;
+use crate::ui::theme::current_palette;
 
 /// Результат попытки onboarding (для отображения и реакции корневого вида).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,6 +56,10 @@ pub struct OnboardingView {
     /// `effective_backend` при создании экрана — на не-Linux
     /// `passphrase_file` уже заменён на `session`).
     backend: SecretBackend,
+    /// Сообщение-уведомление над полем ввода (этап 6): «ключ не принят
+    /// сервисом», «вы вышли» и т. п. AppView передаёт при пересоздании
+    /// экрана.
+    notice: Option<String>,
     /// Поле API-ключа (создаётся лениво в `render`).
     key_input: Option<Entity<InputState>>,
     /// Поле парольной фразы (только для бэкенда passphrase_file, §6.2).
@@ -72,10 +77,19 @@ pub struct OnboardingView {
 impl OnboardingView {
     /// Создаёт экран для указанного API и бэкенда. Поля ввода создаются
     /// лениво в [`Render::render`] — окно на этом шаге не нужно.
-    pub fn new(_cx: &mut Context<Self>, api: ApiHandle, backend: SecretBackend) -> Self {
+    ///
+    /// `notice` — сообщение-уведомление (этап 6: ленивая валидация ключа,
+    /// «Выйти», смена ключа); `None` — без уведомления.
+    pub fn new(
+        _cx: &mut Context<Self>,
+        api: ApiHandle,
+        backend: SecretBackend,
+        notice: Option<String>,
+    ) -> Self {
         Self {
             api,
             backend,
+            notice,
             key_input: None,
             #[cfg(target_os = "linux")]
             passphrase_input: None,
@@ -304,6 +318,7 @@ impl OnboardingView {
 impl Render for OnboardingView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_inputs(window, cx);
+        let palette = current_palette(cx);
 
         let mut view = div()
             .size_full()
@@ -314,6 +329,16 @@ impl Render for OnboardingView {
             .gap_4()
             .child(div().text_lg().child("nh-rs — Onboarding"))
             .child(div().text_sm().child("Введите API-ключ для входа"));
+        // Уведомление (этап 6): «ключ не принят», «вы вышли» и т. п.
+        if let Some(notice) = &self.notice {
+            view = view.child(
+                div()
+                    .text_sm()
+                    .w(px(360.))
+                    .text_color(palette.text_secondary)
+                    .child(notice.clone()),
+            );
+        }
         if let Some(entity) = &self.key_input {
             view = view.child(div().w(px(320.)).child(Input::new(entity)));
         }
@@ -353,32 +378,38 @@ impl Render for OnboardingView {
                 .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
         )
         .when_some(self.outcome, |el, outcome| {
-            let (text, color): (String, u32) = match outcome {
-                OnboardingOutcome::KeySaved => ("Ключ сохранён".into(), 0x3DDC97u32),
-                OnboardingOutcome::InvalidKey => ("Неверный ключ".into(), 0xFF4D4Du32),
+            let (text, color): (String, Hsla) = match outcome {
+                OnboardingOutcome::KeySaved => ("Ключ сохранён".into(), palette.success),
+                OnboardingOutcome::InvalidKey => ("Неверный ключ".into(), palette.error),
                 OnboardingOutcome::NetworkError => {
-                    ("Сеть недоступна. Ключ не сохранён.".into(), 0xFF4D4Du32)
+                    ("Сеть недоступна. Ключ не сохранён.".into(), palette.error)
                 }
                 OnboardingOutcome::StorageUnavailable => (
                     "Системное хранилище недоступно. Выберите вариант хранения.".into(),
-                    0xFF4D4Du32,
+                    palette.error,
                 ),
-                OnboardingOutcome::PassphraseInvalid => (
-                    format!(
+                OnboardingOutcome::PassphraseInvalid => {
+                    // Минимальная длина фразы — только Linux (§6.2): вне Linux
+                    // модуль passphrase_file не компилируется, а исход
+                    // PassphraseInvalid невозможен (поля фразы там нет).
+                    #[cfg(target_os = "linux")]
+                    let text = format!(
                         "Парольная фраза слишком короткая (минимум {} символов).",
                         secrets::passphrase_file::MIN_PASSPHRASE_LEN
-                    ),
-                    0xFF4D4Du32,
-                ),
+                    );
+                    #[cfg(not(target_os = "linux"))]
+                    let text = "Парольная фраза слишком короткая.".to_string();
+                    (text, palette.error)
+                }
                 OnboardingOutcome::PassphraseMismatch => {
-                    ("Парольные фразы не совпадают".into(), 0xFF4D4Du32)
+                    ("Парольные фразы не совпадают".into(), palette.error)
                 }
                 OnboardingOutcome::FileDeleted => (
                     "Файл ключа удалён. Введите API-ключ заново.".into(),
-                    0xA8A8A8u32,
+                    palette.text_secondary,
                 ),
             };
-            el.child(div().text_sm().text_color(rgb(color)).child(text))
+            el.child(div().text_sm().text_color(color).child(text))
         })
     }
 }

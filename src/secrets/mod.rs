@@ -137,6 +137,61 @@ impl SecretStore for SessionStore {
     }
 }
 
+/// Читает ключ из системного хранилища (keyring) — проверка при старте (§6).
+///
+/// Блокирующий вызов (D-Bus / Credential Manager): запускать из
+/// `background_executor` (§7). `Ok(None)` — записи нет (нужен Onboarding);
+/// [`SecretsError::StorageUnavailable`] — хранилище недоступно (§6.2: экран
+/// выбора хранилища).
+pub fn read_keyring_key() -> Result<Option<SecretString>, SecretsError> {
+    match store_for_backend(SecretBackend::Keyring) {
+        Some(store) => store.get(),
+        None => Err(SecretsError::StorageUnavailable),
+    }
+}
+
+/// Удаляет сохранённый ключ согласно бэкенду (§6.2 «Выйти», ленивая
+/// валидация 401/403).
+///
+/// Блокирующий вызов: запускать из `background_executor` (§7). Ошибки
+/// только логируются: пользователь уже «вышел», техническая деталь
+/// удаления не нужна (и не должна содержать ключ, §6).
+///
+/// `session`: ключ жил только в памяти временного хранилища и затирается при
+/// drop — делать нечего.
+pub fn delete_stored_key(backend: SecretBackend) {
+    match backend {
+        SecretBackend::Keyring => {
+            if let Some(store) = store_for_backend(SecretBackend::Keyring) {
+                if let Err(err) = store.delete() {
+                    tracing::warn!(%err, "не удалось удалить ключ из системного хранилища");
+                }
+            } else {
+                tracing::warn!("системное хранилище недоступно — ключ не удалён");
+            }
+        }
+        #[cfg(target_os = "linux")]
+        SecretBackend::PassphraseFile => match passphrase_file::PassphraseFileStore::new() {
+            Some(store) => {
+                if let Err(err) = store.delete_file() {
+                    tracing::warn!(%err, "не удалось удалить api-key.age");
+                }
+            }
+            None => tracing::warn!("каталог данных недоступен — api-key.age не найден"),
+        },
+        // Вне Linux passphrase_file недоступен (§6.2); AppView передаёт
+        // эффективный бэкенд, но match должен быть полным.
+        #[cfg(not(target_os = "linux"))]
+        SecretBackend::PassphraseFile => {
+            tracing::warn!("passphrase_file недоступен вне Linux");
+        }
+        SecretBackend::Session => {
+            // Ключ сессионного хранилища живёт в памяти и затирается при drop.
+            tracing::debug!("session: ключ затирается при drop, удаление не требуется");
+        }
+    }
+}
+
 /// Создаёт бэкенд по выбору из настроек.
 ///
 /// Возвращает `None`, если бэкенд недоступен на текущей ОС (например,

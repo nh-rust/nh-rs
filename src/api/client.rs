@@ -9,10 +9,13 @@
 //!
 //! Клиентский rate limit: token bucket (по умолчанию 120 запросов / 60 с —
 //! как во внутренних лимитерах клиентских библиотек, §2.1). Пустой бакет —
-//! отказ [`ApiError::RateLimited`] без сетевого запроса: внутри клиента нет
-//! сна/повторов (на исполнителе GPUI нет таймера, раздел 7; UI показывает
-//! сообщение и повторяет по действию пользователя). Серверный 429
-//! обрабатывается: `Retry-After` записывается в ошибку (§2.1).
+//! отказ [`ApiError::RateLimited`] без сетевого запроса и без повторов.
+//! Серверный 429 обрабатывается: `Retry-After` записывается в ошибку (§2.1);
+//! при коротком ожидании (≤ [`MAX_AUTO_RETRY_SECS`]) клиент выждет его и
+//! повторит запрос один раз — `tokio::time::sleep` работает поверх
+//! [`async_compat::Compat`], потому что у tokio включена фича `time`
+//! (fallback-рантайм Compat строится с `enable_all()`). Долгое ожидание
+//! возвращается в UI как ошибка с кнопкой «Повторить».
 //!
 //! reqwest-фьючерсы оборачиваются в [`async_compat::Compat`], чтобы их можно
 //! было запускать на исполнителе GPUI (раздел 7 `AGENTS.md`).
@@ -42,6 +45,13 @@ pub const DEFAULT_RATE_PERIOD_SECS: f64 = 60.0;
 /// Потолок `Retry-After` от сервиса, секунды (референсный клиент ограничивает
 /// 60 — так битый заголовок не подвесит UI надолго).
 const MAX_RETRY_AFTER_SECS: u64 = 60;
+
+/// Потолок `Retry-After` для автоматического повтора при 429, секунды.
+///
+/// Долгое ожидание возвращается в UI как ошибка (кнопка «Повторить»): клиент
+/// не блокирует запрос надолго (§2.1: уважать `Retry-After`, не создавать
+/// нагрузку). Автоматический повтор — не больше одного раза.
+const MAX_AUTO_RETRY_SECS: u64 = 5;
 
 /// Token bucket: клиентское ограничение частоты запросов (§2.1).
 ///
@@ -126,37 +136,60 @@ impl NhentaiClient {
         }
     }
 
-    /// Отправляет собранный запрос через token bucket (§2.1).
+    /// Отправляет запрос через token bucket с автоповтором при 429 (§2.1).
     ///
-    /// Пустой бакет — локальный [`ApiError::RateLimited`] без сетевого
-    /// запроса. На не-2xx статусе ошибка классифицируется через
-    /// [`ApiError::from_response`], для 429 записывается `Retry-After`
-    /// (с потолком [`MAX_RETRY_AFTER_SECS`]).
+    /// `make_request` строит новый [`reqwest::RequestBuilder`] для каждой
+    /// попытки (билдер не `Clone`). Пустой бакет — локальный
+    /// [`ApiError::RateLimited`] без сетевого запроса и без повторов. На
+    /// не-2xx статусе ошибка классифицируется через [`ApiError::from_response`],
+    /// для 429 записывается `Retry-After` (с потолком
+    /// [`MAX_RETRY_AFTER_SECS`]); если ожидание короткое (≤
+    /// [`MAX_AUTO_RETRY_SECS`]) — клиент выждет его и повторит запрос один
+    /// раз, иначе ошибка уходит в UI.
     async fn send(
         limiter: &Mutex<TokenBucket>,
-        builder: reqwest::RequestBuilder,
+        make_request: impl Fn() -> reqwest::RequestBuilder,
     ) -> Result<reqwest::Response, ApiError> {
-        {
-            let mut bucket = limiter.lock().unwrap_or_else(|err| err.into_inner());
-            bucket.try_acquire().map_err(|secs| ApiError::RateLimited {
-                retry_after: Some(secs),
-            })?;
-        }
+        let mut auto_retried = false;
+        loop {
+            {
+                let mut bucket = limiter.lock().unwrap_or_else(|err| err.into_inner());
+                bucket.try_acquire().map_err(|secs| ApiError::RateLimited {
+                    retry_after: Some(secs),
+                })?;
+            }
 
-        let response = builder.send().await.map_err(ApiError::Network)?;
-        let status = response.status();
-        if status.is_success() {
-            return Ok(response);
-        }
+            let response = make_request().send().await.map_err(ApiError::Network)?;
+            let status = response.status();
+            if status.is_success() {
+                return Ok(response);
+            }
 
-        let retry_after = response
-            .headers()
-            .get(reqwest::header::RETRY_AFTER)
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.parse::<u64>().ok())
-            .map(|secs| secs.min(MAX_RETRY_AFTER_SECS));
-        let body = response.text().await.unwrap_or_default();
-        Err(ApiError::from_response(status, &body).with_retry_after(retry_after))
+            let retry_after = response
+                .headers()
+                .get(reqwest::header::RETRY_AFTER)
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.parse::<u64>().ok())
+                .map(|secs| secs.min(MAX_RETRY_AFTER_SECS));
+            let body = response.text().await.unwrap_or_default();
+            let err = ApiError::from_response(status, &body).with_retry_after(retry_after);
+
+            // Серверный 429 с коротким `Retry-After`: уважаем заголовок и
+            // повторяем один раз (§2.1). Долгое ожидание — не автоматический
+            // повтор: UI покажет сообщение с кнопкой «Повторить».
+            let retry_secs = match &err {
+                ApiError::RateLimited {
+                    retry_after: Some(secs),
+                } if !auto_retried => Some(*secs),
+                _ => None,
+            };
+            if let Some(secs) = retry_secs.filter(|secs| *secs <= MAX_AUTO_RETRY_SECS) {
+                auto_retried = true;
+                tokio::time::sleep(std::time::Duration::from_secs(secs)).await;
+                continue;
+            }
+            return Err(err);
+        }
     }
 
     /// Разбирает JSON-тело успешного ответа (§2.1: битый JSON —
@@ -193,8 +226,12 @@ impl MangaApi for NhentaiClient {
                     .map_err(|err| ApiError::BadResponse(err.to_string()))?;
             header.set_sensitive(true);
 
-            let builder = http.get(&url).header("Authorization", header);
-            Self::send(&limiter, builder).await?;
+            // Билдер строится в замыкании: `RequestBuilder` не `Clone`, а
+            // повтор при 429 требует нового билдера (§2.1).
+            Self::send(&limiter, move || {
+                http.get(&url).header("Authorization", header.clone())
+            })
+            .await?;
             // Тело профиля не разбираем: важен только факт 200 (§2.1).
             Ok(true)
         }))
@@ -210,8 +247,8 @@ impl MangaApi for NhentaiClient {
             if let Some(per_page) = per_page {
                 query.push(("per_page".to_string(), per_page.to_string()));
             }
-            let builder = http.get(format!("{}galleries", base_url)).query(&query);
-            let response = Self::send(&limiter, builder).await?;
+            let url = format!("{}galleries", base_url);
+            let response = Self::send(&limiter, move || http.get(&url).query(&query)).await?;
             Self::json(response).await
         }))
     }
@@ -224,11 +261,14 @@ impl MangaApi for NhentaiClient {
         async_compat::Compat::new(Box::pin(async move {
             // Поиск: `query` + `page`; эндпоинт всегда отдаёт 25 на страницу,
             // `per_page` не отправляется (§2.2).
-            let builder = http.get(format!("{}search", base_url)).query(&[
-                ("query".to_string(), query.clone()),
-                ("page".to_string(), page.to_string()),
-            ]);
-            let response = Self::send(&limiter, builder).await?;
+            let url = format!("{}search", base_url);
+            let response = Self::send(&limiter, move || {
+                http.get(&url).query(&[
+                    ("query".to_string(), query.clone()),
+                    ("page".to_string(), page.to_string()),
+                ])
+            })
+            .await?;
             Self::json(response).await
         }))
     }
@@ -239,8 +279,8 @@ impl MangaApi for NhentaiClient {
         let limiter = Arc::clone(&self.limiter);
         async_compat::Compat::new(Box::pin(async move {
             // Детали: страницы входят в объект галереи (§2.2).
-            let builder = http.get(format!("{}galleries/{id}", base_url));
-            let response = Self::send(&limiter, builder).await?;
+            let url = format!("{}galleries/{id}", base_url);
+            let response = Self::send(&limiter, move || http.get(&url)).await?;
             Self::json(response).await
         }))
     }
@@ -252,8 +292,8 @@ impl MangaApi for NhentaiClient {
         async_compat::Compat::new(Box::pin(async move {
             // эндпоинт может вернуть конверт или «голый» массив — лояльный
             // десериализатор [`Pagination`] принимает обе формы (§2.2).
-            let builder = http.get(format!("{}galleries/popular", base_url));
-            let response = Self::send(&limiter, builder).await?;
+            let url = format!("{}galleries/popular", base_url);
+            let response = Self::send(&limiter, move || http.get(&url)).await?;
             Self::json(response).await
         }))
     }
@@ -263,8 +303,8 @@ impl MangaApi for NhentaiClient {
         let base_url = self.base_url.clone();
         let limiter = Arc::clone(&self.limiter);
         async_compat::Compat::new(Box::pin(async move {
-            let builder = http.get(format!("{}galleries/random", base_url));
-            let response = Self::send(&limiter, builder).await?;
+            let url = format!("{}galleries/random", base_url);
+            let response = Self::send(&limiter, move || http.get(&url)).await?;
             Self::json(response).await
         }))
     }
@@ -370,6 +410,8 @@ mod tests {
     }
 
     /// 429 + `Retry-After: 30` → `RateLimited` с записанным retry_after (§2.1).
+    /// Ожидание длиннее [`MAX_AUTO_RETRY_SECS`] — автоматического повтора нет,
+    /// ошибка возвращается сразу (тест не должен спать 30 секунд).
     #[tokio::test]
     async fn validate_key_rate_limited_with_retry_after() {
         let server = MockServer::start().await;
@@ -393,6 +435,7 @@ mod tests {
     }
 
     /// 429 без `Retry-After` → `RateLimited` с `retry_after = None`.
+    /// Без заголовка автоповтор невозможен (неизвестно, сколько ждать).
     #[tokio::test]
     async fn validate_key_rate_limited_without_retry_after() {
         let server = MockServer::start().await;
@@ -407,6 +450,66 @@ mod tests {
             matches!(result, Err(ApiError::RateLimited { retry_after: None })),
             "ожидался RateLimited без retry_after, получено {result:?}"
         );
+    }
+
+    /// 429 + короткий `Retry-After` → клиент выжидает заголовок и повторяет
+    /// запрос один раз; успех возвращается (§2.1: уважать `Retry-After`).
+    ///
+    /// Первый mock исчерпывается после одного срабатывания
+    /// (`up_to_n_times(1)`), второй (200 OK) принимает повтор — порядок
+    /// срабатывания в wiremock по регистрации.
+    #[tokio::test]
+    async fn rate_limited_auto_retries_once_and_succeeds() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/user/profile"))
+            .respond_with(
+                ResponseTemplate::new(429)
+                    .insert_header("retry-after", "1")
+                    .set_body_json(serde_json::json!({"error": "Too Many Requests"})),
+            )
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/user/profile"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({"username": "tester"})),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let result = client_at(&server.uri()).validate_key(&test_key()).await;
+        assert!(
+            matches!(result, Ok(true)),
+            "ожидался Ok(true) после автоповтора, получено {result:?}"
+        );
+    }
+
+    /// 429 + `Retry-After` выше потолка автоповтора → ошибка сразу, без
+    /// повторного запроса (долгое ожидание — забота пользователя, §2.1).
+    #[tokio::test]
+    async fn rate_limited_over_auto_retry_cap_is_not_retried() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/user/profile"))
+            .respond_with(
+                ResponseTemplate::new(429)
+                    .insert_header("retry-after", "6")
+                    .set_body_json(serde_json::json!({"error": "Too Many Requests"})),
+            )
+            .expect(1) // повтор не делается: сервера дёргают один раз
+            .mount(&server)
+            .await;
+
+        let result = client_at(&server.uri()).validate_key(&test_key()).await;
+        match result {
+            Err(ApiError::RateLimited { retry_after }) => {
+                assert_eq!(retry_after, Some(6));
+            }
+            other => panic!("ожидался RateLimited, получено {other:?}"),
+        }
     }
 
     /// Таймаут соединения → `Network` (reqwest-ошибка оборачивается целиком).

@@ -27,6 +27,9 @@ pub struct MockMangaApi {
     saved_keys: Mutex<Vec<String>>,
     /// Счётчик `random()`: детерминированное циклическое ID (тесты).
     random_ix: Arc<Mutex<u64>>,
+    /// Инъекция «ключ не принят»: контент-эндпоинты возвращают
+    /// [`ApiError::Unauthorized`] — ленивая валидация ключа (этап 6, §6).
+    unauthorized: Arc<Mutex<bool>>,
 }
 
 impl MockMangaApi {
@@ -52,6 +55,16 @@ impl MockMangaApi {
             .expect("saved_keys poisoned")
             .push(key.expose_secret().to_string());
     }
+
+    /// Включает/выключает инъекцию «ключ не принят сервисом» (401/403):
+    /// контент-эндпоинты ([`MangaApi::list_galleries`], [`MangaApi::search`],
+    /// [`MangaApi::gallery`]) возвращают [`ApiError::Unauthorized`].
+    ///
+    /// Для тестов ленивой валидации ключа (этап 6): экраны фиксируют
+    /// `Unauthorized` и возвращают пользователя на Onboarding.
+    pub fn set_unauthorized(&self, value: bool) {
+        *self.unauthorized.lock().expect("unauthorized poisoned") = value;
+    }
 }
 
 impl MangaApi for MockMangaApi {
@@ -64,7 +77,11 @@ impl MangaApi for MockMangaApi {
 
     fn list_galleries(&self, page: u32, per_page: Option<u32>) -> GalleryListFuture {
         let per_page = per_page.unwrap_or(25).max(1) as usize;
+        let unauthorized = Arc::clone(&self.unauthorized);
         async_compat::Compat::new(Box::pin(async move {
+            if *unauthorized.lock().expect("unauthorized poisoned") {
+                return Err(ApiError::Unauthorized("mock: ключ не принят".into()));
+            }
             let all = mock_galleries();
             let start = page.saturating_sub(1) as usize * per_page;
             let result: Vec<_> = all.into_iter().skip(start).take(per_page).collect();
@@ -79,7 +96,11 @@ impl MangaApi for MockMangaApi {
 
     fn search(&self, query: &str, page: u32) -> GalleryListFuture {
         let query = query.trim().to_lowercase();
+        let unauthorized = Arc::clone(&self.unauthorized);
         async_compat::Compat::new(Box::pin(async move {
+            if *unauthorized.lock().expect("unauthorized poisoned") {
+                return Err(ApiError::Unauthorized("mock: ключ не принят".into()));
+            }
             // Эндпоинт всегда отдаёт 25 на страницу — `per_page` не
             // отправляется (§2.2).
             let per_page = 25usize;
@@ -105,7 +126,13 @@ impl MangaApi for MockMangaApi {
     }
 
     fn gallery(&self, id: u64) -> GalleryFuture {
-        async_compat::Compat::new(Box::pin(async move { Ok(mock_gallery(id)) }))
+        let unauthorized = Arc::clone(&self.unauthorized);
+        async_compat::Compat::new(Box::pin(async move {
+            if *unauthorized.lock().expect("unauthorized poisoned") {
+                return Err(ApiError::Unauthorized("mock: ключ не принят".into()));
+            }
+            Ok(mock_gallery(id))
+        }))
     }
 
     fn popular(&self) -> GalleryListFuture {
@@ -275,5 +302,40 @@ mod tests {
                 .await
                 .unwrap()
         );
+    }
+
+    /// Инъекция «ключ не принят» (этап 6): контент-эндпоинты возвращают
+    /// `Unauthorized`, проверка ключа не затрагивается; сброс флага
+    /// возвращает обычное поведение.
+    #[tokio::test]
+    async fn unauthorized_hook_blocks_content_endpoints() {
+        let api = MockMangaApi::new();
+        api.set_unauthorized(true);
+
+        assert!(
+            matches!(
+                api.list_galleries(1, None).await,
+                Err(ApiError::Unauthorized(_))
+            ),
+            "list_galleries должен вернуть Unauthorized"
+        );
+        assert!(
+            matches!(api.search("test", 1).await, Err(ApiError::Unauthorized(_))),
+            "search должен вернуть Unauthorized"
+        );
+        assert!(
+            matches!(api.gallery(1).await, Err(ApiError::Unauthorized(_))),
+            "gallery должен вернуть Unauthorized"
+        );
+        // Проверка ключа — отдельный путь (её делает Onboarding).
+        assert!(
+            api.validate_key(&SecretString::from(MOCK_API_KEY.to_string()))
+                .await
+                .unwrap()
+        );
+
+        api.set_unauthorized(false);
+        assert!(api.list_galleries(1, None).await.is_ok());
+        assert!(api.gallery(1).await.is_ok());
     }
 }

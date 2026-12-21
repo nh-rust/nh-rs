@@ -5,12 +5,14 @@
 
 ## Текущее состояние
 
-Этап 5 (ридер и кэш изображений): к этапу 4 добавлен модуль `images/` —
-`ImageLoader` (память → диск → сеть, ротация зеркал `i1`–`i4`, `Semaphore(4)`,
-декодирование `image`, даунскейл `fast_image_resize`, RGBA→BGRA → `RenderImage`)
-и экран Reader (`ui/reader.rs`): нативный `gpui::list` с плейсхолдерами из
-`PageInfo.width/height`, предзагрузка 3 страниц, навигация Details → «Читать» →
-Reader → «Назад». Настройки, темы и полировка ядра — этап 6.
+Этап 6 (настройки и полировка ядра): ядро MVP завершено. Добавлены экран
+настроек (`ui/settings.rs`: тема, смена ключа, выход) и модуль палитры
+(`ui/theme.rs`: тёмная/светлая тема §9 в GPUI-глобали, смена без
+пересоздания экранов). Жизненный цикл ключа (§6): стартовое чтение keyring
+в `background_executor` (Boot → Library/Onboarding/StorageChoice) и ленивая
+валидация — 401/403 с контент-экрана удаляет ключ и возвращает на
+Onboarding. Клиент — автоповтор одного запроса при 429 с `Retry-After`
+(≤ 5 с). Теги, авторы, группы, фильтры и режимы чтения — этапы 7–8.
 
 ## Структура модулей
 
@@ -37,15 +39,22 @@ src/
                      NH_RS_IMAGE_HOSTS — переопределение зеркал
     cache.rs         ✅ MemoryCache (moka + байтовый лимит own accounting) и
                      DiskCache (cache_dir, SHA-256 от URL, temp + rename)
-  settings.rs        ✅ Settings/SecretBackend: toml-конфиг (без секретов), атомарная запись
+  settings.rs        ✅ Settings/SecretBackend/ThemeSetting: toml-конфиг (без
+                     секретов), атомарная запись
   ui/
     mod.rs           ✅
-    onboarding.rs    ✅ OnboardingView (ввод ключа), StorageChoiceView (выбор бэкенда)
-    library.rs       ✅ LibraryView + GalleryDelegate: каталог, поиск, пагинация (этап 3)
-    details.rs       ✅ DetailsView: страница тайтла (этап 3); «Читать» → Reader (этап 5)
+    onboarding.rs    ✅ OnboardingView (ввод ключа, уведомления), StorageChoiceView
+                     (выбор бэкенда)
+    library.rs       ✅ LibraryView + GalleryDelegate: каталог, поиск, пагинация
+                     (этап 3); кнопка «Настройки», флаг «ключ отклонён» (этап 6)
+    details.rs       ✅ DetailsView: страница тайтла (этап 3); «Читать» → Reader
+                     (этап 5); флаг «ключ отклонён» (этап 6)
     reader.rs        ✅ ReaderView: виртуализированный список (gpui::list +
                      ListState), плейсхолдеры по PageInfo, предзагрузка 3
                      страниц, «Назад»/«Повторить» (этап 5)
+    settings.rs      ✅ SettingsView: тема, смена ключа, выход (этап 6)
+    theme.rs         ✅ Palette (§9): тёмная/светлая тема в GPUI-глобали
+                     (set_palette/current_palette), экраны читают в render
     components.rs    🚧 общие виджеты
 ```
 
@@ -57,14 +66,18 @@ src/
 - Работа с ключом — только через `secrets::SecretStore`; единственное место `expose_secret()`
   для построения заголовка/записи — `api::AuthenticatedClient` и бэкенды хранилища.
 
-## Экраны и навигация (этапы 2–5) ✅
+## Экраны и навигация (этапы 2–6) ✅
 
 ```mermaid
 flowchart TD
-  START[Старт] -->|settings.toml: secret_backend| OB[Onboarding: ввод ключа]
-  OB -->|ключ валиден + сохранён| LIB[Library: каталог,\nпоиск, пагинация]
-  OB -->|хранилище недоступно| CHOICE[Выбор хранилища §6.2]
-  CHOICE -->|Повторить| OB
+  START[Старт] -->|secret_backend = keyring| BOOT[Boot: чтение keyring\nв background_executor]
+  START -->|session / passphrase_file| OB[Onboarding: ввод ключа]
+  BOOT -->|ключ найден| LIB[Library: каталог,\nпоиск, пагинация]
+  BOOT -->|записи нет| OB
+  BOOT -->|хранилище недоступно| CHOICE[Выбор хранилища §6.2]
+  OB -->|ключ валиден + сохранён| LIB
+  OB -->|хранилище недоступно| CHOICE
+  CHOICE -->|Повторить\nkeyring| BOOT
   CHOICE -->|Зашифрованный файл\nтолько Linux| OB2[Onboarding с passphrase_file:\nключ + фраза дважды]
   CHOICE -->|Не сохранять| OB3[Onboarding с session]
   OB2 -->|settings.toml: passphrase_file| OB
@@ -73,20 +86,45 @@ flowchart TD
   DET -->|«Читать»\nесли есть страницы| READER[Reader: прокрутка страниц]
   READER -->|«Назад»| DET
   DET -->|кнопка «Назад»| LIB
+  LIB -->|кнопка «Настройки»| SET[Settings: тема,\nсмена ключа, выход]
+  SET -->|«Назад»| LIB
+  SET -->|Сменить ключ / Выйти| OB
+  LIB -.->|401/403\nленивая валидация| OB
+  DET -.->|401/403\nленивая валидация| OB
 ```
 
 Корневой вид `AppView` (main.rs) наблюдает за сущностями экранов через `cx.observe`:
 
+- стартовый Boot: keyring-бэкенд → `secrets::read_keyring_key()` в
+  `background_executor` (§6 шаг 2): ключ найден → Library (валидация ленивая),
+  `NoEntry` → Onboarding, ошибка хранилища → StorageChoice;
 - `OnboardingView` сообщил `StorageUnavailable` → экран выбора хранилища;
 - `OnboardingView` сообщил `KeySaved` → экран Library;
 - `StorageChoiceView` зафиксировал `choice` → `apply_backend`: запись `secret_backend`
   в `settings.toml`, пересоздание `OnboardingView` с новым бэкендом (API не меняется —
-  бэкенд влияет только на хранение ключа);
+  бэкенд влияет только на хранение ключа); `choice = keyring` («Повторить», §6.2) —
+  повторный опрос хранилища через Boot;
 - `DetailsView` зафиксировал «Назад» → экран Library;
 - `DetailsView` зафиксировал «Читать» (флаг `read`, галерея загружена и есть
   страницы) → `open_reader`: экран Reader (этап 5);
 - `ReaderView` зафиксировал «Назад» → экран Details (сущность Reader
-  освобождается — незавершённые загрузки становятся no-op).
+  освобождается — незавершённые загрузки становятся no-op);
+- `LibraryView` зафиксировал запрос настроек → экран Settings (этап 6);
+- `SettingsView` зафиксировал выбор темы → `apply_theme` (запись в `settings.toml` +
+  палитра в глобаль + `gpui_component::Theme::change`, экраны не пересоздаются);
+  «Сменить ключ»/«Выйти» → пересоздание Onboarding (при выходе ключ удаляется
+  через `secrets::delete_stored_key` в фоне).
+
+Ленивая валидация ключа (§6, этап 6): контент-эндпоинты (каталог/поиск/детали)
+при 401/403 поднимают флаг `key_rejected` (`GalleryDelegate`, `DetailsView`);
+`AppView` наблюдает за флагами, удаляет ключ согласно бэкенду (в фоне) и
+возвращает пользователя на Onboarding с уведомлением. В мок-режиме поведение
+инжектируется через `MockMangaApi::set_unauthorized`.
+
+Тема (§9, этап 6): `ui/theme.rs` хранит палитры dark/light в GPUI-глобали;
+экраны читают палитру в `render` (`current_palette(cx)`), поэтому смена темы —
+это запись в `settings.toml`, обновление глобали и `Theme::change` (перерисовывает
+все окна). Тема из настроек применяется в `main` до открытия окна.
 
 Открытие галереи — через `cx.subscribe` на `ListState`: `ListEvent::Confirm(ix)` →
 `GalleryDelegate::gallery_at(ix.row)` (индекс текущей страницы) → Details. С этапа 4

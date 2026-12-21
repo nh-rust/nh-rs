@@ -27,6 +27,7 @@ use gpui_component::{h_flex, v_flex};
 
 use crate::api::models::{GalleryListItem, Pagination};
 use crate::api::{ApiError, ApiHandle};
+use crate::ui::theme::current_palette;
 
 /// Высота строки списка галерей (px). Все элементы должны быть одной высоты.
 const ROW_HEIGHT: Pixels = px(56.);
@@ -58,6 +59,10 @@ pub struct GalleryDelegate {
     loading: bool,
     /// Ошибка последнего запроса (для шапки экрана).
     error: Option<ApiError>,
+    /// Сервер отклонил ключ (401/403): ленивая валидация (§6, этап 6).
+    /// AppView забирает флаг через [`take_key_rejected`](Self::take_key_rejected)
+    /// и возвращает пользователя на Onboarding.
+    key_rejected: bool,
 }
 
 impl GalleryDelegate {
@@ -73,6 +78,7 @@ impl GalleryDelegate {
             generation: 0,
             loading: false,
             error: None,
+            key_rejected: false,
         }
     }
 
@@ -136,9 +142,21 @@ impl GalleryDelegate {
     }
 
     /// Фиксирует ошибку последнего запроса.
+    ///
+    /// 401/403 дополнительно поднимает флаг [`key_rejected`](Self::key_rejected)
+    /// — ленивая валидация ключа (§6, этап 6): AppView удалит ключ и вернёт
+    /// пользователя на Onboarding.
     pub fn set_error(&mut self, error: ApiError) {
         self.loading = false;
+        if matches!(error, ApiError::Unauthorized(_)) {
+            self.key_rejected = true;
+        }
         self.error = Some(error);
+    }
+
+    /// Забирает флаг «ключ отклонён сервисом» (AppView).
+    pub fn take_key_rejected(&mut self) -> bool {
+        std::mem::take(&mut self.key_rejected)
     }
 
     /// Запускает загрузку текущего запроса и страницы (поиск или пагинация).
@@ -268,9 +286,14 @@ impl ListDelegate for GalleryDelegate {
 /// Экран Library: список галерей с поиском и пагинацией.
 ///
 /// Открытие галереи (клик / Enter) эмитит `ListEvent::Confirm` из состояния
-/// списка; AppView подписан на события и навигирует в Details.
+/// списка; AppView подписан на события и навигирует в Details. Кнопка
+/// «Настройки» фиксирует [`settings_requested`](Self::settings_requested);
+/// AppView наблюдает за сущностью и открывает экран настроек (этап 6).
 pub struct LibraryView {
     list: Entity<ListState<GalleryDelegate>>,
+    /// Запрошено открытие настроек (AppView забирает через
+    /// `take_settings_request`).
+    settings_requested: bool,
 }
 
 impl LibraryView {
@@ -286,7 +309,10 @@ impl LibraryView {
                 .searchable(true)
                 .selectable(true)
         });
-        let view = Self { list };
+        let view = Self {
+            list,
+            settings_requested: false,
+        };
         // Первичная загрузка: первая страница каталога (пустой запрос).
         view.list
             .update(cx, |list, cx| list.delegate_mut().fetch(cx))
@@ -297,6 +323,11 @@ impl LibraryView {
     /// Ссылка на состояние списка (для подписки на `ListEvent`).
     pub fn list(&self) -> &Entity<ListState<GalleryDelegate>> {
         &self.list
+    }
+
+    /// Забирает запрос открытия настроек (AppView).
+    pub fn take_settings_request(&mut self) -> bool {
+        std::mem::take(&mut self.settings_requested)
     }
 
     /// Переключает страницу списка: обновляет делегат и перезагружает данные.
@@ -333,6 +364,7 @@ impl Render for LibraryView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Всё читаем в локальные значения: цепочка билдера с временными
         // заимствованиями и `cx.listener` конфликтует по заимствованию.
+        let palette = current_palette(cx);
         let (shown, total, page, pages, loading, can_prev, can_next, error) = {
             let delegate = self.list.read(cx).delegate();
             (
@@ -348,7 +380,24 @@ impl Render for LibraryView {
         };
 
         let mut header = v_flex()
-            .child(div().p_4().text_lg().child("Каталог"))
+            .child(
+                h_flex()
+                    .p_4()
+                    .items_center()
+                    .gap_2()
+                    .child(div().text_lg().child("Каталог"))
+                    // Прокладка: кнопка «Настройки» прижимается к правому краю.
+                    .child(div().flex_1())
+                    .child(
+                        // Настройки (этап 6): тема, смена ключа, выход.
+                        Button::new("library-settings")
+                            .label("Настройки")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.settings_requested = true;
+                                cx.notify();
+                            })),
+                    ),
+            )
             .child(div().px_4().text_sm().child(match total {
                 Some(total) => format!("Показано {shown} из {total}"),
                 None => format!("Показано {shown}"),
@@ -361,7 +410,7 @@ impl Render for LibraryView {
                     .py_2()
                     .gap_2()
                     .items_center()
-                    .child(div().text_sm().text_color(rgb(0xFF4D4Du32)).child(message))
+                    .child(div().text_sm().text_color(palette.error).child(message))
                     .child(
                         Button::new("library-retry")
                             .label("Повторить")
@@ -409,6 +458,7 @@ mod tests {
     // Точечный импорт: `use super::*` тянет макросы GPUI и упирается в
     // recursion limit при развёртке `#[test]`.
     use super::GalleryDelegate;
+    use crate::api::ApiError;
     use crate::api::mock::{MockMangaApi, mock_galleries};
     use crate::api::models::Pagination;
     use std::sync::Arc;
@@ -474,5 +524,31 @@ mod tests {
         // Вторая страница — другие элементы.
         let first = delegate.gallery_at(0).expect("row 0").id;
         assert_eq!(first, 1);
+    }
+
+    /// 401/403 поднимает флаг «ключ отклонён» (ленивая валидация, этап 6);
+    /// флаг забирается один раз; прочие ошибки его не поднимают.
+    #[test]
+    fn unauthorized_error_raises_key_rejected_flag() {
+        let mut delegate = delegate();
+
+        delegate.set_error(ApiError::Unauthorized("неверный ключ".into()));
+        assert!(
+            delegate.take_key_rejected(),
+            "401/403 должен поднять флаг key_rejected"
+        );
+        assert!(
+            !delegate.take_key_rejected(),
+            "флаг забирается один раз (take)"
+        );
+
+        delegate.set_error(ApiError::Http {
+            status: 500,
+            message: "ошибка сервера".into(),
+        });
+        assert!(
+            !delegate.take_key_rejected(),
+            "прочие ошибки флаг не поднимают"
+        );
     }
 }

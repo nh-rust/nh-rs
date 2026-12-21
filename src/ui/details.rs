@@ -19,6 +19,7 @@ use gpui_component::v_flex;
 
 use crate::api::models::Gallery;
 use crate::api::{ApiError, ApiHandle};
+use crate::ui::theme::current_palette;
 
 /// Состояние экрана деталей.
 enum DetailsState {
@@ -40,6 +41,10 @@ pub struct DetailsView {
     back: bool,
     /// Запрошено открытие ридера (AppView забирает через `take_read`).
     read: bool,
+    /// Сервер отклонил ключ (401/403): ленивая валидация (§6, этап 6).
+    /// AppView забирает флаг через [`take_key_rejected`](Self::take_key_rejected)
+    /// и возвращает пользователя на Onboarding.
+    key_rejected: bool,
 }
 
 impl DetailsView {
@@ -51,6 +56,7 @@ impl DetailsView {
             state: DetailsState::Loading,
             back: false,
             read: false,
+            key_rejected: false,
         };
         view.fetch(cx);
         view
@@ -71,6 +77,11 @@ impl DetailsView {
                 }
                 Err(err) => {
                     this.update(cx, |view, cx| {
+                        // Ленивая валидация ключа (§6, этап 6): 401/403 —
+                        // AppView удалит ключ и вернёт на Onboarding.
+                        if matches!(err, ApiError::Unauthorized(_)) {
+                            view.key_rejected = true;
+                        }
                         view.state = DetailsState::Err(err);
                         cx.notify();
                     })
@@ -108,6 +119,11 @@ impl DetailsView {
         std::mem::take(&mut self.read)
     }
 
+    /// Забирает флаг «ключ отклонён сервисом» (AppView).
+    pub fn take_key_rejected(&mut self) -> bool {
+        std::mem::take(&mut self.key_rejected)
+    }
+
     /// Загруженная галерея для ридера (None, если ещё не загружена или
     /// ошибка — кнопка «Читать» в этом случае не показывается).
     pub fn loaded_gallery(&self) -> Option<Gallery> {
@@ -120,6 +136,7 @@ impl DetailsView {
 
 impl Render for DetailsView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = current_palette(cx);
         let mut view = v_flex().size_full().p_4().gap_3();
 
         match &self.state {
@@ -129,7 +146,7 @@ impl Render for DetailsView {
             DetailsState::Err(err) => {
                 let message = err.user_message();
                 view = view
-                    .child(div().text_sm().text_color(rgb(0xFF4D4Du32)).child(message))
+                    .child(div().text_sm().text_color(palette.error).child(message))
                     .child(
                         Button::new("details-retry")
                             .label("Повторить")
