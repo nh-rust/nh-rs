@@ -7,6 +7,7 @@
 //! `thumbnail`, `tags` и `pages`. Все необязательные поля — `Option` или
 //! `#[serde(default)]`: сервис может дополнять схемы, клиент не должен падать.
 
+use std::fmt;
 use std::marker::PhantomData;
 
 use serde::de::{MapAccess, SeqAccess, Visitor};
@@ -241,6 +242,74 @@ pub struct Tag {
     pub description: Option<String>,
 }
 
+/// Тип тега (`GET /tags/{type}`, этап 7a).
+///
+/// Значения сериализуются lowercase — как в URL-пути и в поле `type`
+/// ответов сервиса. [`TagType::ALL`] — порядок вкладок экрана «Теги».
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TagType {
+    /// Контент-тег.
+    Tag,
+    /// Автор (artist).
+    Artist,
+    /// Пародия (parody) — оригинальное произведение.
+    Parody,
+    /// Категория (category).
+    Category,
+    /// Язык (language).
+    Language,
+    /// Группа (group) — сканлейт-группа.
+    Group,
+    /// Персонаж (character).
+    Character,
+}
+
+impl TagType {
+    /// Все типы в порядке отображения (вкладки экрана «Теги»).
+    pub const ALL: [TagType; 7] = [
+        TagType::Tag,
+        TagType::Artist,
+        TagType::Group,
+        TagType::Parody,
+        TagType::Character,
+        TagType::Category,
+        TagType::Language,
+    ];
+
+    /// Значение для URL-пути (`GET /tags/{type}`).
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            TagType::Tag => "tag",
+            TagType::Artist => "artist",
+            TagType::Parody => "parody",
+            TagType::Category => "category",
+            TagType::Language => "language",
+            TagType::Group => "group",
+            TagType::Character => "character",
+        }
+    }
+
+    /// Русская подпись для UI (вкладки экрана «Теги»).
+    pub fn label_ru(&self) -> &'static str {
+        match self {
+            TagType::Tag => "Теги",
+            TagType::Artist => "Авторы",
+            TagType::Group => "Группы",
+            TagType::Parody => "Пародии",
+            TagType::Character => "Персонажи",
+            TagType::Category => "Категории",
+            TagType::Language => "Языки",
+        }
+    }
+}
+
+impl fmt::Display for TagType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// Страница галереи в деталях (`pages[]`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PageInfo {
@@ -387,5 +456,42 @@ mod tests {
         assert_eq!(item.display_title(), "Японское");
         item.japanese_title = None;
         assert_eq!(item.display_title(), "000000001");
+    }
+
+    /// `TagType`: значения сериализуются lowercase — как в URL-пути
+    /// `GET /tags/{type}` и в поле `type` ответов сервиса.
+    #[test]
+    fn tag_type_serde_lowercase() {
+        for (tag_type, expected) in [
+            (TagType::Tag, "tag"),
+            (TagType::Artist, "artist"),
+            (TagType::Parody, "parody"),
+            (TagType::Category, "category"),
+            (TagType::Language, "language"),
+            (TagType::Group, "group"),
+            (TagType::Character, "character"),
+        ] {
+            assert_eq!(tag_type.as_str(), expected);
+            assert_eq!(
+                serde_json::to_string(&tag_type).unwrap(),
+                format!("\"{expected}\"")
+            );
+            let parsed: TagType = serde_json::from_str(&format!("\"{expected}\"")).unwrap();
+            assert_eq!(parsed, tag_type);
+        }
+        assert_eq!(TagType::ALL.len(), 7);
+    }
+
+    /// Поле `type` тега в живом ответе — строка; [`Tag`] лоялен к любому
+    /// значению (неизвестный тип не роняет десериализацию).
+    #[test]
+    fn tag_deserializes_live_shape() {
+        let json = r#"{"id":49126,"type":"artist","name":"fixture","slug":"fixture","count":12}"#;
+        let tag: Tag = serde_json::from_str(json).unwrap();
+        assert_eq!(tag.tag_type, "artist");
+        assert_eq!(tag.count, 12);
+        // `url`/`description` в живых ответах встречаются не всегда.
+        assert!(tag.url.is_empty());
+        assert!(tag.description.is_none());
     }
 }

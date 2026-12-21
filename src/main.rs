@@ -1,13 +1,18 @@
 //! nh-rs — desktop manga viewer for the nhentai API (Rust + GPUI).
 //!
-//! Этап 6: полировка ядра (§6, §9 `AGENTS.md`). Экраны (§3):
+//! Этап 7a: теги и навигация (§3, §12 `AGENTS.md`). Экраны:
 //! - Onboarding (§6/§6.2): ввод API-ключа, проверка `GET /user/profile`,
 //!   выбор хранилища при ошибке keyring, уведомления («ключ не принят
 //!   сервисом», «вы вышли», смена ключа);
-//! - Library: каталог (`GET /galleries`) и поиск (`GET /search`) через
-//!   [`MangaApi`](crate::api::MangaApi) с серверной пагинацией; кнопка
-//!   «Настройки»;
-//! - Details: страница тайтла (`GET /galleries/{id}`) и вход в ридер;
+//! - Library: каталог (`GET /galleries`), поиск (`GET /search`) и режим
+//!   «по тегу» (`GET /galleries/tagged`, этап 7a) через
+//!   [`MangaApi`](crate::api::MangaApi) с серверной пагинацией; кнопки
+//!   «Теги» и «Настройки»;
+//! - Tags (этап 7a): списки тегов `GET /tags/{type}` — теги, авторы,
+//!   группы, паралели, персонажи, категории, языки; клик по тегу открывает
+//!   галереи с тегом;
+//! - Details: страница тайтла (`GET /galleries/{id}`), кликабельные теги,
+//!   вход в ридер;
 //! - Reader: чтение галереи — страницы грузятся [`ImageLoader`]
 //!   (кэш память → диск → сеть, ротация зеркал i1–i4), виртуализированный
 //!   список с плейсхолдерами нужной высоты и предзагрузкой (§8);
@@ -50,7 +55,7 @@ mod ui;
 use crate::api::ApiHandle;
 use crate::api::client::NhentaiClient;
 use crate::api::mock::MockMangaApi;
-use crate::api::models::{Gallery, GalleryListItem};
+use crate::api::models::{Gallery, GalleryListItem, Tag};
 use crate::images::{DEFAULT_MEMORY_LIMIT_BYTES, ImageLoader, ImageLoaderHandle};
 use crate::settings::{SecretBackend, Settings, ThemeSetting};
 use crate::ui::details::DetailsView;
@@ -58,6 +63,7 @@ use crate::ui::library::LibraryView;
 use crate::ui::onboarding::{OnboardingOutcome, OnboardingView, StorageChoiceView};
 use crate::ui::reader::ReaderView;
 use crate::ui::settings::SettingsView;
+use crate::ui::tags::TagsView;
 use crate::ui::theme::{Palette, set_palette};
 
 /// Корневой вид приложения: переключает экраны приложения.
@@ -73,15 +79,20 @@ struct AppView {
     storage_choice: Entity<StorageChoiceView>,
     /// Экран каталога (создаётся при первом показе, окно нужно ListState).
     library: Option<Entity<LibraryView>>,
+    /// Тег для режима «по тегу» (этап 7a): при следующем показе Library
+    /// создаётся через [`LibraryView::tagged`] и сбрасывается.
+    pending_tag: Option<Tag>,
     /// Экран деталей (создаётся при открытии галереи).
     details: Option<Entity<DetailsView>>,
     /// Экран ридера (создаётся при открытии «Читать», этап 5).
     reader: Option<Entity<ReaderView>>,
     /// Экран настроек (создаётся по кнопке «Настройки», этап 6).
     settings: Option<Entity<SettingsView>>,
+    /// Экран «Теги» (создаётся по кнопке «Теги», этап 7a).
+    tags: Option<Entity<TagsView>>,
 }
 
-/// Экраны приложения (этапы 2–6).
+/// Экраны приложения (этапы 2–7).
 enum Screen {
     /// Стартовое чтение ключа из keyring (§6 шаг 2).
     Boot,
@@ -89,7 +100,7 @@ enum Screen {
     Onboarding,
     /// Выбор хранилища при ошибке keyring (§6.2).
     StorageChoice,
-    /// Каталог галерей (этап 3).
+    /// Каталог галерей (этап 3); режим «по тегу» — этап 7a.
     Library,
     /// Страница тайтла (этап 3).
     Details,
@@ -97,6 +108,8 @@ enum Screen {
     Reader,
     /// Настройки: тема, смена ключа, выход (этап 6).
     Settings,
+    /// Теги: авторы, группы, теги и т. п. (этап 7a).
+    Tags,
 }
 
 impl AppView {
@@ -121,9 +134,11 @@ impl AppView {
             onboarding,
             storage_choice,
             library: None,
+            pending_tag: None,
             details: None,
             reader: None,
             settings: None,
+            tags: None,
         };
         // Стартовая проверка (§6 шаг 2): только keyring-бэкенд опрашивает
         // хранилище (блокирующий D-Bus / Credential Manager →
@@ -262,6 +277,11 @@ impl AppView {
             cx.notify();
             return;
         }
+        // Клик по тегу (этап 7a): открыть галереи с этим тегом.
+        if let Some(tag) = entity.update(cx, |view, _| view.take_tag_clicked()) {
+            this.open_tagged_library(tag, cx);
+            return;
+        }
         if entity.read(cx).read_requested() {
             entity.update(cx, |view, _| {
                 view.take_read();
@@ -291,7 +311,7 @@ impl AppView {
         );
     }
 
-    /// Library сообщил запрос настроек (кнопка «Настройки», этап 6).
+    /// Library сообщил запрос настроек или экрана «Теги» (этап 6/7a).
     fn on_library_notify(
         this: &mut AppView,
         _entity: Entity<LibraryView>,
@@ -303,6 +323,14 @@ impl AppView {
             .is_some_and(|library| library.update(cx, |view, _| view.take_settings_request()));
         if requested {
             this.open_settings(cx);
+            return;
+        }
+        let tags_requested = this
+            .library
+            .as_ref()
+            .is_some_and(|library| library.update(cx, |view, _| view.take_tags_request()));
+        if tags_requested {
+            this.open_tags(cx);
         }
     }
 
@@ -326,6 +354,46 @@ impl AppView {
         cx.observe(&settings, Self::on_settings_notify).detach();
         self.settings = Some(settings);
         self.screen = Screen::Settings;
+        cx.notify();
+    }
+
+    /// Открывает экран «Теги» (этап 7a): авторы, группы, теги и т. п.
+    fn open_tags(&mut self, cx: &mut Context<Self>) {
+        let tags = cx.new(|cx| TagsView::new(self.api.clone(), cx));
+        cx.observe(&tags, Self::on_tags_notify).detach();
+        self.tags = Some(tags);
+        self.screen = Screen::Tags;
+        cx.notify();
+    }
+
+    /// «Теги» сообщил действие: выбор тега / возврат / отклонённый ключ.
+    fn on_tags_notify(this: &mut AppView, entity: Entity<TagsView>, cx: &mut Context<AppView>) {
+        if entity.update(cx, |view, _| view.take_key_rejected()) {
+            this.on_key_rejected(cx);
+            return;
+        }
+        // Клик по тегу → галереи с тегом (этап 7a).
+        if let Some(tag) = entity.update(cx, |view, _| view.take_tag_selected()) {
+            this.open_tagged_library(tag, cx);
+            return;
+        }
+        if entity.update(cx, |view, _| view.take_back()) {
+            this.screen = if this.library.is_some() {
+                Screen::Library
+            } else {
+                Screen::Onboarding
+            };
+            cx.notify();
+        }
+    }
+
+    /// Открывает Library в режиме «по тегу» (этап 7a): галереи с тегом
+    /// (`GET /galleries/tagged`). Текущий экран каталога сбрасывается —
+    /// «Назад» из деталей вернётся к списку по тегу.
+    fn open_tagged_library(&mut self, tag: Tag, cx: &mut Context<Self>) {
+        self.pending_tag = Some(tag);
+        self.library = None;
+        self.screen = Screen::Library;
         cx.notify();
     }
 
@@ -483,8 +551,15 @@ impl Render for AppView {
             Screen::Library => {
                 // ListState требует `&mut Window` — создаём лениво при первом показе.
                 if self.library.is_none() {
-                    let library = cx.new(|cx| LibraryView::new(window, cx, self.api.clone()));
-                    // Кнопка «Настройки» (этап 6) → экран настроек.
+                    // Режим «по тегу» (этап 7a): выбран тег → список галерей
+                    // с тегом; флаг сбрасывается после создания.
+                    let tag = self.pending_tag.take();
+                    let api = self.api.clone();
+                    let library = cx.new(|cx| match tag {
+                        Some(tag) => LibraryView::tagged(window, cx, api, tag),
+                        None => LibraryView::new(window, cx, api),
+                    });
+                    // Кнопки «Теги» / «Настройки» (этап 6/7a).
                     cx.observe(&library, Self::on_library_notify).detach();
                     // Открытие галереи (клик/Enter) → экран Details.
                     let list = library.read(cx).list().clone();
@@ -506,6 +581,9 @@ impl Render for AppView {
             Screen::Settings => div()
                 .size_full()
                 .child(self.settings.clone().expect("settings set")),
+            Screen::Tags => div()
+                .size_full()
+                .child(self.tags.clone().expect("tags set")),
         }
     }
 }

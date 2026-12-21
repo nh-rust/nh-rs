@@ -11,14 +11,26 @@ use secrecy::{ExposeSecret, SecretString};
 use super::error::ApiError;
 use super::models::{
     Gallery, GalleryListItem, GalleryTitle, ImageInfo, PageInfo, Pagination, RandomGallery, Tag,
+    TagType,
 };
-use super::{GalleryFuture, GalleryListFuture, MangaApi, RandomGalleryFuture, ValidateKeyFuture};
+use super::{
+    GalleryFuture, GalleryListFuture, MangaApi, RandomGalleryFuture, TagListFuture,
+    ValidateKeyFuture,
+};
 
 /// Ключ, который принимает mock (тестовый, не настоящий).
 pub const MOCK_API_KEY: &str = "mock-api-key";
 
 /// Число мок-галерей (пагинация по 25 — как в реальном API: две страницы).
 pub const MOCK_GALLERY_COUNT: u64 = 30;
+
+/// Число мок-тегов на тип (пагинация по 25 — две страницы).
+pub const MOCK_TAG_COUNT: u64 = 30;
+
+/// База ID мок-тегов: галереи мок-каталога получают теги
+/// `MOCK_TAG_ID_BASE + (id % MOCK_TAG_COUNT)` — клик по любому мок-тегу
+/// возвращает непустой список галерей (тест навигации «тег → галереи»).
+pub const MOCK_TAG_ID_BASE: u64 = 1001;
 
 /// Mock-клиент API с настраиваемым поведением проверки ключа.
 #[derive(Default)]
@@ -58,7 +70,9 @@ impl MockMangaApi {
 
     /// Включает/выключает инъекцию «ключ не принят сервисом» (401/403):
     /// контент-эндпоинты ([`MangaApi::list_galleries`], [`MangaApi::search`],
-    /// [`MangaApi::gallery`]) возвращают [`ApiError::Unauthorized`].
+    /// [`MangaApi::gallery`], [`MangaApi::list_tags`],
+    /// [`MangaApi::tagged_galleries`]) возвращают
+    /// [`ApiError::Unauthorized`].
     ///
     /// Для тестов ленивой валидации ключа (этап 6): экраны фиксируют
     /// `Unauthorized` и возвращают пользователя на Onboarding.
@@ -161,6 +175,55 @@ impl MangaApi for MockMangaApi {
             Ok(RandomGallery { id: *ix })
         }))
     }
+
+    fn list_tags(&self, tag_type: TagType, page: u32, per_page: Option<u32>) -> TagListFuture {
+        let per_page = per_page.unwrap_or(25).max(1) as usize;
+        let unauthorized = Arc::clone(&self.unauthorized);
+        async_compat::Compat::new(Box::pin(async move {
+            if *unauthorized.lock().expect("unauthorized poisoned") {
+                return Err(ApiError::Unauthorized("mock: ключ не принят".into()));
+            }
+            let all = mock_tags(tag_type);
+            let start = page.saturating_sub(1) as usize * per_page;
+            let result: Vec<_> = all.into_iter().skip(start).take(per_page).collect();
+            Ok(Pagination {
+                result,
+                num_pages: Some(MOCK_TAG_COUNT.div_ceil(per_page as u64) as u32),
+                per_page: Some(per_page as u32),
+                total: Some(MOCK_TAG_COUNT),
+            })
+        }))
+    }
+
+    fn tagged_galleries(&self, tag_id: u64, page: u32, per_page: Option<u32>) -> GalleryListFuture {
+        let per_page = per_page.unwrap_or(25).max(1) as usize;
+        let unauthorized = Arc::clone(&self.unauthorized);
+        async_compat::Compat::new(Box::pin(async move {
+            if *unauthorized.lock().expect("unauthorized poisoned") {
+                return Err(ApiError::Unauthorized("mock: ключ не принят".into()));
+            }
+            // Галереи мок-каталога несут детерминированные теги
+            // `MOCK_TAG_ID_BASE + (id % MOCK_TAG_COUNT)` — фильтр по `tag_id`.
+            let matched: Vec<_> = mock_galleries()
+                .into_iter()
+                .filter(|item| item.tag_ids.contains(&tag_id))
+                .collect();
+            let total = matched.len() as u64;
+            let num_pages = if total == 0 {
+                1
+            } else {
+                total.div_ceil(per_page as u64) as u32
+            };
+            let start = page.saturating_sub(1) as usize * per_page;
+            let result: Vec<_> = matched.into_iter().skip(start).take(per_page).collect();
+            Ok(Pagination {
+                result,
+                num_pages: Some(num_pages),
+                per_page: Some(per_page as u32),
+                total: Some(total),
+            })
+        }))
+    }
 }
 
 /// Синхронная проверка ключа (тесты UI-логики без GPUI-исполнителя).
@@ -175,6 +238,10 @@ pub fn validate_key_sync(_api: &MockMangaApi, key: &SecretString) -> Result<bool
 /// Мок-галереи для экранов Library/Details: 30 нейтральных записей
 /// (пагинация по 25 — как в реальном API: две страницы). Контента реального
 /// сервиса нет (раздел 16 `AGENTS.md`).
+///
+/// Каждая галерея несёт два детерминированных мок-тега
+/// (`MOCK_TAG_ID_BASE + (id % MOCK_TAG_COUNT)` и сдвинутый на 15) — клик по
+/// мок-тегу на экране «Теги» возвращает непустой список галерей.
 pub fn mock_galleries() -> Vec<GalleryListItem> {
     (1..=MOCK_GALLERY_COUNT)
         .map(|id| GalleryListItem {
@@ -187,8 +254,32 @@ pub fn mock_galleries() -> Vec<GalleryListItem> {
             thumbnail_height: Some(356),
             num_pages: 2,
             num_favorites: 2,
-            tag_ids: vec![2937, 17249],
+            tag_ids: vec![
+                2937,
+                17249,
+                MOCK_TAG_ID_BASE + (id % MOCK_TAG_COUNT),
+                MOCK_TAG_ID_BASE + ((id + 14) % MOCK_TAG_COUNT),
+            ],
             blacklisted: false,
+        })
+        .collect()
+}
+
+/// Мок-теги одного типа: 30 нейтральных записей (пагинация по 25 — две
+/// страницы). Данные выдуманные — контента реального сервиса нет.
+pub fn mock_tags(tag_type: TagType) -> Vec<Tag> {
+    (1..=MOCK_TAG_COUNT)
+        .map(|id| {
+            let tag_id = MOCK_TAG_ID_BASE + (id - 1);
+            Tag {
+                id: tag_id,
+                tag_type: tag_type.as_str().to_string(),
+                name: format!("{} {} (mock)", tag_type.label_ru(), id),
+                slug: format!("{}-{}", tag_type.as_str(), id),
+                url: format!("/tags/{}/{}", tag_type.as_str(), id),
+                count: (id * 7) % 100 + 1,
+                description: None,
+            }
         })
         .collect()
 }
@@ -289,6 +380,49 @@ mod tests {
         assert!((1..=MOCK_GALLERY_COUNT).contains(&first));
     }
 
+    /// Список тегов: пагинация и соответствие типа (этап 7a).
+    #[tokio::test]
+    async fn mock_list_tags_paginates() {
+        let api = MockMangaApi::new();
+        let page1 = api.list_tags(TagType::Artist, 1, None).await.unwrap();
+        assert_eq!(page1.result.len(), 25);
+        assert_eq!(page1.num_pages, Some(2));
+        assert_eq!(page1.total, Some(MOCK_TAG_COUNT));
+        assert!(
+            page1.result.iter().all(|tag| tag.tag_type == "artist"),
+            "все теги должны быть запрошенного типа"
+        );
+
+        let page2 = api.list_tags(TagType::Artist, 2, None).await.unwrap();
+        assert_eq!(page2.result.len(), 5);
+        assert_eq!(page2.result[0].id, MOCK_TAG_ID_BASE + 25);
+    }
+
+    /// Галереи по тегу: фильтр по `tag_id` (этап 7a). Мок-галереи несут
+    /// детерминированные теги — каждый мок-тег даёт непустой список.
+    #[tokio::test]
+    async fn mock_tagged_galleries_filters_by_tag() {
+        let api = MockMangaApi::new();
+        for tag in mock_tags(TagType::Tag) {
+            let page = api.tagged_galleries(tag.id, 1, None).await.unwrap();
+            assert!(
+                !page.result.is_empty(),
+                "тег {} должен давать непустой список",
+                tag.id
+            );
+            assert!(
+                page.result
+                    .iter()
+                    .all(|item| item.tag_ids.contains(&tag.id)),
+            );
+        }
+
+        // Неизвестный тег — пустой список (но без ошибки).
+        let empty = api.tagged_galleries(999_999, 1, None).await.unwrap();
+        assert!(empty.result.is_empty());
+        assert_eq!(empty.total, Some(0));
+    }
+
     #[tokio::test]
     async fn mock_key_validation() {
         let api = MockMangaApi::new();
@@ -327,6 +461,20 @@ mod tests {
             matches!(api.gallery(1).await, Err(ApiError::Unauthorized(_))),
             "gallery должен вернуть Unauthorized"
         );
+        assert!(
+            matches!(
+                api.list_tags(TagType::Tag, 1, None).await,
+                Err(ApiError::Unauthorized(_))
+            ),
+            "list_tags должен вернуть Unauthorized"
+        );
+        assert!(
+            matches!(
+                api.tagged_galleries(1, 1, None).await,
+                Err(ApiError::Unauthorized(_))
+            ),
+            "tagged_galleries должен вернуть Unauthorized"
+        );
         // Проверка ключа — отдельный путь (её делает Onboarding).
         assert!(
             api.validate_key(&SecretString::from(MOCK_API_KEY.to_string()))
@@ -337,5 +485,7 @@ mod tests {
         api.set_unauthorized(false);
         assert!(api.list_galleries(1, None).await.is_ok());
         assert!(api.gallery(1).await.is_ok());
+        assert!(api.list_tags(TagType::Tag, 1, None).await.is_ok());
+        assert!(api.tagged_galleries(1, 1, None).await.is_ok());
     }
 }

@@ -5,14 +5,19 @@
 
 ## Текущее состояние
 
-Этап 6 (настройки и полировка ядра): ядро MVP завершено. Добавлены экран
-настроек (`ui/settings.rs`: тема, смена ключа, выход) и модуль палитры
-(`ui/theme.rs`: тёмная/светлая тема §9 в GPUI-глобали, смена без
-пересоздания экранов). Жизненный цикл ключа (§6): стартовое чтение keyring
-в `background_executor` (Boot → Library/Onboarding/StorageChoice) и ленивая
-валидация — 401/403 с контент-экрана удаляет ключ и возвращает на
-Onboarding. Клиент — автоповтор одного запроса при 429 с `Retry-After`
-(≤ 5 с). Теги, авторы, группы, фильтры и режимы чтения — этапы 7–8.
+Этап 7a (списки тегов и навигация): добавлен экран тегов (`ui/tags.rs`:
+вкладки типов — теги, авторы, группы, паралели, персонажи, категории, языки;
+`GET /tags/{type}` с серверной пагинацией и клиентским фильтром по подстроке).
+Клик по тегу открывает Library в режиме «по тегу» (`GET /galleries/tagged`);
+теги на странице деталей кликабельны. Этап 6 (настройки и полировка ядра):
+ядро MVP завершено. Добавлены экран настроек (`ui/settings.rs`: тема, смена
+ключа, выход) и модуль палитры (`ui/theme.rs`: тёмная/светлая тема §9 в
+GPUI-глобали, смена без пересоздания экранов). Жизненный цикл ключа (§6):
+стартовое чтение keyring в `background_executor` (Boot →
+Library/Onboarding/StorageChoice) и ленивая валидация — 401/403 с
+контент-экрана удаляет ключ и возвращает на Onboarding. Клиент — автоповтор
+одного запроса при 429 с `Retry-After` (≤ 5 с). Фильтры-пресет — этап 7b;
+режимы чтения — этап 8.
 
 ## Структура модулей
 
@@ -24,10 +29,10 @@ src/
     error.rs         ✅ SecretsError (thiserror, без технических деталей)
     passphrase_file.rs ✅ ТОЛЬКО Linux: api-key.age (age + парольная фраза)
   api/
-    mod.rs           ✅ трейт MangaApi (6 методов), ApiHandle, AuthenticatedClient
+    mod.rs           ✅ трейт MangaApi (8 методов), ApiHandle, AuthenticatedClient
     mock.rs          ✅ MockMangaApi: тестовые данные всех методов трейта
-    client.rs        ✅ NhentaiClient: reqwest + rustls, token bucket, все 6 эндпоинтов
-    models.rs        ✅ Gallery, GalleryListItem, GalleryTitle, Tag, PageInfo,
+    client.rs        ✅ NhentaiClient: reqwest + rustls, token bucket, все эндпоинты
+    models.rs        ✅ Gallery, GalleryListItem, GalleryTitle, Tag, TagType, PageInfo,
                      Pagination (ленивый десериализатор), Profile, RandomGallery
     error.rs         ✅ ApiError (thiserror): Network/Unauthorized/RateLimited/BadResponse/Http
                      + user_message() для UI
@@ -46,13 +51,17 @@ src/
     onboarding.rs    ✅ OnboardingView (ввод ключа, уведомления), StorageChoiceView
                      (выбор бэкенда)
     library.rs       ✅ LibraryView + GalleryDelegate: каталог, поиск, пагинация
-                     (этап 3); кнопка «Настройки», флаг «ключ отклонён» (этап 6)
+                     (этап 3); кнопка «Настройки», флаг «ключ отклонён» (этап 6);
+                     режим «по тегу» + кнопка «Теги» (этап 7a)
     details.rs       ✅ DetailsView: страница тайтла (этап 3); «Читать» → Reader
-                     (этап 5); флаг «ключ отклонён» (этап 6)
+                     (этап 5); флаг «ключ отклонён» (этап 6); кликабельные теги
+                     (этап 7a)
     reader.rs        ✅ ReaderView: виртуализированный список (gpui::list +
                      ListState), плейсхолдеры по PageInfo, предзагрузка 3
                      страниц, «Назад»/«Повторить» (этап 5)
     settings.rs      ✅ SettingsView: тема, смена ключа, выход (этап 6)
+    tags.rs          ✅ TagsView: списки тегов GET /tags/{type} — вкладки типов,
+                     фильтр по подстроке, пагинация (этап 7a)
     theme.rs         ✅ Palette (§9): тёмная/светлая тема в GPUI-глобали
                      (set_palette/current_palette), экраны читают в render
     components.rs    🚧 общие виджеты
@@ -66,7 +75,7 @@ src/
 - Работа с ключом — только через `secrets::SecretStore`; единственное место `expose_secret()`
   для построения заголовка/записи — `api::AuthenticatedClient` и бэкенды хранилища.
 
-## Экраны и навигация (этапы 2–6) ✅
+## Экраны и навигация (этапы 2–7a) ✅
 
 ```mermaid
 flowchart TD
@@ -89,8 +98,14 @@ flowchart TD
   LIB -->|кнопка «Настройки»| SET[Settings: тема,\nсмена ключа, выход]
   SET -->|«Назад»| LIB
   SET -->|Сменить ключ / Выйти| OB
+  LIB -->|кнопка «Теги»| TAGS[Tags: теги, авторы,\nгруппы, языки]
+  TAGS -->|клик по тегу| TAGLIB[Library: галереи с тегом\nGET /galleries/tagged]
+  TAGLIB -->|«Назад»| LIB
+  DET -->|клик по тегу| TAGLIB
+  TAGS -->|«Назад»| LIB
   LIB -.->|401/403\nленивая валидация| OB
   DET -.->|401/403\nленивая валидация| OB
+  TAGS -.->|401/403\nленивая валидация| OB
 ```
 
 Корневой вид `AppView` (main.rs) наблюдает за сущностями экранов через `cx.observe`:
@@ -110,16 +125,23 @@ flowchart TD
 - `ReaderView` зафиксировал «Назад» → экран Details (сущность Reader
   освобождается — незавершённые загрузки становятся no-op);
 - `LibraryView` зафиксировал запрос настроек → экран Settings (этап 6);
+- `LibraryView` зафиксировал запрос экрана «Теги» → экран Tags (этап 7a);
+- `TagsView` зафиксировал выбор тега → `open_tagged_library`: Library
+  пересоздаётся в режиме «по тегу» (`LibraryView::tagged`, флаг
+  `pending_tag` сбрасывается при создании); «Назад» → Library (если есть)
+  или Onboarding;
+- `DetailsView` зафиксировал клик по тегу → `open_tagged_library` (этап 7a);
 - `SettingsView` зафиксировал выбор темы → `apply_theme` (запись в `settings.toml` +
   палитра в глобаль + `gpui_component::Theme::change`, экраны не пересоздаются);
   «Сменить ключ»/«Выйти» → пересоздание Onboarding (при выходе ключ удаляется
   через `secrets::delete_stored_key` в фоне).
 
-Ленивая валидация ключа (§6, этап 6): контент-эндпоинты (каталог/поиск/детали)
-при 401/403 поднимают флаг `key_rejected` (`GalleryDelegate`, `DetailsView`);
-`AppView` наблюдает за флагами, удаляет ключ согласно бэкенду (в фоне) и
-возвращает пользователя на Onboarding с уведомлением. В мок-режиме поведение
-инжектируется через `MockMangaApi::set_unauthorized`.
+Ленивая валидация ключа (§6, этап 6): контент-эндпоинты (каталог/поиск/детали/
+теги) при 401/403 поднимают флаг `key_rejected` (`GalleryDelegate`,
+`DetailsView`, `TagsView`); `AppView` наблюдает за флагами, удаляет ключ
+согласно бэкенду (в фоне) и возвращает пользователя на Onboarding с
+уведомлением. В мок-режиме поведение инжектируется через
+`MockMangaApi::set_unauthorized`.
 
 Тема (§9, этап 6): `ui/theme.rs` хранит палитры dark/light в GPUI-глобали;
 экраны читают палитру в `render` (`current_palette(cx)`), поэтому смена темы —
@@ -135,7 +157,17 @@ flowchart TD
 текущая страница (`items`), счётчик поколений отбрасывает устаревшие ответы,
 поиск дебаунсится (300 мс через `background_executor().timer`). `ListState::new`
 не запускает поиск автоматически — первая страница каталога грузится вручную
-в конструкторе экрана.
+в конструкторе экрана. С этапа 7a делегат умеет режим «по тегу» (`tag:
+Option<Tag>`): пустой запрос → `GET /galleries/tagged`, непустой → `GET
+/search` (поиск перекрывает тег), очистка поиска → возвращает список по тегу;
+заголовок экрана — «Каталог» / «Поиск» / «Тег: {name}».
+
+`TagsView` (этап 7a): вкладки типов (`TagType::ALL` — 7 типов), список
+«имя · счётчик» с серверной пагинацией («‹» / «›») и клиентским фильтром по
+подстроке (поле `InputState`, создаётся лениво в `render`; фильтр применяется
+к загруженной странице, между вкладками сохраняется). Счётчик поколений
+отбрасывает устаревшие ответы (паттерн `GalleryDelegate`). Выбор тега —
+take-флаг `tag_selected` (AppView: `open_tagged_library`).
 
 `ReaderView` (этап 5): список — нативный `gpui::list` + `ListState`
 (виртуализация из коробки); высота каждой страницы известна заранее из

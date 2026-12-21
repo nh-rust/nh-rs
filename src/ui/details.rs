@@ -17,7 +17,7 @@ use gpui::*;
 use gpui_component::button::Button;
 use gpui_component::v_flex;
 
-use crate::api::models::Gallery;
+use crate::api::models::{Gallery, Tag};
 use crate::api::{ApiError, ApiHandle};
 use crate::ui::theme::current_palette;
 
@@ -41,6 +41,9 @@ pub struct DetailsView {
     back: bool,
     /// Запрошено открытие ридера (AppView забирает через `take_read`).
     read: bool,
+    /// Выбран тег (этап 7a): AppView забирает через `take_tag_clicked`
+    /// и открывает галереи с тегом (`GET /galleries/tagged`).
+    tag_clicked: Option<Tag>,
     /// Сервер отклонил ключ (401/403): ленивая валидация (§6, этап 6).
     /// AppView забирает флаг через [`take_key_rejected`](Self::take_key_rejected)
     /// и возвращает пользователя на Onboarding.
@@ -56,6 +59,7 @@ impl DetailsView {
             state: DetailsState::Loading,
             back: false,
             read: false,
+            tag_clicked: None,
             key_rejected: false,
         };
         view.fetch(cx);
@@ -119,6 +123,11 @@ impl DetailsView {
         std::mem::take(&mut self.read)
     }
 
+    /// Забирает выбранный тег (AppView: открыть галереи с тегом, этап 7a).
+    pub fn take_tag_clicked(&mut self) -> Option<Tag> {
+        std::mem::take(&mut self.tag_clicked)
+    }
+
     /// Забирает флаг «ключ отклонён сервисом» (AppView).
     pub fn take_key_rejected(&mut self) -> bool {
         std::mem::take(&mut self.key_rejected)
@@ -172,13 +181,24 @@ impl Render for DetailsView {
                 }
 
                 if !gallery.tags.is_empty() {
+                    // Теги кликабельны (этап 7a): выбор тега открывает
+                    // галереи с этим тегом (`GET /galleries/tagged`).
                     let tags = gallery
                         .tags
                         .iter()
                         .map(|tag| {
+                            let tag = tag.clone();
                             div()
+                                .cursor_pointer()
+                                .id(("details-tag", tag.id))
                                 .text_sm()
+                                .text_color(palette.accent)
                                 .child(format!("{} · {}", tag.tag_type, tag.name))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.tag_clicked = Some(tag.clone());
+                                    cx.notify();
+                                }))
+                                .into_any_element()
                         })
                         .collect::<Vec<_>>();
                     view = view.child(

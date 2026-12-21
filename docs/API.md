@@ -25,6 +25,8 @@
 | `validate_key(&SecretString)`                  | `GET /user/profile`      | `Ok(true)` / `Ok(false)` (401/403) |
 | `list_galleries(page, per_page: Option<u32>)`  | `GET /galleries`         | `Pagination<GalleryListItem>`    |
 | `search(query, page)`                          | `GET /search`            | `Pagination<GalleryListItem>`    |
+| `tagged_galleries(tag_id, page, per_page)`     | `GET /galleries/tagged`  | `Pagination<GalleryListItem>`    |
+| `list_tags(tag_type, page, per_page)`          | `GET /tags/{type}`       | `Pagination<Tag>`                |
 | `gallery(id)`                                  | `GET /galleries/{id}`    | `Gallery`                        |
 | `popular()`                                    | `GET /galleries/popular` | `Pagination<GalleryListItem>`    |
 | `random()`                                     | `GET /galleries/random`  | `RandomGallery` (только `id`)    |
@@ -48,6 +50,8 @@
 | -------------- | ------------------------ | ------------------------------------------------------ | ---------------------------------- |
 | Каталог        | `GET /galleries`         | `page` (1-based), `per_page` (до 100)                   | `Pagination<GalleryListItem>`      |
 | Поиск          | `GET /search`            | `query`, `page` (1-based)                               | `Pagination<GalleryListItem>` (25/стр.) |
+| Галереи с тегом | `GET /galleries/tagged` | `tag_id`, `page` (1-based), `per_page` (до 100)         | `Pagination<GalleryListItem>`      |
+| Список тегов   | `GET /tags/{type}`       | `type` ∈ artist, category, character, group, language, parody, tag; `page`, `per_page` (до 120) | `Pagination<Tag>` |
 | Детали тайтла  | `GET /galleries/{id}`    | `id`                                                    | `Gallery`                          |
 | Популярные     | `GET /galleries/popular` | —                                                       | массив элементов списка            |
 | Случайная      | `GET /galleries/random`  | —                                                       | `{"id": N}`                        |
@@ -59,6 +63,11 @@
   `AGENTS.md`). Эндпоинт всегда отдаёт 25 элементов на страницу, `per_page`
   не отправляется.
 - Каталог: `page` + `per_page` (до 100, §2.2); по умолчанию — серверное значение.
+- `/galleries/tagged` (этап 7a): `tag_id` + `page` + `per_page` (до 100);
+  `total` в конверте может быть `null` (ленивая реализация — как у `/search`).
+- `/tags/{type}` (этап 7a): `type` ∈ `artist`, `category`, `character`,
+  `group`, `language`, `parody`, `tag`; `per_page` по умолчанию — 120.
+  Оба эндпоинта — публичные read-эндпоинты (без заголовка авторизации).
 - `/galleries/popular` в живых ответах отдаёт «голый» массив без конверта.
 - В nhentai **нет глав**: объект `Gallery` содержит поле `pages`
   (список объектов страниц — см. ниже).

@@ -19,13 +19,13 @@ use std::sync::Arc;
 use secrecy::SecretString;
 
 pub use error::ApiError;
-pub use models::{Gallery, GalleryListItem, Pagination, RandomGallery};
+pub use models::{Gallery, GalleryListItem, Pagination, RandomGallery, Tag, TagType};
 
 /// Фьючерс проверки ключа для исполнителя GPUI (§7 `AGENTS.md`).
 pub type ValidateKeyFuture =
     async_compat::Compat<Pin<Box<dyn Future<Output = Result<bool, ApiError>> + Send>>>;
 
-/// Фьючерс списочного эндпоинта (каталог / поиск / популярные).
+/// Фьючерс списочного эндпоинта (каталог / поиск / популярные / по тегу).
 pub type GalleryListFuture = async_compat::Compat<
     Pin<Box<dyn Future<Output = Result<Pagination<GalleryListItem>, ApiError>> + Send>>,
 >;
@@ -37,6 +37,10 @@ pub type GalleryFuture =
 /// Фьючерс случайной галереи.
 pub type RandomGalleryFuture =
     async_compat::Compat<Pin<Box<dyn Future<Output = Result<RandomGallery, ApiError>> + Send>>>;
+
+/// Фьючерс списка тегов (`GET /tags/{type}`, этап 7a).
+pub type TagListFuture =
+    async_compat::Compat<Pin<Box<dyn Future<Output = Result<Pagination<Tag>, ApiError>> + Send>>>;
 
 /// Общий handle API для UI: `Arc<dyn MangaApi>` (реальный клиент или мок).
 pub type ApiHandle = Arc<dyn MangaApi>;
@@ -72,6 +76,19 @@ pub trait MangaApi: Send + Sync {
 
     /// Случайная галереи: `GET /galleries/random` (только ID).
     fn random(&self) -> RandomGalleryFuture;
+
+    /// Список тегов типа: `GET /tags/{type}` с `page` (1-based) и `per_page`.
+    ///
+    /// Серверное значение `per_page` по умолчанию — 120 (этап 7a).
+    /// Ответ — конверт `{result: Tag[], num_pages, per_page, total}`.
+    fn list_tags(&self, tag_type: TagType, page: u32, per_page: Option<u32>) -> TagListFuture;
+
+    /// Галереи с тегом: `GET /galleries/tagged` с `tag_id`, `page`, `per_page`.
+    ///
+    /// `per_page` — до 100; `None` — серверное значение по умолчанию.
+    /// В записанных живых ответах `total` может быть `null` — [`Pagination`]
+    /// это допускает.
+    fn tagged_galleries(&self, tag_id: u64, page: u32, per_page: Option<u32>) -> GalleryListFuture;
 }
 
 /// Обёртка над ключом для построения заголовка авторизации.

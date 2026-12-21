@@ -27,9 +27,10 @@ use secrecy::SecretString;
 use serde::de::DeserializeOwned;
 
 use super::error::ApiError;
+use super::models::TagType;
 use super::{
     AuthenticatedClient, GalleryFuture, GalleryListFuture, MangaApi, RandomGalleryFuture,
-    ValidateKeyFuture,
+    TagListFuture, ValidateKeyFuture,
 };
 
 /// Базовый URL API по умолчанию (§2.1).
@@ -305,6 +306,46 @@ impl MangaApi for NhentaiClient {
         async_compat::Compat::new(Box::pin(async move {
             let url = format!("{}galleries/random", base_url);
             let response = Self::send(&limiter, move || http.get(&url)).await?;
+            Self::json(response).await
+        }))
+    }
+
+    fn list_tags(&self, tag_type: TagType, page: u32, per_page: Option<u32>) -> TagListFuture {
+        let http = self.http.clone();
+        let base_url = self.base_url.clone();
+        let limiter = Arc::clone(&self.limiter);
+        // Тип тега — часть URL-пути (`GET /tags/{type}`), значения фиксированы
+        // ([`TagType::as_str`]) — пользовательского ввода в пути нет.
+        let tag_type = tag_type.as_str().to_string();
+        async_compat::Compat::new(Box::pin(async move {
+            // `page` (1-based) + `per_page`; серверное значение по умолчанию —
+            // 120 (этап 7a). Публичный read-эндпоинт: авторизация не нужна.
+            let mut query = vec![("page".to_string(), page.to_string())];
+            if let Some(per_page) = per_page {
+                query.push(("per_page".to_string(), per_page.to_string()));
+            }
+            let url = format!("{}tags/{tag_type}", base_url);
+            let response = Self::send(&limiter, move || http.get(&url).query(&query)).await?;
+            Self::json(response).await
+        }))
+    }
+
+    fn tagged_galleries(&self, tag_id: u64, page: u32, per_page: Option<u32>) -> GalleryListFuture {
+        let http = self.http.clone();
+        let base_url = self.base_url.clone();
+        let limiter = Arc::clone(&self.limiter);
+        async_compat::Compat::new(Box::pin(async move {
+            // `GET /galleries/tagged`: `tag_id` (числовой) + `page` + `per_page`
+            // (до 100). Публичный read-эндпоинт: авторизация не нужна.
+            let mut query = vec![
+                ("tag_id".to_string(), tag_id.to_string()),
+                ("page".to_string(), page.to_string()),
+            ];
+            if let Some(per_page) = per_page {
+                query.push(("per_page".to_string(), per_page.to_string()));
+            }
+            let url = format!("{}galleries/tagged", base_url);
+            let response = Self::send(&limiter, move || http.get(&url).query(&query)).await?;
             Self::json(response).await
         }))
     }
@@ -659,6 +700,105 @@ mod tests {
             Ok(page) => {
                 assert_eq!(page.result.len(), 1);
                 assert_eq!(page.result[0].id, 7);
+            }
+            Err(err) => panic!("ожидался Ok, получено {err:?}"),
+        }
+    }
+
+    /// Список тегов: `GET /tags/{type}` с `page` и `per_page` (этап 7a).
+    /// Форма ответа — как в записанном живом ответе nhentaipy
+    /// (`public-017-GET-tags-type.json`): конверт + `Tag[]`.
+    #[tokio::test]
+    async fn list_tags_sends_type_page_and_parses_envelope() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/tags/artist"))
+            .and(query_param("page", "2"))
+            .and(query_param("per_page", "50"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "result": [
+                    {"id": 49126, "type": "artist", "name": "Fixture",
+                     "slug": "fixture", "count": 12}
+                ],
+                "num_pages": 3,
+                "per_page": 50,
+                "total": 121
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let result = client_at(&server.uri())
+            .list_tags(TagType::Artist, 2, Some(50))
+            .await;
+        match result {
+            Ok(page) => {
+                assert_eq!(page.result.len(), 1);
+                assert_eq!(page.result[0].tag_type, "artist");
+                assert_eq!(page.result[0].name, "Fixture");
+                assert_eq!(page.num_pages, Some(3));
+                assert_eq!(page.total, Some(121));
+            }
+            Err(err) => panic!("ожидался Ok, получено {err:?}"),
+        }
+    }
+
+    /// Список тегов: все типы из [`TagType::ALL`] дают корректный URL-путь.
+    #[tokio::test]
+    async fn list_tags_covers_all_types() {
+        let server = MockServer::start().await;
+        for tag_type in TagType::ALL {
+            Mock::given(method("GET"))
+                .and(path(format!("/tags/{}", tag_type.as_str())))
+                .and(query_param("page", "1"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "result": [], "num_pages": 1, "per_page": 120, "total": 0
+                })))
+                .mount(&server)
+                .await;
+        }
+
+        for tag_type in TagType::ALL {
+            let result = client_at(&server.uri()).list_tags(tag_type, 1, None).await;
+            assert!(
+                result.is_ok(),
+                "тип {} должен запрашивать /tags/{}: {result:?}",
+                tag_type,
+                tag_type
+            );
+        }
+    }
+
+    /// Галереи по тегу: `GET /galleries/tagged` с `tag_id`, `page`, `per_page`.
+    /// Форма — как в записанном живом ответе (`public-016-GET-galleries-tagged.json`):
+    /// `total` может быть `null`.
+    #[tokio::test]
+    async fn tagged_galleries_sends_params_and_parses_envelope() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/galleries/tagged"))
+            .and(query_param("tag_id", "49126"))
+            .and(query_param("page", "2"))
+            .and(query_param("per_page", "25"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "result": [fixture_item(7)],
+                "num_pages": 10,
+                "per_page": 25,
+                "total": null
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let result = client_at(&server.uri())
+            .tagged_galleries(49126, 2, Some(25))
+            .await;
+        match result {
+            Ok(page) => {
+                assert_eq!(page.result.len(), 1);
+                assert_eq!(page.result[0].id, 7);
+                assert_eq!(page.num_pages, Some(10));
+                assert_eq!(page.total, None, "total: null должен допускаться");
             }
             Err(err) => panic!("ожидался Ok, получено {err:?}"),
         }

@@ -25,7 +25,7 @@ use gpui_component::button::Button;
 use gpui_component::list::{ListDelegate, ListItem, ListState};
 use gpui_component::{h_flex, v_flex};
 
-use crate::api::models::{GalleryListItem, Pagination};
+use crate::api::models::{GalleryListItem, Pagination, Tag};
 use crate::api::{ApiError, ApiHandle};
 use crate::ui::theme::current_palette;
 
@@ -47,6 +47,11 @@ pub struct GalleryDelegate {
     items: Vec<GalleryListItem>,
     /// Текущий запрос поиска (пустой — каталог).
     query: String,
+    /// Режим «по тегу» (этап 7a): при пустом запросе список загружается
+    /// через `GET /galleries/tagged` (`tag_id` этого тега). Непустой запрос
+    /// поиска переключает список на `GET /search`; очистка поиска —
+    /// возвращает список по тегу.
+    tag: Option<Tag>,
     /// Текущая страница (1-based, как в API).
     page: u32,
     /// Всего страниц (если сервис вернул конверт).
@@ -72,6 +77,7 @@ impl GalleryDelegate {
             api,
             items: Vec::new(),
             query: String::new(),
+            tag: None,
             page: 1,
             num_pages: None,
             total: None,
@@ -90,6 +96,11 @@ impl GalleryDelegate {
     /// Текущий запрос поиска.
     pub fn query(&self) -> &str {
         &self.query
+    }
+
+    /// Тег режима «по тегу» (этап 7a; None — каталог/поиск).
+    pub fn tag(&self) -> Option<&Tag> {
+        self.tag.as_ref()
     }
 
     /// Текущая страница (1-based).
@@ -172,6 +183,7 @@ impl GalleryDelegate {
 
         let api = self.api.clone();
         let query = self.query.clone();
+        let tag = self.tag.clone();
         let page = self.page;
 
         cx.spawn(
@@ -190,10 +202,13 @@ impl GalleryDelegate {
                 if stale {
                     return;
                 }
-                let result = if query.is_empty() {
-                    api.list_galleries(page, None).await
-                } else {
-                    api.search(&query, page).await
+                let result = match (tag.as_ref(), query.is_empty()) {
+                    // Режим «по тегу» (этап 7a): пустой запрос — галереи
+                    // с тегом (`GET /galleries/tagged`).
+                    (Some(tag), true) => api.tagged_galleries(tag.id, page, None).await,
+                    (None, true) => api.list_galleries(page, None).await,
+                    // Непустой запрос — поиск (перекрывает режим тега).
+                    (_, false) => api.search(&query, page).await,
                 };
                 match result {
                     Ok(page) => {
@@ -288,22 +303,44 @@ impl ListDelegate for GalleryDelegate {
 /// Открытие галереи (клик / Enter) эмитит `ListEvent::Confirm` из состояния
 /// списка; AppView подписан на события и навигирует в Details. Кнопка
 /// «Настройки» фиксирует [`settings_requested`](Self::settings_requested);
-/// AppView наблюдает за сущностью и открывает экран настроек (этап 6).
+/// кнопка «Теги» — [`tags_requested`](Self::tags_requested); AppView
+/// наблюдает за сущностью и открывает соответствующие экраны (этап 6/7a).
+///
+/// Режимы списка: каталог (`GET /galleries`, по умолчанию), поиск
+/// (`GET /search`) и «по тегу» ([`tagged`](Self::tagged), этап 7a:
+/// `GET /galleries/tagged`).
 pub struct LibraryView {
     list: Entity<ListState<GalleryDelegate>>,
     /// Запрошено открытие настроек (AppView забирает через
     /// `take_settings_request`).
     settings_requested: bool,
+    /// Запрошено открытие экрана «Теги» (AppView забирает через
+    /// `take_tags_request`, этап 7a).
+    tags_requested: bool,
 }
 
 impl LibraryView {
-    /// Создаёт экран и запускает загрузку первой страницы каталога.
+    /// Создаёт экран каталога и запускает загрузку первой страницы.
     ///
     /// Поле поиска живёт внутри `ListState` (создаётся в конструкторе
     /// списка, ему нужен `&mut Window` — поэтому конструктор экрана
     /// принимает окно).
     pub fn new(window: &mut Window, cx: &mut Context<Self>, api: ApiHandle) -> Self {
-        let delegate = GalleryDelegate::new(api);
+        Self::build(GalleryDelegate::new(api), window, cx)
+    }
+
+    /// Создаёт экран в режиме «по тегу» (этап 7a): список галерей с тегом
+    /// загружается через `GET /galleries/tagged`; поиск в поле списка
+    /// переключает экран на `GET /search`, очистка поиска — возвращает
+    /// список по тегу.
+    pub fn tagged(window: &mut Window, cx: &mut Context<Self>, api: ApiHandle, tag: Tag) -> Self {
+        let mut delegate = GalleryDelegate::new(api);
+        delegate.tag = Some(tag);
+        Self::build(delegate, window, cx)
+    }
+
+    /// Общая сборка экрана: список + первичная загрузка.
+    fn build(delegate: GalleryDelegate, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let list = cx.new(|cx| {
             ListState::new(delegate, window, cx)
                 .searchable(true)
@@ -312,8 +349,10 @@ impl LibraryView {
         let view = Self {
             list,
             settings_requested: false,
+            tags_requested: false,
         };
-        // Первичная загрузка: первая страница каталога (пустой запрос).
+        // Первичная загрузка: первая страница (каталог, поиск или тег —
+        // зависит от делегата).
         view.list
             .update(cx, |list, cx| list.delegate_mut().fetch(cx))
             .detach();
@@ -328,6 +367,11 @@ impl LibraryView {
     /// Забирает запрос открытия настроек (AppView).
     pub fn take_settings_request(&mut self) -> bool {
         std::mem::take(&mut self.settings_requested)
+    }
+
+    /// Забирает запрос открытия экрана «Теги» (AppView, этап 7a).
+    pub fn take_tags_request(&mut self) -> bool {
+        std::mem::take(&mut self.tags_requested)
     }
 
     /// Переключает страницу списка: обновляет делегат и перезагружает данные.
@@ -365,8 +409,16 @@ impl Render for LibraryView {
         // Всё читаем в локальные значения: цепочка билдера с временными
         // заимствованиями и `cx.listener` конфликтует по заимствованию.
         let palette = current_palette(cx);
-        let (shown, total, page, pages, loading, can_prev, can_next, error) = {
+        let (shown, total, page, pages, loading, can_prev, can_next, error, title) = {
             let delegate = self.list.read(cx).delegate();
+            // Заголовок: поиск перекрывает режим тега (этап 7a).
+            let title = if !delegate.query().is_empty() {
+                "Поиск".to_string()
+            } else if let Some(tag) = delegate.tag() {
+                format!("Тег: {}", tag.name)
+            } else {
+                "Каталог".to_string()
+            };
             (
                 delegate.items().len(),
                 delegate.total(),
@@ -376,6 +428,7 @@ impl Render for LibraryView {
                 delegate.can_prev(),
                 delegate.can_next(),
                 delegate.error().map(|err| err.user_message()),
+                title,
             )
         };
 
@@ -385,9 +438,18 @@ impl Render for LibraryView {
                     .p_4()
                     .items_center()
                     .gap_2()
-                    .child(div().text_lg().child("Каталог"))
-                    // Прокладка: кнопка «Настройки» прижимается к правому краю.
+                    .child(div().text_lg().child(title))
+                    // Прокладка: кнопки прижимаются к правому краю.
                     .child(div().flex_1())
+                    .child(
+                        // Теги (этап 7a): авторы, группы, теги и т. п.
+                        Button::new("library-tags")
+                            .label("Теги")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.tags_requested = true;
+                                cx.notify();
+                            })),
+                    )
                     .child(
                         // Настройки (этап 6): тема, смена ключа, выход.
                         Button::new("library-settings")
