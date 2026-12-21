@@ -4,12 +4,16 @@
 //! закладок/истории (Saved, этап 8a) и подписок (Followed, этап 9b);
 //! палитра тем (§9).
 
+mod artists;
+pub(crate) mod confirm;
 pub mod details;
 pub mod followed;
 pub mod library;
 pub mod onboarding;
+mod previews;
 pub mod reader;
 pub mod saved;
 pub mod settings;
+pub mod shelf;
 pub mod tags;
 pub mod theme;

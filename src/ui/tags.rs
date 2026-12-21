@@ -9,12 +9,9 @@
 //!
 //! На вкладках «Авторы» и «Группы» (этап 9b) у каждой строки есть
 //! «Следить» / «Не следить»: отметка хранится локально
-//! ([`crate::store::toggle_followed`], `data_dir/followed.json`) и
-//! показывает экран «Подписки» — ручной просмотр галерей по тегу (push о
-//! новых работах в API нет).
+//! (`data_dir/followed.json`); экран подписок управляет загрузкой снимка.
 //!
-//! Вкладки типов — [`TagType::ALL`]; внутри страницы — фильтр по подстроке
-//! (клиентский, по загруженной странице) и пагинация «‹» / «›».
+//! Поиск по началу имени — `POST /tags/search`, до 50 совпадений.
 //! Ошибки — [`ApiError::user_message`] + «Повторить»; 401/403 поднимают флаг
 //! [`key_rejected`](TagsView::take_key_rejected) (ленивая валидация, §6).
 
@@ -63,13 +60,17 @@ pub struct TagsView {
     tag_selected: Option<Tag>,
     /// Запрошен возврат (AppView забирает через `take_back`).
     back: bool,
-    /// Фильтр по подстроке (клиентский, по загруженной странице).
+    request: Task<()>,
+    /// Начало имени в текущем разделе.
     filter: String,
     /// Поле фильтра (создаётся при первом render — нужен `&mut Window`).
     filter_input: Option<Entity<InputState>>,
     /// ID отслеживаемых тегов (этап 9b): обновляется при смене вкладки
     /// «Авторы»/«Группы» и после переключения «Следить».
     followed: HashSet<u64>,
+    follow_request: Option<Tag>,
+    follow_busy: bool,
+    follow_status: String,
 }
 
 impl TagsView {
@@ -86,9 +87,13 @@ impl TagsView {
             key_rejected: false,
             tag_selected: None,
             back: false,
+            request: Task::ready(()),
             filter: String::new(),
             filter_input: None,
             followed: HashSet::new(),
+            follow_request: None,
+            follow_busy: false,
+            follow_status: String::new(),
         };
         view.refresh_followed();
         view.fetch(cx);
@@ -109,23 +114,13 @@ impl TagsView {
         };
     }
 
-    /// Переключает отслеживание тега «Следить» / «Не следить» (этап 9b).
-    ///
-    /// Отметка хранится локально ([`store::toggle_followed`]); ошибка
-    /// хранилища логируется и не ломает список (как закладки в Details).
-    fn toggle_follow(&mut self, tag: &Tag, cx: &mut Context<Self>) {
-        match store::toggle_followed(tag.id, tag.tag_type.as_str(), &tag.name) {
-            Ok(followed) => {
-                if followed {
-                    self.followed.insert(tag.id);
-                } else {
-                    self.followed.remove(&tag.id);
-                }
-            }
-            Err(err) => {
-                tracing::warn!(%err, "не удалось переключить отслеживание тега");
-            }
-        }
+    pub(crate) fn take_follow_request(&mut self) -> Option<Tag> {
+        self.follow_request.take()
+    }
+    pub(crate) fn sync_followed(&mut self, busy: bool, status: String, cx: &mut Context<Self>) {
+        self.refresh_followed();
+        self.follow_busy = busy;
+        self.follow_status = status;
         cx.notify();
     }
 
@@ -133,13 +128,28 @@ impl TagsView {
     ///
     /// Увеличивает поколение: ответы на устаревшие запросы отбрасываются.
     fn fetch(&mut self, cx: &mut Context<Self>) {
+        self.run_query(false, cx);
+    }
+
+    fn run_query(&mut self, debounce: bool, cx: &mut Context<Self>) {
+        self.state = TagsState::Loading;
         self.generation += 1;
         let request_gen = self.generation;
         let api = self.api.clone();
         let tag_type = self.tag_type;
         let page = self.page;
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = api.list_tags(tag_type, page, None).await;
+        let query = self.filter.clone();
+        self.request = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            if debounce {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(1))
+                    .await;
+            }
+            let result = if query.is_empty() {
+                api.list_tags(tag_type, page, None).await
+            } else {
+                api.search_tags(tag_type, &query).await
+            };
             match result {
                 Ok(page) => {
                     this.update(cx, |view, cx| {
@@ -169,14 +179,12 @@ impl TagsView {
                     .ok();
                 }
             }
-        })
-        .detach();
+        });
     }
 
     /// Переключает вкладку типа и загружает первую страницу.
     ///
-    /// Фильтр по имени сохраняется между вкладками: это инструмент
-    /// просмотра списка, а не часть запроса к API.
+    /// Поисковый запрос сохраняется между вкладками.
     fn select_type(&mut self, tag_type: TagType, cx: &mut Context<Self>) {
         if self.tag_type == tag_type {
             return;
@@ -238,17 +246,23 @@ impl TagsView {
         if self.filter_input.is_some() {
             return;
         }
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Фильтр по имени"));
-        // Живой фильтр: каждое изменение обновляет строку фильтра.
-        // Клон сущности — замыкание подписки забирает его по значению.
-        let input_entity = input.clone();
-        cx.subscribe(&input, {
-            move |this: &mut Self, _, event: &InputEvent, cx: &mut Context<Self>| {
-                if let InputEvent::Change = event {
-                    this.filter = input_entity.read(cx).value().to_string();
-                    cx.notify();
-                }
+        let input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Начало имени · до 50 совпадений"));
+        cx.subscribe_in(&input, window, |this, input, event: &InputEvent, _, cx| {
+            let debounce = match event {
+                InputEvent::Change => true,
+                InputEvent::PressEnter { .. } => false,
+                _ => return,
+            };
+            let query = input.read(cx).value().trim().to_string();
+            if debounce && this.filter == query {
+                return;
             }
+            this.filter = query;
+            this.page = 1;
+            this.num_pages = 1;
+            this.run_query(debounce, cx);
+            cx.notify();
         })
         .detach();
         self.filter_input = Some(input);
@@ -300,9 +314,15 @@ impl Render for TagsView {
                     .py_1()
                     .rounded_md()
                     .when(active, |el| {
-                        el.bg(palette.accent_muted).text_color(palette.accent)
+                        el.bg(palette.accent_muted)
+                            .text_color(palette.text)
+                            .font_weight(FontWeight::SEMIBOLD)
                     })
-                    .when(!active, |el| el.text_color(palette.text_secondary))
+                    .when(!active, |el| {
+                        el.bg(palette.surface)
+                            .text_color(palette.text)
+                            .hover(|e| e.bg(palette.elevated))
+                    })
                     .child(div().text_sm().child(tag_type.label_ru()))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.select_type(*tag_type, cx);
@@ -312,11 +332,21 @@ impl Render for TagsView {
             .collect::<Vec<_>>();
         view = view.child(h_flex().gap_1().flex_wrap().children(tabs));
 
-        // Фильтр по подстроке (клиентский).
+        // Поиск по всему справочнику выбранного типа.
         if let Some(input) = &self.filter_input {
-            view = view.child(div().w(px(320.)).child(Input::new(input)));
+            view = view.child(div().w(px(320.)).child(Input::new(input).cleanable(true)));
         }
 
+        if !self.follow_status.is_empty()
+            && matches!(self.tag_type, TagType::Artist | TagType::Group)
+        {
+            view = view.child(
+                div()
+                    .text_sm()
+                    .text_color(palette.text_secondary)
+                    .child(self.follow_status.clone()),
+            );
+        }
         // Список тегов.
         match &self.state {
             TagsState::Loading => {
@@ -333,12 +363,17 @@ impl Render for TagsView {
                     );
             }
             TagsState::Loaded(tags) => {
-                let filter = self.filter.trim().to_lowercase();
+                if tags.is_empty() {
+                    view = view.child(
+                        div()
+                            .text_sm()
+                            .child("Совпадений нет. Проверьте начало имени и вкладку."),
+                    );
+                }
                 // Отслеживание доступно только для авторов и групп (этап 9b).
                 let followable = matches!(self.tag_type, TagType::Artist | TagType::Group);
                 let rows = tags
                     .iter()
-                    .filter(|tag| filter.is_empty() || tag.name.to_lowercase().contains(&filter))
                     .map(|tag| {
                         let tag = tag.clone();
                         let followed = followable && self.followed.contains(&tag.id);
@@ -354,6 +389,7 @@ impl Render for TagsView {
                                 .child(count_el)
                                 .child(
                                     Button::new(("tag-follow", tag.id))
+                                        .disabled(self.follow_busy)
                                         .label(if followed {
                                             "Не следить"
                                         } else {
@@ -361,7 +397,9 @@ impl Render for TagsView {
                                         })
                                         .ghost()
                                         .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.toggle_follow(&tag_for_button, cx);
+                                            cx.stop_propagation();
+                                            this.follow_request = Some(tag_for_button.clone());
+                                            cx.notify();
                                         })),
                                 )
                                 .into_any_element()
@@ -400,6 +438,9 @@ impl Render for TagsView {
             }
         }
 
+        if !self.filter.is_empty() {
+            return view;
+        }
         // Пагинация.
         let (can_prev, can_next, loading) = match &self.state {
             TagsState::Loading => (false, false, true),

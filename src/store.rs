@@ -43,6 +43,12 @@ pub struct BookmarkEntry {
     pub num_pages: u32,
     /// Время добавления в избранное (unix-секунды).
     pub added_at: u64,
+    /// Путь превью (может отсутствовать у старой закладки).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbnail: Option<String>,
+    /// Известные авторы работы. В старых записях это поле отсутствует.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artists: Vec<crate::api::Tag>,
 }
 
 /// Запись истории чтения: последняя посещённая страница галереи.
@@ -56,8 +62,33 @@ pub struct HistoryEntry {
     pub num_pages: u32,
     /// Последняя открытая страница (1-based).
     pub last_page: usize,
+    /// Путь миниатюры; старые записи могут не содержать это поле.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbnail: Option<String>,
+    /// Известные авторы работы. В старых записях это поле отсутствует.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artists: Vec<crate::api::Tag>,
     /// Время последнего обновления (unix-секунды).
     pub updated_at: u64,
+}
+
+/// Снимок отфильтрованной выдачи и непросмотренные ID.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkSnapshot {
+    /// Текущие работы. None до первой полной загрузки, включая старые подписки.
+    pub works: Option<std::collections::BTreeSet<u64>>,
+    /// Новые работы с момента открытия подборки.
+    pub unread: std::collections::BTreeSet<u64>,
+}
+impl WorkSnapshot {
+    /// Заменяет список только после загрузки всех страниц.
+    pub fn apply(&mut self, ids: std::collections::BTreeSet<u64>) {
+        self.unread.retain(|id| ids.contains(id));
+        if let Some(previous) = &self.works {
+            self.unread.extend(ids.difference(previous).copied());
+        }
+        self.works = Some(ids);
+    }
 }
 
 /// Отслеживаемый тег: автор или группа (§3, этап 9b «отслеживание авторов
@@ -71,6 +102,12 @@ pub struct FollowedEntry {
     pub tag_type: String,
     /// Отображаемое имя (для списка; галереи открываются по `tag_id`).
     pub name: String,
+    /// Зафиксированный при подписке пресет. У старых записей появляется при обновлении.
+    #[serde(default)]
+    pub filters: Option<crate::settings::Filters>,
+    /// Снимок и счётчик переживают перезапуск.
+    #[serde(default)]
+    pub snapshot: WorkSnapshot,
     /// Время добавления к отслеживаемым (unix-секунды).
     pub added_at: u64,
 }
@@ -81,7 +118,7 @@ fn data_path(file_name: &str) -> Option<PathBuf> {
 }
 
 /// Текущее время в unix-секундах (часы «уехали назад» — 0, без паники).
-fn now_secs() -> u64 {
+pub(crate) fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -147,6 +184,8 @@ pub fn toggle_bookmark_in(
     id: u64,
     title: &str,
     num_pages: u32,
+    thumbnail: Option<&str>,
+    artists: Vec<crate::api::Tag>,
 ) -> std::io::Result<bool> {
     let mut entries = load_bookmarks_in(dir);
     let position = entries.iter().position(|entry| entry.id == id);
@@ -163,6 +202,8 @@ pub fn toggle_bookmark_in(
                     title: title.to_string(),
                     num_pages,
                     added_at: now_secs(),
+                    thumbnail: thumbnail.map(str::to_owned),
+                    artists,
                 },
             );
             true
@@ -204,13 +245,19 @@ pub fn is_bookmarked(id: u64) -> bool {
 
 /// Переключает закладку в `data_dir` проекта. Возвращает новое состояние
 /// («в избранном» или «убрана»).
-pub fn toggle_bookmark(id: u64, title: &str, num_pages: u32) -> std::io::Result<bool> {
+pub fn toggle_bookmark(
+    id: u64,
+    title: &str,
+    num_pages: u32,
+    thumbnail: Option<&str>,
+    artists: Vec<crate::api::Tag>,
+) -> std::io::Result<bool> {
     let dir = Settings::project_dirs()
         .map(|dirs| dirs.data_dir().to_path_buf())
         .ok_or_else(|| {
             std::io::Error::new(std::io::ErrorKind::NotFound, "каталог данных недоступен")
         })?;
-    toggle_bookmark_in(&dir, id, title, num_pages)
+    toggle_bookmark_in(&dir, id, title, num_pages, thumbnail, artists)
 }
 
 // ---------------------------------------------------------------------------
@@ -232,14 +279,24 @@ pub fn record_reading_in(
     title: &str,
     num_pages: u32,
     last_page: usize,
+    thumbnail: Option<&str>,
+    artists: Vec<crate::api::Tag>,
 ) -> std::io::Result<HistoryEntry> {
     let mut entries = load_history_in(dir);
+    let thumbnail = thumbnail.map(str::to_owned).or_else(|| {
+        entries
+            .iter()
+            .find(|entry| entry.id == id)
+            .and_then(|entry| entry.thumbnail.clone())
+    });
     entries.retain(|entry| entry.id != id);
     let entry = HistoryEntry {
         id,
         title: title.to_string(),
         num_pages,
         last_page,
+        thumbnail,
+        artists,
         updated_at: now_secs(),
     };
     entries.insert(0, entry.clone());
@@ -271,18 +328,21 @@ pub fn last_page_for(id: u64) -> Option<usize> {
 }
 
 /// Фиксирует посещение галереи в истории чтения (`data_dir` проекта).
-pub fn record_reading(
-    id: u64,
-    title: &str,
-    num_pages: u32,
-    last_page: usize,
-) -> std::io::Result<()> {
+pub fn record_reading(entry: HistoryEntry) -> std::io::Result<()> {
     let dir = Settings::project_dirs()
         .map(|dirs| dirs.data_dir().to_path_buf())
         .ok_or_else(|| {
             std::io::Error::new(std::io::ErrorKind::NotFound, "каталог данных недоступен")
         })?;
-    record_reading_in(&dir, id, title, num_pages, last_page)?;
+    record_reading_in(
+        &dir,
+        entry.id,
+        &entry.title,
+        entry.num_pages,
+        entry.last_page,
+        entry.thumbnail.as_deref(),
+        entry.artists,
+    )?;
     Ok(())
 }
 
@@ -338,6 +398,8 @@ pub fn toggle_followed_in(
                     tag_id,
                     tag_type: tag_type.to_string(),
                     name: name.to_string(),
+                    filters: Some(Settings::load().filters),
+                    snapshot: WorkSnapshot::default(),
                     added_at: now_secs(),
                 },
             );
@@ -387,6 +449,13 @@ pub fn remove_followed(tag_id: u64) -> std::io::Result<()> {
             std::io::Error::new(std::io::ErrorKind::NotFound, "каталог данных недоступен")
         })?;
     remove_followed_in(&dir, tag_id)
+}
+
+/// Записывает изменённый список атомарно.
+pub fn save_followed(entries: &[FollowedEntry]) -> std::io::Result<()> {
+    let dirs = Settings::project_dirs()
+        .ok_or_else(|| std::io::Error::other("каталог данных недоступен"))?;
+    save_followed_in(dirs.data_dir(), entries)
 }
 
 /// Читает отслеживаемые теги из `data_dir` проекта (свежие сверху).
@@ -447,10 +516,28 @@ mod tests {
         let dir = test_dir("bookmarks");
         assert!(load_bookmarks_in(&dir).is_empty());
 
-        assert!(toggle_bookmark_in(&dir, 42, "Gallery 42", 10).unwrap());
-        assert!(toggle_bookmark_in(&dir, 7, "Gallery 7", 20).unwrap());
+        assert!(
+            toggle_bookmark_in(
+                &dir,
+                42,
+                "Gallery 42",
+                10,
+                Some("thumb.webp"),
+                crate::api::mock::mock_gallery(42).artists()
+            )
+            .unwrap()
+        );
+        assert_eq!(
+            load_bookmarks_in(&dir)[0].thumbnail.as_deref(),
+            Some("thumb.webp")
+        );
+        assert!(toggle_bookmark_in(&dir, 7, "Gallery 7", 20, None, vec![]).unwrap());
 
         let entries = load_bookmarks_in(&dir);
+        assert_eq!(
+            entries.iter().find(|e| e.id == 42).unwrap().artists,
+            crate::api::mock::mock_gallery(42).artists()
+        );
         assert_eq!(entries.len(), 2);
         // Свежие сверху.
         assert_eq!(entries[0].id, 7);
@@ -459,7 +546,7 @@ mod tests {
         assert_eq!(entries[0].num_pages, 20);
 
         // Повторное добавление той же галереи — удаление.
-        assert!(!toggle_bookmark_in(&dir, 42, "Gallery 42", 10).unwrap());
+        assert!(!toggle_bookmark_in(&dir, 42, "Gallery 42", 10, None, vec![]).unwrap());
         let entries = load_bookmarks_in(&dir);
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].id, 7);
@@ -472,7 +559,7 @@ mod tests {
     fn history_limit_dedup_and_order() {
         let dir = test_dir("history");
         for id in 0..(HISTORY_LIMIT as u64 + 5) {
-            record_reading_in(&dir, id, &format!("Gallery {id}"), 10, 1).unwrap();
+            record_reading_in(&dir, id, &format!("Gallery {id}"), 10, 1, None, vec![]).unwrap();
         }
         let entries = load_history_in(&dir);
         assert_eq!(entries.len(), HISTORY_LIMIT);
@@ -481,10 +568,26 @@ mod tests {
         assert!(!entries.iter().any(|entry| entry.id == 0));
 
         // Повторное посещение обновляет запись и поднимает наверх.
-        record_reading_in(&dir, 3, "Gallery 3", 10, 7).unwrap();
+        record_reading_in(
+            &dir,
+            3,
+            "Gallery 3",
+            10,
+            7,
+            Some("galleries/3/thumb.jpg"),
+            vec![],
+        )
+        .unwrap();
         let entries = load_history_in(&dir);
         assert_eq!(entries[0].id, 3);
         assert_eq!(entries[0].last_page, 7);
+        assert_eq!(
+            entries[0].thumbnail.as_deref(),
+            Some("galleries/3/thumb.jpg")
+        );
+        assert!(entries[1].thumbnail.is_none());
+        let updated = record_reading_in(&dir, 3, "Gallery 3", 10, 8, None, vec![]).unwrap();
+        assert_eq!(updated.thumbnail, entries[0].thumbnail);
         assert!(entries.iter().filter(|entry| entry.id == 3).count() == 1);
 
         std::fs::remove_dir_all(&dir).ok();
@@ -502,7 +605,7 @@ mod tests {
         assert!(load_history_in(&dir).is_empty());
         assert!(load_followed_in(&dir).is_empty());
         // После битого файла запись работает (файл перезаписывается).
-        assert!(toggle_bookmark_in(&dir, 1, "One", 1).unwrap());
+        assert!(toggle_bookmark_in(&dir, 1, "One", 1, None, vec![]).unwrap());
         assert_eq!(load_bookmarks_in(&dir).len(), 1);
         assert!(toggle_followed_in(&dir, 1, "artist", "Artist One").unwrap());
         assert_eq!(load_followed_in(&dir).len(), 1);
@@ -513,8 +616,8 @@ mod tests {
     #[test]
     fn last_page_lookup() {
         let dir = test_dir("last-page");
-        record_reading_in(&dir, 1, "One", 10, 3).unwrap();
-        record_reading_in(&dir, 2, "Two", 20, 5).unwrap();
+        record_reading_in(&dir, 1, "One", 10, 3, None, vec![]).unwrap();
+        record_reading_in(&dir, 2, "Two", 20, 5, None, vec![]).unwrap();
         assert_eq!(last_page_for_in(&dir, 2), Some(5));
         assert_eq!(last_page_for_in(&dir, 1), Some(3));
         assert_eq!(last_page_for_in(&dir, 999), None);
@@ -561,6 +664,26 @@ mod tests {
         assert_eq!(entries[0].tag_id, 20);
 
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn legacy_subscription_baseline_refresh_and_restart() {
+        let dir = test_dir("subscription-snapshot");
+        let mut entry: FollowedEntry =
+            serde_json::from_str(r#"{"tag_id":42,"tag_type":"artist","name":"A","added_at":0}"#)
+                .unwrap();
+        entry.snapshot.apply([11, 12].into());
+        assert!(entry.snapshot.unread.is_empty());
+        entry.snapshot.apply([12, 13].into());
+        entry.snapshot.apply([12, 13, 14].into());
+        entry.snapshot.apply([12, 13, 14].into());
+        save_followed_in(&dir, &[entry]).unwrap();
+        let mut snapshot = load_followed_in(&dir).remove(0).snapshot;
+        assert_eq!(snapshot.unread, [13, 14].into());
+        snapshot.unread.clear();
+        snapshot.apply([12, 14, 15].into());
+        assert_eq!(snapshot.unread, [15].into());
+        std::fs::remove_dir_all(dir).ok();
     }
 
     /// Формат даты: известные unix-время → `ГГГГ-ММ-ДД` (UTC).

@@ -40,10 +40,15 @@ const MAX_PARALLEL_DOWNLOADS: usize = 4;
 /// Зеркала CDN по умолчанию (§2.3: пул `i1`–`i4`).
 const DEFAULT_HOSTS: &str =
     "https://i1.nhentai.net,https://i2.nhentai.net,https://i3.nhentai.net,https://i4.nhentai.net";
+const DEFAULT_PREVIEW_HOSTS: &str =
+    "https://t1.nhentai.net,https://t2.nhentai.net,https://t3.nhentai.net,https://t4.nhentai.net";
 
 /// Ошибка загрузки или декодирования изображения страницы.
 #[derive(Debug, thiserror::Error)]
 pub enum ImageError {
+    /// Не удалось прочитать локальную копию.
+    #[error("файл оффлайн недоступен")]
+    Offline,
     /// Сетевая ошибка (все зеркала попробованы).
     #[error("сеть: {0}")]
     Network(#[source] reqwest::Error),
@@ -65,6 +70,7 @@ impl ImageError {
     /// Сообщение для пользователя (§8: без технических деталей).
     pub fn user_message(&self) -> &str {
         match self {
+            Self::Offline => "Локальный файл недоступен. Удалите копию и скачайте работу заново.",
             Self::Network(_) => "Не удалось загрузить страницу: проверьте соединение",
             Self::Status(404) => "Страница не найдена на сервере",
             Self::Status(_) => "Сервер отклонил запрос страницы",
@@ -83,8 +89,10 @@ impl ImageError {
 pub struct ImageLoader {
     http: reqwest::Client,
     hosts: Vec<String>,
+    preview_hosts: Vec<String>,
     memory: MemoryCache,
     disk: Option<DiskCache>,
+    offline: std::sync::RwLock<std::collections::HashMap<String, std::path::PathBuf>>,
     permits: Arc<Semaphore>,
     max_width: u32,
 }
@@ -109,7 +117,18 @@ impl ImageLoader {
                     None
                 }
             });
-        Self::build(hosts, memory_limit_bytes, disk, DEFAULT_MAX_WIDTH)
+        let previews = std::env::var("NH_RS_PREVIEW_HOSTS").ok();
+        let override_hosts = std::env::var("NH_RS_IMAGE_HOSTS").ok();
+        let preview_hosts = parse_hosts(
+            previews
+                .as_deref()
+                .or(override_hosts.as_deref())
+                .unwrap_or_default(),
+            DEFAULT_PREVIEW_HOSTS,
+        );
+        let mut loader = Self::build(hosts, memory_limit_bytes, disk, DEFAULT_MAX_WIDTH);
+        loader.preview_hosts = preview_hosts;
+        loader
     }
 
     /// Конструктор для тестов и разработки: зеркала, лимит памяти и каталог
@@ -144,12 +163,23 @@ impl ImageLoader {
 
         Self {
             http,
+            preview_hosts: hosts.clone(),
             hosts,
             memory: MemoryCache::new(memory_limit_bytes),
+            offline: Default::default(),
             disk,
             permits: Arc::new(Semaphore::new(MAX_PARALLEL_DOWNLOADS)),
             max_width,
         }
+    }
+
+    /// Очищает оба уровня кэша, сохраняя индекс локальных работ.
+    pub(crate) fn clear_cache(&self) -> std::io::Result<()> {
+        self.memory.clear();
+        if let Some(disk) = &self.disk {
+            disk.clear()?;
+        }
+        Ok(())
     }
 
     /// Лимит кэша в памяти (байты) — для diagnostics/тестов.
@@ -168,10 +198,44 @@ impl ImageLoader {
     /// Порядок зеркал детерминирован хешем пути — одновременные загрузки
     /// разных страниц распределяются по `i1`–`i4` (§2.3).
     pub fn page_url(&self, path: &str) -> String {
+        Self::image_url(&self.hosts, path)
+    }
+
+    fn image_url(hosts: &[String], path: &str) -> String {
         let path = path.trim_start_matches('/');
-        let offset = url_offset(path) % self.hosts.len();
-        let host = &self.hosts[offset];
+        let offset = url_offset(path) % hosts.len();
+        let host = &hosts[offset];
         format!("{host}/{path}")
+    }
+
+    /// Пути локальных копий задаются только программой, а не ответом API.
+    pub(crate) fn index_offline(
+        &self,
+        index: std::collections::HashMap<String, std::path::PathBuf>,
+    ) {
+        *self.offline.write().unwrap_or_else(|e| e.into_inner()) = index;
+    }
+
+    fn local_bytes(&self, path: &str) -> Result<Option<Vec<u8>>, ImageError> {
+        let file = self
+            .offline
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(path)
+            .cloned();
+        file.map(|file| std::fs::read(file).map_err(|_| ImageError::Offline))
+            .transpose()
+    }
+
+    /// Берём исходник из существующего кэша или напрямую с CDN, без второй записи в кэш.
+    pub(crate) async fn download_original(&self, path: &str) -> Result<Vec<u8>, ImageError> {
+        if let Some(bytes) = self.disk.as_ref().and_then(|d| d.get(&self.page_url(path)))
+            && image::guess_format(&bytes).is_ok()
+        {
+            return Ok(bytes);
+        }
+        let _permit = self.permits.acquire().await.expect("semaphore closed");
+        self.fetch(&self.hosts, path).await
     }
 
     /// Загружает и декодирует страницу по относительному пути.
@@ -181,13 +245,31 @@ impl ImageLoader {
     /// вызывающий код запускает [`ImageLoader::load`] в
     /// `background_executor` (§7).
     pub async fn load(&self, path: &str) -> Result<Arc<DecodedImage>, ImageError> {
-        let url = self.page_url(path);
+        self.load_from(&self.hosts, path).await
+    }
+
+    /// Загружает обложку или миниатюру с CDN превью через общий кэш.
+    pub async fn load_preview(&self, path: &str) -> Result<Arc<DecodedImage>, ImageError> {
+        self.load_from(&self.preview_hosts, path).await
+    }
+
+    async fn load_from(
+        &self,
+        hosts: &[String],
+        path: &str,
+    ) -> Result<Arc<DecodedImage>, ImageError> {
+        let url = Self::image_url(hosts, path);
 
         // 1. Память: декодированное изображение (§8: кэш двухуровневый).
         if let Some(decoded) = self.memory.get(&url) {
             return Ok(decoded);
         }
 
+        if let Some(bytes) = self.local_bytes(path)? {
+            let decoded = self.decode(&bytes)?;
+            self.memory.insert(url, decoded.clone());
+            return Ok(decoded);
+        }
         // 2. Диск: исходные байты; декодируем и кладём в память.
         if let Some(bytes) = self.disk.as_ref().and_then(|disk| disk.get(&url)) {
             let decoded = self.decode(&bytes)?;
@@ -197,7 +279,7 @@ impl ImageLoader {
 
         // 3. Сеть: семафор ограничивает параллельные загрузки (§7).
         let _permit = self.permits.acquire().await.expect("semaphore closed");
-        let bytes = self.fetch(path).await?;
+        let bytes = self.fetch(hosts, path).await?;
 
         // Диск: Best effort — ошибка записи не ломает загрузку.
         if let Some(disk) = &self.disk
@@ -221,6 +303,9 @@ impl ImageLoader {
     pub async fn load_raw(&self, path: &str) -> Result<Vec<u8>, ImageError> {
         let url = self.page_url(path);
 
+        if let Some(bytes) = self.local_bytes(path)? {
+            return Ok(bytes);
+        }
         // 1. Диск: исходные байты (§9a: экспорт без перекодировки).
         if let Some(bytes) = self.disk.as_ref().and_then(|disk| disk.get(&url)) {
             return Ok(bytes);
@@ -228,7 +313,7 @@ impl ImageLoader {
 
         // 2. Сеть: семафор ограничивает параллельные загрузки (§7).
         let _permit = self.permits.acquire().await.expect("semaphore closed");
-        let bytes = self.fetch(path).await?;
+        let bytes = self.fetch(&self.hosts, path).await?;
 
         // Диск: Best effort — ошибка записи не ломает загрузку.
         if let Some(disk) = &self.disk
@@ -244,13 +329,13 @@ impl ImageLoader {
     ///
     /// Сетевые ошибки и 5xx — пробуем следующее зеркало; 404 и прочие 4xx —
     /// ошибка сразу (зеркала синхронны, повторять бессмысленно).
-    async fn fetch(&self, path: &str) -> Result<Vec<u8>, ImageError> {
+    async fn fetch(&self, hosts: &[String], path: &str) -> Result<Vec<u8>, ImageError> {
         let path = path.trim_start_matches('/');
-        let offset = url_offset(path) % self.hosts.len();
+        let offset = url_offset(path) % hosts.len();
 
         let mut last_network = None;
-        for shift in 0..self.hosts.len() {
-            let host = &self.hosts[(offset + shift) % self.hosts.len()];
+        for shift in 0..hosts.len() {
+            let host = &hosts[(offset + shift) % hosts.len()];
             let url = format!("{host}/{path}");
             match self.http.get(&url).send().await {
                 Ok(response) => {
@@ -342,13 +427,17 @@ pub const DEFAULT_MEMORY_LIMIT_BYTES: u64 = 256 * 1024 * 1024;
 /// дефолтный пул.
 fn hosts_from_env() -> Vec<String> {
     let configured = std::env::var("NH_RS_IMAGE_HOSTS").unwrap_or_default();
+    parse_hosts(&configured, DEFAULT_HOSTS)
+}
+
+fn parse_hosts(configured: &str, defaults: &str) -> Vec<String> {
     let hosts = configured
         .split(',')
         .map(|host| host.trim().trim_end_matches('/').to_string())
         .filter(|host| !host.is_empty())
         .collect::<Vec<_>>();
     if hosts.is_empty() {
-        DEFAULT_HOSTS.split(',').map(str::to_string).collect()
+        defaults.split(',').map(str::to_string).collect()
     } else {
         hosts
     }

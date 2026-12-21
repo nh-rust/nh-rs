@@ -11,14 +11,22 @@
 //! - «Сменить ключ» → пересоздание Onboarding (повтор ввода, §6);
 //! - «Выйти» → удаление ключа согласно бэкенду (§6.2) и Onboarding.
 
+mod about;
+
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{Input, InputState};
+use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{h_flex, v_flex};
 
-use crate::settings::{Filters, SecretBackend, Settings, ThemeSetting};
+use crate::offline::Downloads;
+use crate::settings::{
+    Filters, PageFilter, PageOp, SaveError, SecretBackend, Settings, ThemeSetting,
+};
 use crate::ui::theme::current_palette;
+use gpui_component::Disableable as _;
+use gpui_component::checkbox::Checkbox;
+use std::path::PathBuf;
 
 /// Подпись бэкенда хранения ключа для экрана настроек (§6.2).
 fn backend_label(backend: SecretBackend) -> &'static str {
@@ -34,8 +42,37 @@ fn backend_label(backend: SecretBackend) -> &'static str {
     }
 }
 
+/// Результат записи настроек на диск, отдельный от применения в интерфейсе.
+#[derive(Clone, Copy)]
+pub(crate) enum SaveNotice {
+    Saved,
+    Failed,
+}
+
+impl SaveNotice {
+    pub(crate) fn from_result(result: Result<(), SaveError>) -> Self {
+        match result {
+            Ok(()) => Self::Saved,
+            Err(err) => {
+                tracing::warn!(%err, "не удалось сохранить настройки");
+                Self::Failed
+            }
+        }
+    }
+
+    pub(crate) fn render(self, cx: &App) -> Div {
+        let palette = current_palette(cx);
+        let (text, color) = match self {
+            Self::Saved => ("✓ Настройки сохранены", palette.success),
+            Self::Failed => ("Не удалось сохранить настройки.", palette.error),
+        };
+        div().text_sm().text_color(color).child(text)
+    }
+}
+
 /// Экран настроек.
 pub struct SettingsView {
+    downloads: Entity<Downloads>,
     /// Текущая тема (для подсветки активного варианта).
     theme: ThemeSetting,
     /// Бэкенд хранения ключа (информационная строка).
@@ -52,11 +89,22 @@ pub struct SettingsView {
     /// `take_filters_saved` и обновляет каталог).
     filters_saved: bool,
     /// Уведомление раздела фильтров (например, ошибка записи).
-    filters_notice: Option<String>,
+    filters_notice: Option<SaveNotice>,
+    theme_notice: Option<SaveNotice>,
     /// Поля фильтров (создаются лениво в `render`: нужен `&mut Window`).
     language_input: Option<Entity<InputState>>,
     exclude_input: Option<Entity<InputState>>,
     sort_input: Option<Entity<InputState>>,
+    pages_input: Option<Entity<InputState>>,
+    op: PageOp,
+    pages_invalid: bool,
+    export_folder: Option<PathBuf>,
+    skip_prompt: bool,
+    export_notice: Option<SaveNotice>,
+    folder_error: bool,
+    changelog_open: bool,
+    checking: Option<Task<()>>,
+    update: Option<crate::updates::Update>,
 }
 
 impl SettingsView {
@@ -64,8 +112,16 @@ impl SettingsView {
     /// предзаполняются текущим пресетом при первом render
     /// ([`ensure_filter_inputs`](Self::ensure_filter_inputs) читает
     /// `settings.toml`).
-    pub fn new(theme: ThemeSetting, backend: SecretBackend) -> Self {
+    pub fn new(
+        theme: ThemeSetting,
+        backend: SecretBackend,
+        downloads: Entity<Downloads>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        cx.observe(&downloads, |_, _, cx| cx.notify()).detach();
+        let settings = Settings::load();
         Self {
+            downloads,
             theme,
             backend,
             theme_pick: None,
@@ -74,15 +130,31 @@ impl SettingsView {
             back: false,
             filters_saved: false,
             filters_notice: None,
+            theme_notice: None,
             language_input: None,
             exclude_input: None,
             sort_input: None,
+            pages_input: None,
+            op: PageOp::default(),
+            pages_invalid: false,
+            export_folder: settings.export_folder(),
+            skip_prompt: settings.export_skip_prompt,
+            export_notice: None,
+            folder_error: false,
+            changelog_open: false,
+            checking: None,
+            update: None,
         }
     }
 
     /// Забирает выбранную тему (AppView: применить и записать в настройки).
     pub fn take_theme_pick(&mut self) -> Option<ThemeSetting> {
         std::mem::take(&mut self.theme_pick)
+    }
+
+    pub(crate) fn show_theme_save_result(&mut self, notice: SaveNotice, cx: &mut Context<Self>) {
+        self.theme_notice = Some(notice);
+        cx.notify();
     }
 
     /// Забирает запрос смены ключа.
@@ -122,6 +194,14 @@ impl SettingsView {
         self.sort_input = Some(cx.new(|cx| {
             InputState::new(window, cx).placeholder("Сортировка, например popular или date")
         }));
+        let pages = cx.new(|cx| InputState::new(window, cx).placeholder("Любое число"));
+        if let Some(filter) = filters.pages {
+            self.op = filter.op;
+            pages.update(cx, |state, cx| {
+                state.set_value(filter.count.to_string(), window, cx)
+            });
+        }
+        self.pages_input = Some(pages);
         if let Some(input) = &self.language_input {
             let value = filters.language.unwrap_or_default();
             input.update(cx, |state, cx| state.set_value(value, window, cx));
@@ -133,6 +213,24 @@ impl SettingsView {
         if let Some(input) = &self.sort_input {
             let value = filters.sort.unwrap_or_default();
             input.update(cx, |state, cx| state.set_value(value, window, cx));
+        }
+        for input in [
+            &self.language_input,
+            &self.exclude_input,
+            &self.sort_input,
+            &self.pages_input,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            cx.subscribe(input, |this, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.filters_notice = None;
+                    this.pages_invalid = false;
+                    cx.notify();
+                }
+            })
+            .detach();
         }
     }
 
@@ -150,7 +248,20 @@ impl SettingsView {
             let value = value.trim().to_string();
             if value.is_empty() { None } else { Some(value) }
         };
+        let pages = match trimmed(read(&self.pages_input)) {
+            None => None,
+            Some(value) => match value.parse::<u32>() {
+                Ok(count) => Some(PageFilter { op: self.op, count }),
+                Err(_) => {
+                    self.pages_invalid = true;
+                    self.filters_notice = None;
+                    cx.notify();
+                    return;
+                }
+            },
+        };
         let filters = Filters {
+            pages,
             language: trimmed(read(&self.language_input)),
             exclude_tags: read(&self.exclude_input)
                 .split(',')
@@ -162,26 +273,27 @@ impl SettingsView {
         };
         let mut settings = Settings::load();
         settings.filters = filters;
-        match settings.save() {
-            Ok(()) => {
-                self.filters_saved = true;
-                self.filters_notice = None;
-            }
-            Err(err) => {
-                tracing::warn!(
-                    %err,
-                    "не удалось записать settings.toml — фильтры не сохранятся после перезапуска"
-                );
-                self.filters_notice = Some(
-                    "Не удалось записать settings.toml — фильтры не сохранятся после перезапуска."
-                        .into(),
-                );
-            }
-        }
+        let notice = SaveNotice::from_result(settings.save());
+        self.filters_saved = matches!(notice, SaveNotice::Saved);
+        self.filters_notice = Some(notice);
         cx.notify();
     }
 
     /// Кнопка выбора темы: активная подсвечивается primary-вариантом.
+    fn save_export(&mut self, folder: Option<PathBuf>, skip: bool, cx: &mut Context<Self>) {
+        let mut settings = Settings::load();
+        settings.export_dir = folder.clone();
+        settings.export_skip_prompt = skip;
+        self.folder_error = false;
+        let notice = SaveNotice::from_result(settings.save());
+        if matches!(notice, SaveNotice::Saved) {
+            self.export_folder = folder;
+            self.skip_prompt = skip;
+        }
+        self.export_notice = Some(notice);
+        cx.notify();
+    }
+
     fn theme_button(&self, setting: ThemeSetting, cx: &mut Context<Self>) -> Button {
         let id = match setting {
             ThemeSetting::Dark => "settings-theme-dark",
@@ -208,8 +320,14 @@ impl Render for SettingsView {
         self.ensure_filter_inputs(window, cx);
         let palette = current_palette(cx);
 
-        v_flex()
-            .size_full()
+        let storage = self.downloads.read(cx);
+        let busy = storage.storage_busy();
+        let empty = storage.entries.is_empty();
+        let notice = storage.cleanup_notice;
+        let clearing = storage.clearing;
+        let content = v_flex()
+            .w_full()
+            .items_start()
             .p_4()
             .gap_3()
             .child(div().text_lg().child("Настройки"))
@@ -226,6 +344,7 @@ impl Render for SettingsView {
                     .child(self.theme_button(ThemeSetting::Dark, cx))
                     .child(self.theme_button(ThemeSetting::Light, cx)),
             )
+            .when_some(self.theme_notice, |el, notice| el.child(notice.render(cx)))
             // Фильтры (этап 7b): пресет в settings.toml, «на все действия».
             .child(div().text_sm().child("Фильтры каталога:"))
             .child(div().text_sm().text_color(palette.text_secondary).child(
@@ -254,36 +373,182 @@ impl Render for SettingsView {
                 )),
             )
             .child(
+                div()
+                    .text_sm()
+                    .child("Количество страниц · очистите поле, чтобы снять ограничение"),
+            )
+            .child(
+                h_flex()
+                    .gap_1()
+                    .flex_wrap()
+                    .children(PageOp::ALL.into_iter().map(|op| {
+                        Button::new(op.symbol())
+                            .label(op.symbol())
+                            .when(self.op == op, |b| b.primary())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.op = op;
+                                this.filters_notice = None;
+                                cx.notify();
+                            }))
+                    }))
+                    .child(
+                        div().w(px(146.)).child(
+                            Input::new(self.pages_input.as_ref().expect("pages initialized"))
+                                .cleanable(true),
+                        ),
+                    ),
+            )
+            .when(self.pages_invalid, |el| {
+                el.child(
+                    div()
+                        .text_sm()
+                        .text_color(palette.error)
+                        .child("Введите целое неотрицательное число страниц."),
+                )
+            })
+            .child(
                 Button::new("settings-save-filters")
                     .label("Сохранить фильтры")
                     .on_click(cx.listener(|this, _, _, cx| this.save_filters(cx))),
             )
-            .when_some(self.filters_notice.clone(), |el, notice| {
-                el.child(div().text_sm().text_color(palette.error).child(notice))
+            .when_some(self.filters_notice, |el, notice| {
+                el.child(notice.render(cx))
+            })
+            .child(div().text_lg().mt_2().child("Экспорт CBZ"))
+            .child(
+                div()
+                    .text_sm()
+                    .w_full()
+                    .child(self.export_folder.as_ref().map_or_else(
+                        || "Папка не выбрана".into(),
+                        |path| path.display().to_string(),
+                    )),
+            )
+            .child(
+                Button::new("settings-folder")
+                    .label("Выбрать папку…")
+                    .on_click(cx.listener(|_, _, _, cx| {
+                        choose_folder(cx, |this, folder, cx| match folder {
+                            Some(path) => this.save_export(Some(path), this.skip_prompt, cx),
+                            None => {
+                                this.export_notice = None;
+                                this.folder_error = true;
+                                cx.notify();
+                            }
+                        });
+                    })),
+            )
+            .child(
+                Checkbox::new("settings-skip-prompt")
+                    .label("Больше не спрашивать, куда сохранять")
+                    .checked(self.skip_prompt)
+                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                        this.save_export(this.export_folder.clone(), *checked, cx)
+                    })),
+            )
+            .when_some(self.export_notice, |el, notice| el.child(notice.render(cx)))
+            .when(self.folder_error, |el| {
+                el.child(
+                    div()
+                        .text_color(palette.error)
+                        .child("Не удалось открыть выбор папки."),
+                )
+            })
+            .child(div().text_lg().mt_2().child("Хранилище"))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        Button::new("settings-clear-cache")
+                            .label("Очистить кэш")
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                Downloads::confirm_clear(&this.downloads, false, window, cx)
+                            })),
+                    )
+                    .child(
+                        Button::new("settings-clear-offline")
+                            .label("Очистить оффлайн")
+                            .disabled(busy || empty)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                Downloads::confirm_clear(&this.downloads, true, window, cx)
+                            })),
+                    ),
+            )
+            .when(busy, |e| {
+                e.child(
+                    div()
+                        .text_sm()
+                        .text_color(palette.text_secondary)
+                        .child(if clearing {
+                            "Очистка…"
+                        } else {
+                            "Очистка доступна после завершения операций с файлами."
+                        }),
+                )
+            })
+            .when_some(notice.filter(|_| !busy), |e, result| {
+                let (msg, color) = match result {
+                    Ok(msg) => (msg, palette.success),
+                    Err(msg) => (msg, palette.error),
+                };
+                e.child(div().text_sm().text_color(color).child(msg))
             })
             .child(
-                Button::new("settings-change-key")
-                    .label("Сменить ключ")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.change_key = true;
-                        cx.notify();
-                    })),
+                h_flex()
+                    .gap_2()
+                    .child(
+                        Button::new("settings-change-key")
+                            .label("Сменить ключ")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.change_key = true;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("settings-logout")
+                            .label("Выйти")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.logout = true;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("settings-back")
+                            .label("Назад")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.back = true;
+                                cx.notify();
+                            })),
+                    ),
             )
-            .child(
-                Button::new("settings-logout")
-                    .label("Выйти")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.logout = true;
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Button::new("settings-back")
-                    .label("Назад")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.back = true;
-                        cx.notify();
-                    })),
-            )
+            .child(self.about(cx));
+        div()
+            .id("settings-scroll")
+            .size_full()
+            .overflow_y_scroll()
+            .child(content)
     }
+}
+
+/// Системный выбор каталога. Отмена не меняет состояние, ошибка передаётся как None.
+pub(super) fn choose_folder<T: 'static>(
+    cx: &mut Context<T>,
+    chosen: impl FnOnce(&mut T, Option<PathBuf>, &mut Context<T>) + 'static,
+) {
+    let prompt = cx.prompt_for_paths(PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: false,
+        prompt: Some("Выбрать папку для CBZ".into()),
+    });
+    cx.spawn(async move |this, cx| {
+        let dir = match prompt.await {
+            Ok(Ok(Some(paths))) => paths.into_iter().next(),
+            Ok(Ok(None)) => return,
+            _ => None,
+        };
+        let _ = this.update(cx, |view, cx| chosen(view, dir, cx));
+    })
+    .detach();
 }

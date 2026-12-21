@@ -3,7 +3,7 @@
 //! Данные берутся из [`MangaApi`](crate::api::MangaApi): каталог
 //! (`GET /galleries`) и поиск (`GET /search`) — серверная пагинация
 //! (25 элементов на страницу; `/search` всегда отдаёт 25, §2.2). Поиск
-//! дебаунсится (300 мс) и защищён счётчиком поколений: ответ на устаревший
+//! дебаунсится (1 с) и защищён счётчиком поколений: ответ на устаревший
 //! запрос отбрасывается.
 //!
 //! Пресет фильтров (этап 7b, [`Filters`]): пока он ограничивает выборку
@@ -13,45 +13,38 @@
 //! передаётся `/search` и `/galleries/tagged`. Смена пресета в настройках —
 //! [`LibraryView::refresh_filters`].
 //!
-//! Список — `gpui-component::List` с встроенным полем поиска
-//! (`searchable`): ввод в него вызывает [`ListDelegate::perform_search`],
-//! который запускает загрузку через API. Элемент списка
-//! (`GalleryDelegate::render_item`) — [`ListItem`] с названием и числом
-//! страниц; клик или Enter подтверждает выбор (`ListEvent::Confirm`), что
-//! навигирует в Details. Пагинация — кнопки «‹» / «›» в шапке экрана
-//! ([`LibraryView`]). Ошибки загрузки показываются в шапке с кнопкой
-//! «Повторить» ([`ApiError::user_message`]).
+//! Поле поиска над сеткой запускает загрузку через API. Сетка показывает
+//! до 25 галерей в пяти колонках; клик по карточке открывает Details.
+//! Пагинация и повтор запроса находятся в шапке экрана.
 //!
-//! Этап 9a (§3, «пакетный экспорт»): кнопка «Экспорт страницы» выгружает
-//! все галереи текущей страницы списка в CBZ-архивы (страницы —
-//! [`ImageLoader`](crate::images::ImageLoader)::`load_raw`, запись —
-//! [`CbzBuilder`] в каталог загрузок). Галереи
-//! экспортируются последовательно; прогресс («Галерея N/M») — на кнопке;
-//! галереи с ошибками пропускаются и суммируются.
-
 use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::Disableable as _;
-use gpui_component::IndexPath;
 use gpui_component::button::Button;
-use gpui_component::list::{ListDelegate, ListItem, ListState};
+use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{h_flex, v_flex};
 
 use crate::api::models::{GalleryListItem, Pagination, Tag};
 use crate::api::{ApiError, ApiHandle};
-use crate::export::{CbzBuilder, ExportError, sanitize_stem};
 use crate::images::ImageLoaderHandle;
 use crate::settings::{Filters, Settings};
-use crate::ui::saved::SavedMode;
+use crate::store;
+use crate::ui::previews::Previews;
+use crate::ui::shelf::{self, icon};
 use crate::ui::theme::current_palette;
+use gpui_component::tooltip::Tooltip;
+use gpui_component::{IconName, Sizable};
+use std::collections::{HashMap, HashSet};
 
-/// Высота строки списка галерей (px). Все элементы должны быть одной высоты.
-const ROW_HEIGHT: Pixels = px(56.);
+const CATALOG_COLUMNS: usize = 5;
+const CATALOG_PAGE_SIZE: u32 = 25;
+const GRID_PADDING: Pixels = px(24.);
+const GRID_GAP: Pixels = px(18.);
 
 /// Дебаунс поиска (мс): запрос отправляется после паузы в наборе текста.
-const SEARCH_DEBOUNCE_MS: u64 = 300;
+const SEARCH_DEBOUNCE: Duration = Duration::from_secs(1);
 
 /// План следующего запроса делегата (этап 7b: фильтры-пресет).
 ///
@@ -71,13 +64,15 @@ pub(crate) enum RequestPlan {
 /// Делегат списка галерей: данные текущей страницы + поведение поиска
 /// и пагинации.
 ///
-/// [`ListDelegate`] требует owned-данные и контекст `ListState`; делегат
-/// держит только текущую страницу (пагинация серверная), поиск и
-/// пагинация выполняются через [`MangaApi`](crate::api::MangaApi).
+/// Делегат хранит только текущую страницу; поиск и пагинация
+/// выполняются через [`MangaApi`](crate::api::MangaApi).
 pub struct GalleryDelegate {
     api: ApiHandle,
-    /// Элементы текущей страницы (источник `items_count` и `render_item`).
+    previews: Option<Previews>,
+    /// Элементы текущей страницы каталога.
     items: Vec<GalleryListItem>,
+    // None означает проверенный тег другого типа. Не запрашиваем его на каждой странице.
+    artist_tags: HashMap<u64, Option<Tag>>,
     /// Текущий запрос поиска (пустой — каталог или режим тега).
     query: String,
     /// Режим «по тегу» (этап 7a): при пустом запросе список загружается
@@ -95,6 +90,7 @@ pub struct GalleryDelegate {
     total: Option<u64>,
     /// Поколение запроса: ответы на устаревшие запросы отбрасываются.
     generation: u64,
+    waiting_for_input_pause: bool,
     /// Идёт запрос (пагинация блокируется, показывается состояние загрузки).
     loading: bool,
     /// Ошибка последнего запроса (для шапки экрана).
@@ -105,12 +101,47 @@ pub struct GalleryDelegate {
     key_rejected: bool,
 }
 
+impl RequestPlan {
+    /// Одна и та же выборка в каталоге и при проверке подписок.
+    pub(super) fn for_tag(tag: &Tag, filters: &Filters) -> Self {
+        let sort = filters.sort_param();
+        if let Some(query) = filters.compile() {
+            let name = tag.name.replace('"', "");
+            Self::Search {
+                query: format!(r#"{}:"{name}" {query}"#, tag.tag_type),
+                sort,
+            }
+        } else {
+            Self::Tagged {
+                tag_id: tag.id,
+                sort,
+            }
+        }
+    }
+    pub(super) fn request(
+        &self,
+        api: &ApiHandle,
+        page: u32,
+        size: u32,
+    ) -> crate::api::GalleryListFuture {
+        match self {
+            Self::Tagged { tag_id, sort } => {
+                api.tagged_galleries(*tag_id, page, Some(size), sort.as_deref())
+            }
+            Self::Search { query, sort } => api.search(query, page, sort.as_deref()),
+            Self::Catalog => api.list_galleries(page, Some(size)),
+        }
+    }
+}
+
 impl GalleryDelegate {
     /// Создаёт делегат для указанного API.
     pub fn new(api: ApiHandle) -> Self {
         Self {
             api,
+            previews: None,
             items: Vec::new(),
+            artist_tags: HashMap::new(),
             query: String::new(),
             tag: None,
             filters: Filters::default(),
@@ -118,9 +149,33 @@ impl GalleryDelegate {
             num_pages: None,
             total: None,
             generation: 0,
+            waiting_for_input_pause: false,
             loading: false,
             error: None,
             key_rejected: false,
+        }
+    }
+
+    fn missing_tag_ids(&self) -> Vec<u64> {
+        let mut seen = HashSet::new();
+        self.items
+            .iter()
+            .flat_map(|item| item.tag_ids.iter().copied())
+            .filter(|id| !self.artist_tags.contains_key(id) && seen.insert(*id))
+            .collect()
+    }
+
+    fn artists(&self, item: &GalleryListItem) -> Vec<Tag> {
+        item.tag_ids
+            .iter()
+            .filter_map(|id| self.artist_tags.get(id)?.clone())
+            .collect()
+    }
+
+    fn remember_tags(&mut self, tags: Vec<Tag>) {
+        for tag in tags {
+            self.artist_tags
+                .insert(tag.id, tag.is_artist().then_some(tag));
         }
     }
 
@@ -167,11 +222,8 @@ impl GalleryDelegate {
             };
             return RequestPlan::Search { query, sort };
         }
-        if let Some(tag) = self.tag.as_ref() {
-            return RequestPlan::Tagged {
-                tag_id: tag.id,
-                sort,
-            };
+        if let Some(tag) = &self.tag {
+            return RequestPlan::for_tag(tag, &self.filters);
         }
         match compiled {
             Some(query) => RequestPlan::Search { query, sort },
@@ -249,215 +301,153 @@ impl GalleryDelegate {
     /// Запускает загрузку текущего запроса и страницы (поиск или пагинация).
     ///
     /// Увеличивает поколение: ответы на устаревшие запросы отбрасываются.
-    /// Непустой запрос дебаунсится (300 мс). Возвращает Task, который
-    /// [`ListState`] дожидается и отменяет при замене новым запросом.
-    pub fn fetch(&mut self, cx: &mut Context<ListState<Self>>) -> Task<()> {
+    /// Ввод дебаунсится на 1 с; явные действия запускаются сразу. Экран владеет задачей
+    /// и отменяет её при следующем запросе.
+    pub fn fetch(&mut self, debounce: bool, cx: &mut Context<Self>) -> Task<()> {
         self.generation += 1;
         let request_gen = self.generation;
         self.loading = true;
+        self.waiting_for_input_pause = debounce;
         self.error = None;
+        if let Some(previews) = &self.previews {
+            previews.clear(cx);
+        }
+        cx.notify();
 
         let api = self.api.clone();
-        let debounce = !self.query.is_empty();
         let plan = self.plan();
         let page = self.page;
 
-        cx.spawn(
-            async move |this: WeakEntity<ListState<Self>>, cx: &mut AsyncApp| {
-                if debounce {
-                    // Дебаунс: ждём паузу в наборе, чтобы не дёргать API на
-                    // каждый символ.
-                    cx.background_executor()
-                        .timer(Duration::from_millis(SEARCH_DEBOUNCE_MS))
-                        .await;
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            if debounce {
+                // Дебаунс: ждём паузу в наборе, чтобы не дёргать API на
+                // каждый символ.
+                cx.background_executor().timer(SEARCH_DEBOUNCE).await;
+            }
+            // Если уже выдан новый запрос — ответ не нужен.
+            let stale = this
+                .update(cx, |delegate, _| {
+                    if delegate.generation != request_gen {
+                        return true;
+                    }
+                    delegate.waiting_for_input_pause = false;
+                    false
+                })
+                .unwrap_or(true);
+            if stale {
+                return;
+            }
+            let result = plan.request(&api, page, CATALOG_PAGE_SIZE).await;
+            match result {
+                Ok(page) => {
+                    let Ok(ids) = this.update(cx, |delegate, cx| {
+                        if delegate.generation != request_gen {
+                            return Vec::new();
+                        }
+                        delegate.apply_page(page);
+                        cx.notify();
+                        delegate.missing_tag_ids()
+                    }) else {
+                        return;
+                    };
+                    // Сетка уже доступна. Ошибка загрузки имён не скрывает выдачу.
+                    for batch in ids.chunks(100) {
+                        let Ok(tags) = api.tags_by_ids(batch).await else {
+                            break;
+                        };
+                        if !this
+                            .update(cx, |delegate, cx| {
+                                if delegate.generation != request_gen {
+                                    return false;
+                                }
+                                delegate.remember_tags(tags);
+                                cx.notify();
+                                true
+                            })
+                            .unwrap_or(false)
+                        {
+                            break;
+                        }
+                    }
                 }
-                // Если уже выдан новый запрос — ответ не нужен.
-                let stale = this
-                    .update(cx, |list, _| list.delegate_mut().generation != request_gen)
-                    .unwrap_or(true);
-                if stale {
-                    return;
+                Err(err) => {
+                    this.update(cx, |delegate, cx| {
+                        if delegate.generation == request_gen {
+                            delegate.set_error(err);
+                        }
+                        cx.notify();
+                    })
+                    .ok();
                 }
-                let result = match plan {
-                    // Режим «по тегу» (этап 7a) + сортировка из пресета (7b).
-                    RequestPlan::Tagged { tag_id, sort } => {
-                        api.tagged_galleries(tag_id, page, None, sort.as_deref())
-                            .await
-                    }
-                    RequestPlan::Search { query, sort } => {
-                        api.search(&query, page, sort.as_deref()).await
-                    }
-                    RequestPlan::Catalog => api.list_galleries(page, None).await,
-                };
-                match result {
-                    Ok(page) => {
-                        this.update(cx, |list, cx| {
-                            let delegate = list.delegate_mut();
-                            if delegate.generation == request_gen {
-                                delegate.apply_page(page);
-                            }
-                            cx.notify();
-                        })
-                        .ok();
-                    }
-                    Err(err) => {
-                        this.update(cx, |list, cx| {
-                            let delegate = list.delegate_mut();
-                            if delegate.generation == request_gen {
-                                delegate.set_error(err);
-                            }
-                            cx.notify();
-                        })
-                        .ok();
-                    }
-                }
-            },
-        )
+            }
+        })
     }
-}
-impl ListDelegate for GalleryDelegate {
-    type Item = ListItem;
-
-    fn items_count(&self, _section: usize, _cx: &App) -> usize {
-        // Страница целиком — серверная пагинация.
-        self.items.len()
-    }
-
-    fn render_item(
-        &mut self,
-        ix: IndexPath,
-        _window: &mut Window,
-        _cx: &mut Context<ListState<Self>>,
-    ) -> Option<Self::Item> {
-        let item = self.items.get(ix.row)?;
-        let title = item.display_title().to_string();
-        let pages = item.num_pages;
-        Some(
-            ListItem::new(item.id).h(ROW_HEIGHT).child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(div().text_base().child(title))
-                    .child(div().text_sm().child(format!("{pages} стр."))),
-            ),
-        )
-    }
-
-    fn perform_search(
-        &mut self,
-        query: &str,
-        _window: &mut Window,
-        cx: &mut Context<ListState<Self>>,
-    ) -> Task<()> {
-        let query = query.trim();
-        // Тот же запрос с непустым списком — повторный запуск не нужен
-        // (ListState дедуплицирует ввод, защита — для прямых вызовов).
-        if query == self.query && !self.items.is_empty() {
-            return Task::ready(());
-        }
-        self.query = query.to_string();
-        // Новый запрос — всегда с первой страницы.
-        self.page = 1;
-        self.fetch(cx)
-    }
-
-    fn set_selected_index(
-        &mut self,
-        _ix: Option<IndexPath>,
-        _window: &mut Window,
-        _cx: &mut Context<ListState<Self>>,
-    ) {
-    }
-
-    fn item_accessibility_label(&self, ix: IndexPath, _cx: &App) -> Option<SharedString> {
-        self.items
-            .get(ix.row)
-            .map(|item| format!("{} — {} страниц", item.display_title(), item.num_pages).into())
-    }
-}
-
-/// Прогресс пакетного экспорта CBZ (этап 9a): сколько галерей выгружено.
-struct BatchExportProgress {
-    /// Всего галерей на текущей странице списка.
-    total: usize,
-    /// Обработано галерей (завершено или пропущено).
-    done: usize,
-    /// Галерей успешно сохранено в CBZ.
-    saved: usize,
-    /// Галерей пропущено из-за ошибок (детали не загрузились, архив не
-    /// собрался).
-    skipped: usize,
-    /// Страниц с ошибкой загрузки (архив пишется из остальных).
-    pages_failed: usize,
-    /// Задача ещё выполняется (кнопка показывает прогресс).
-    running: bool,
-    /// Сообщение об ошибке (пакетный экспорт не удался).
-    error: Option<String>,
 }
 
 /// Экран Library: список галерей с поиском и пагинацией.
 ///
-/// Открытие галереи (клик / Enter) эмитит `ListEvent::Confirm` из состояния
-/// списка; AppView подписан на события и навигирует в Details. Кнопка
-/// «Настройки» фиксирует [`settings_requested`](Self::settings_requested);
-/// кнопка «Теги» — [`tags_requested`](Self::tags_requested); AppView
-/// наблюдает за сущностью и открывает соответствующие экраны (этап 6/7a).
-/// Кнопка «Подписки» фиксирует [`followed_requested`](Self::followed_requested)
-/// (этап 9b).
+/// Открытие карточки передаёт ID галереи в AppView для перехода в Details.
 ///
 /// Режимы списка: каталог (`GET /galleries`, по умолчанию), поиск
 /// (`GET /search`) и «по тегу» ([`tagged`](Self::tagged), этап 7a:
 /// `GET /galleries/tagged`). При активном пресете фильтров (этап 7b)
 /// каталог переключается на `/search` с компилированной строкой запроса.
-///
-/// Пакетный экспорт (этап 9a): кнопка «Экспорт страницы» выгружает все
-/// галереи текущей страницы в CBZ-архивы (каталог загрузок).
 pub struct LibraryView {
-    list: Entity<ListState<GalleryDelegate>>,
-    /// API-слой для пакетного экспорта (этап 9a: детали галерей текущей
-    /// страницы).
-    api: ApiHandle,
-    /// Общий загрузчик изображений (этап 9a: байты страниц для CBZ —
-    /// [`load_raw`](crate::images::ImageLoader::load_raw), оригинальное
-    /// качество).
-    loader: ImageLoaderHandle,
-    /// Прогресс пакетного экспорта (этап 9a); `None` — ещё не запускалось.
-    export: Option<BatchExportProgress>,
-    /// Запрошено открытие настроек (AppView забирает через
-    /// `take_settings_request`).
-    settings_requested: bool,
-    /// Запрошено открытие экрана «Теги» (AppView забирает через
-    /// `take_tags_request`, этап 7a).
-    tags_requested: bool,
-    /// Запрошено открытие экрана «Избранное» / «История» (AppView забирает
-    /// через `take_saved_request`, этап 8a).
-    saved_requested: Option<SavedMode>,
-    /// Запрошено открытие экрана «Подписки» (AppView забирает через
-    /// `take_followed_request`, этап 9b).
-    followed_requested: bool,
+    catalog: Entity<GalleryDelegate>,
+    search_input: Entity<InputState>,
+    request_task: Task<()>,
+    grid_scroll: ScrollHandle,
+    open_gallery: Option<u64>,
+    tag_clicked: Option<Tag>,
+    back: bool,
+    can_go_back: bool,
+    subscription: Option<u64>,
+    acknowledged: bool,
+    bookmarks: HashSet<u64>,
+    bookmark_error: bool,
+    dense: bool,
+    order: PageOrder,
+}
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum PageOrder {
+    #[default]
+    Server,
+    Title,
+    Length,
+}
+impl PageOrder {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Server => "По умолчанию",
+            Self::Title => "По названию",
+            Self::Length => "По объёму",
+        }
+    }
+    fn next(self) -> Self {
+        match self {
+            Self::Server => Self::Title,
+            Self::Title => Self::Length,
+            Self::Length => Self::Server,
+        }
+    }
 }
 
 impl LibraryView {
     /// Создаёт экран каталога и запускает загрузку первой страницы.
     ///
-    /// Поле поиска живёт внутри `ListState` (создаётся в конструкторе
-    /// списка, ему нужен `&mut Window` — поэтому конструктор экрана
-    /// принимает окно). Пресет фильтров (этап 7b) читается из
+    /// Полю поиска нужен `&mut Window`. Пресет фильтров (этап 7b) читается из
     /// `settings.toml`; смена — [`refresh_filters`](Self::refresh_filters).
     ///
-    /// `loader` — общий загрузчик изображений приложения (этап 9a:
-    /// пакетный экспорт страниц в CBZ через
-    /// [`load_raw`](crate::images::ImageLoader::load_raw)).
     pub fn new(
         window: &mut Window,
         cx: &mut Context<Self>,
         api: ApiHandle,
         loader: ImageLoaderHandle,
     ) -> Self {
-        let mut delegate = GalleryDelegate::new(api.clone());
+        let mut delegate = GalleryDelegate::new(api);
         delegate.filters = Settings::load().filters;
-        Self::build(delegate, window, cx, api, loader)
+        Self::build(delegate, window, cx, loader)
     }
 
     /// Создаёт экран в режиме «по тегу» (этап 7a): список галерей с тегом
@@ -470,11 +460,15 @@ impl LibraryView {
         api: ApiHandle,
         loader: ImageLoaderHandle,
         tag: Tag,
+        subscription: Option<Filters>,
     ) -> Self {
-        let mut delegate = GalleryDelegate::new(api.clone());
+        let mut delegate = GalleryDelegate::new(api);
+        let id = subscription.as_ref().map(|_| tag.id);
         delegate.tag = Some(tag);
-        delegate.filters = Settings::load().filters;
-        Self::build(delegate, window, cx, api, loader)
+        delegate.filters = subscription.unwrap_or_else(|| Settings::load().filters);
+        let mut view = Self::build(delegate, window, cx, loader);
+        view.subscription = id;
+        view
     }
 
     /// Общая сборка экрана: список + первичная загрузка.
@@ -482,291 +476,339 @@ impl LibraryView {
         delegate: GalleryDelegate,
         window: &mut Window,
         cx: &mut Context<Self>,
-        api: ApiHandle,
         loader: ImageLoaderHandle,
     ) -> Self {
-        let list = cx.new(|cx| {
-            ListState::new(delegate, window, cx)
-                .searchable(true)
-                .selectable(true)
+        let catalog = cx.new(|cx| {
+            let mut delegate = delegate;
+            delegate.previews = Some(Previews::new(loader.clone(), cx));
+            delegate
         });
-        let view = Self {
-            list,
-            api,
-            loader,
-            export: None,
-            settings_requested: false,
-            tags_requested: false,
-            saved_requested: None,
-            followed_requested: false,
-        };
-        // Первичная загрузка: первая страница (каталог, поиск или тег —
-        // зависит от делегата).
-        view.list
-            .update(cx, |list, cx| list.delegate_mut().fetch(cx))
-            .detach();
-        view
-    }
-
-    /// Ссылка на состояние списка (для подписки на `ListEvent`).
-    pub fn list(&self) -> &Entity<ListState<GalleryDelegate>> {
-        &self.list
-    }
-
-    /// Забирает запрос открытия настроек (AppView).
-    pub fn take_settings_request(&mut self) -> bool {
-        std::mem::take(&mut self.settings_requested)
-    }
-
-    /// Забирает запрос открытия экрана «Теги» (AppView, этап 7a).
-    pub fn take_tags_request(&mut self) -> bool {
-        std::mem::take(&mut self.tags_requested)
-    }
-
-    /// Забирает запрос открытия экрана «Избранное» / «История» (AppView,
-    /// этап 8a).
-    pub fn take_saved_request(&mut self) -> Option<SavedMode> {
-        std::mem::take(&mut self.saved_requested)
-    }
-
-    /// Забирает запрос открытия экрана «Подписки» (AppView, этап 9b).
-    pub fn take_followed_request(&mut self) -> bool {
-        std::mem::take(&mut self.followed_requested)
-    }
-
-    /// Переключает страницу списка: обновляет делегат и перезагружает данные.
-    fn change_page(&self, next: bool, cx: &mut Context<Self>) {
-        let task = self.list.update(cx, |list, cx| {
-            let delegate = list.delegate_mut();
-            if next {
-                if !delegate.can_next() {
-                    return Task::ready(());
-                }
-                delegate.page += 1;
-            } else if delegate.can_prev() {
-                delegate.page -= 1;
-            } else {
-                return Task::ready(());
-            }
-            delegate.fetch(cx)
-        });
-        task.detach();
-        cx.notify();
-    }
-
-    /// Повторяет последний запрос (после ошибки).
-    fn retry(&self, cx: &mut Context<Self>) {
-        let task = self
-            .list
-            .update(cx, |list, cx| list.delegate_mut().fetch(cx));
-        task.detach();
-        cx.notify();
-    }
-
-    /// Применяет новый пресет фильтров (этап 7b): перезагружает текущий
-    /// список (каталог / тег / поиск) с первой страницы. Вызывается
-    /// AppView после сохранения фильтров в `settings.toml`.
-    pub fn refresh_filters(&self, filters: Filters, cx: &mut Context<Self>) {
-        self.list
-            .update(cx, |list, cx| {
-                let delegate = list.delegate_mut();
-                delegate.filters = filters;
-                delegate.page = 1;
-                delegate.fetch(cx)
-            })
-            .detach();
-        cx.notify();
-    }
-
-    /// Фиксирует ошибку пакетного экспорта в состоянии экрана (этап 9a).
-    fn set_export_error(&mut self, message: String) {
-        if let Some(progress) = self.export.as_mut() {
-            progress.running = false;
-            progress.error = Some(message);
-        }
-    }
-
-    /// Запускает пакетный экспорт CBZ (этап 9a, §3 «пакетный экспорт»):
-    /// все галереи текущей страницы списка выгружаются последовательно —
-    /// детали галереи через API, страницы через
-    /// [`ImageLoader::load_raw`](crate::images::ImageLoader::load_raw)
-    /// (оригинальные байты), запись — [`CbzBuilder`] в каталог загрузок.
-    /// Ошибки отдельных страниц пропускаются и суммируются; галереи, которые
-    /// не удалось собрать, пропускаются. Прогресс («Галерея N/M») — на
-    /// кнопке; выход с экрана отменяет задачу (drop, §7).
-    fn start_batch_export(&mut self, cx: &mut Context<Self>) {
-        // Повторный запуск во время выполнения — no-op (кнопка показывает
-        // прогресс).
-        if self.export.as_ref().is_some_and(|p| p.running) {
-            return;
-        }
-        let ids: Vec<u64> = self
-            .list
-            .read(cx)
-            .delegate()
-            .items()
-            .iter()
-            .map(|item| item.id)
-            .collect();
-        let total = ids.len();
-        if total == 0 {
-            return;
-        }
-        self.export = Some(BatchExportProgress {
-            total,
-            done: 0,
-            saved: 0,
-            skipped: 0,
-            pages_failed: 0,
-            running: true,
-            error: None,
-        });
-        cx.notify();
-
-        let api = self.api.clone();
-        let loader = self.loader.clone();
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            // Каталог загрузок (§9a): недоступность каталогов не фатальна для
-            // приложения, но экспорт без него невозможен.
-            let dir = directories::UserDirs::new()
-                .and_then(|dirs| dirs.download_dir().map(|dir| dir.to_path_buf()));
-            let Some(dir) = dir else {
-                this.update(cx, |view, cx| {
-                    view.set_export_error(ExportError::NoDownloadDir.user_message());
-                    cx.notify();
-                })
-                .ok();
-                return;
-            };
-
-            let mut done = 0usize;
-            let mut saved = 0usize;
-            let mut skipped = 0usize;
-            let mut pages_failed = 0usize;
-            for id in ids {
-                // Обновляет прогресс в представлении (значения — параметрами:
-                // замыкание не захватывает локальные счётчики).
-                let report = |view: &mut Self,
-                              done: usize,
-                              saved: usize,
-                              skipped: usize,
-                              pages_failed: usize| {
-                    if let Some(progress) = view.export.as_mut() {
-                        progress.done = done;
-                        progress.saved = saved;
-                        progress.skipped = skipped;
-                        progress.pages_failed = pages_failed;
-                    }
-                };
-
-                // Детали галереи: без списка страниц экспорт невозможен.
-                let gallery = match api.gallery(id).await {
-                    Ok(gallery) => gallery,
-                    Err(err) => {
-                        tracing::warn!(id, %err, "детали галереи не загрузились для экспорта");
-                        skipped += 1;
-                        done += 1;
-                        this.update(cx, |view, cx| {
-                            report(view, done, saved, skipped, pages_failed);
-                            cx.notify();
-                        })
-                        .ok();
-                        continue;
-                    }
-                };
-
-                let stem = sanitize_stem(gallery.display_title(), gallery.id);
-                let mut builder = match CbzBuilder::create(&dir, &stem) {
-                    Ok(builder) => builder,
-                    Err(err) => {
-                        tracing::warn!(%err, id, "не удалось создать CBZ-архив");
-                        skipped += 1;
-                        done += 1;
-                        this.update(cx, |view, cx| {
-                            report(view, done, saved, skipped, pages_failed);
-                            cx.notify();
-                        })
-                        .ok();
-                        continue;
-                    }
-                };
-
-                for page in &gallery.pages {
-                    // Тяжёлая часть (сеть, диск) — в фоновом пуле (§7);
-                    // reqwest-фьючерс через `Compat` (как в ридере).
-                    let fetch_path = page.path.clone();
-                    let page_loader = loader.clone();
-                    let result = cx
-                        .background_executor()
-                        .spawn(async_compat::Compat::new(async move {
-                            page_loader.load_raw(&fetch_path).await
-                        }))
-                        .await;
-                    match result {
-                        Ok(bytes) => {
-                            if let Err(err) = builder.push_page(page.number, &page.path, &bytes) {
-                                tracing::warn!(%err, id, "страница не записалась в CBZ-архив");
-                                pages_failed += 1;
-                            }
-                        }
-                        Err(err) => {
-                            tracing::warn!(%err, path = %page.path, "страница не выгрузилась в CBZ");
-                            pages_failed += 1;
-                        }
-                    }
-                }
-
-                match builder.finish() {
-                    Ok(_) => saved += 1,
-                    Err(err) => {
-                        tracing::warn!(%err, id, "не удалось зафиксировать CBZ-архив");
-                        skipped += 1;
-                    }
-                }
-                done += 1;
-                this.update(cx, |view, cx| {
-                    report(view, done, saved, skipped, pages_failed);
-                    cx.notify();
-                })
-                .ok();
-            }
-
-            this.update(cx, |view, cx| {
-                if let Some(progress) = view.export.as_mut() {
-                    progress.running = false;
-                    cx.notify();
-                }
-            })
-            .ok();
+        let search_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Поиск по названию или тегам"));
+        cx.subscribe_in(&search_input, window, |this, _, event, _, cx| match event {
+            InputEvent::Change => this.submit_search(false, cx),
+            InputEvent::PressEnter { .. } => this.submit_search(true, cx),
+            _ => {}
         })
         .detach();
+        cx.observe(&catalog, |_, _, cx| cx.notify()).detach();
+        let request_task = catalog.update(cx, |delegate, cx| delegate.fetch(false, cx));
+        Self {
+            catalog,
+            search_input,
+            request_task,
+            grid_scroll: ScrollHandle::new(),
+            open_gallery: None,
+            tag_clicked: None,
+            back: false,
+            can_go_back: false,
+            subscription: None,
+            acknowledged: false,
+            bookmarks: Self::bookmark_ids(),
+            bookmark_error: false,
+            dense: Settings::load().catalog_dense,
+            order: PageOrder::default(),
+        }
     }
 
-    /// Надпись кнопки пакетного экспорта (этап 9a): чистая функция —
-    /// юнит-тестируемая.
-    fn batch_button_label(progress: Option<&BatchExportProgress>) -> String {
-        match progress {
-            None => "Экспорт страницы".to_string(),
-            Some(p) if p.running => format!("Галерея {}/{}…", p.done, p.total),
-            Some(p) if p.error.is_some() => "Экспорт страницы (повтор)".to_string(),
-            Some(p) => {
-                let mut label = format!("Экспортировано {}/{} галерей", p.saved, p.total);
-                if p.pages_failed > 0 {
-                    label.push_str(&format!(" (ошибок страниц: {})", p.pages_failed));
-                }
-                label
-            }
+    pub(crate) fn set_back_enabled(&mut self, enabled: bool) {
+        self.can_go_back = enabled;
+    }
+    pub(crate) fn take_back(&mut self) -> bool {
+        std::mem::take(&mut self.back)
+    }
+    /// Не снимаем отметку при ошибке загрузки или переходе в поиск.
+    pub(crate) fn take_loaded_subscription(&mut self, cx: &App) -> Option<u64> {
+        let id = self.subscription?;
+        let d = self.catalog.read(cx);
+        if self.acknowledged || d.loading || d.error.is_some() || !d.query.is_empty() {
+            return None;
         }
+        self.acknowledged = true;
+        Some(id)
+    }
+
+    fn submit_search(&mut self, explicit: bool, cx: &mut Context<Self>) {
+        let query = self.search_input.read(cx).value().trim().to_owned();
+        let task = self.catalog.update(cx, |delegate, cx| {
+            if delegate.query == query
+                && (!explicit || (delegate.loading && !delegate.waiting_for_input_pause))
+            {
+                return None;
+            }
+            delegate.query = query;
+            delegate.page = 1;
+            delegate.items.clear();
+            delegate.num_pages = None;
+            delegate.total = None;
+            Some(delegate.fetch(!explicit, cx))
+        });
+        if let Some(task) = task {
+            self.request_task = task;
+            self.grid_scroll.set_offset(point(px(0.), px(0.)));
+        }
+    }
+
+    /// Забирает ID открываемой галереи.
+    pub fn take_open_gallery(&mut self) -> Option<u64> {
+        self.open_gallery.take()
+    }
+
+    /// Забирает выбранного автора для перехода в каталог.
+    pub(crate) fn take_tag_clicked(&mut self) -> Option<Tag> {
+        self.tag_clicked.take()
+    }
+
+    /// Забирает флаг ошибки авторизации в каталоге.
+    pub fn take_key_rejected(&self, cx: &mut Context<Self>) -> bool {
+        self.catalog
+            .update(cx, |delegate, _| delegate.take_key_rejected())
+    }
+
+    fn bookmark_ids() -> HashSet<u64> {
+        store::load_bookmarks().into_iter().map(|b| b.id).collect()
+    }
+
+    /// Синхронизирует сердечки после правки в другом разделе.
+    pub(crate) fn sync_bookmarks(&mut self, cx: &mut Context<Self>) {
+        self.bookmarks = Self::bookmark_ids();
+        cx.notify();
+    }
+
+    fn toggle_bookmark(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(item) = self.catalog.read(cx).items().iter().find(|i| i.id == id) else {
+            return;
+        };
+        let result = store::toggle_bookmark(
+            id,
+            item.display_title(),
+            item.num_pages,
+            item.thumbnail.as_deref(),
+            self.catalog.read(cx).artists(item),
+        );
+        self.bookmark_error = result.is_err();
+        match result {
+            Ok(true) => {
+                self.bookmarks.insert(id);
+            }
+            Ok(false) => {
+                self.bookmarks.remove(&id);
+            }
+            Err(err) => tracing::warn!(%err,"не удалось изменить избранное"),
+        }
+        cx.notify();
+    }
+
+    /// Переключает страницу каталога и возвращает прокрутку наверх.
+    fn change_page(&mut self, next: bool, cx: &mut Context<Self>) {
+        let task = self.catalog.update(cx, |delegate, cx| {
+            if delegate.loading {
+                return None;
+            }
+            match next {
+                true if delegate.can_next() => delegate.page += 1,
+                false if delegate.can_prev() => delegate.page -= 1,
+                _ => return None,
+            }
+            Some(delegate.fetch(false, cx))
+        });
+        if let Some(task) = task {
+            self.request_task = task;
+            self.grid_scroll.set_offset(point(px(0.), px(0.)));
+        }
+    }
+
+    /// Повторяет последний запрос после ошибки.
+    fn retry(&mut self, cx: &mut Context<Self>) {
+        self.request_task = self
+            .catalog
+            .update(cx, |delegate, cx| delegate.fetch(false, cx));
+    }
+
+    /// Применяет сохранённый пресет и загружает первую страницу каталога.
+    pub(crate) fn restore_filters(&mut self, cx: &mut Context<Self>) {
+        let settings = Settings::load();
+        self.dense = settings.catalog_dense;
+        let current = settings.filters;
+        if self.catalog.read(cx).filters != current {
+            self.refresh_filters(current, cx);
+        }
+    }
+    pub fn refresh_filters(&mut self, filters: Filters, cx: &mut Context<Self>) {
+        if self.subscription.is_some() {
+            return;
+        }
+        self.request_task = self.catalog.update(cx, |delegate, cx| {
+            delegate.filters = filters;
+            delegate.page = 1;
+            delegate.fetch(false, cx)
+        });
+        self.grid_scroll.set_offset(point(px(0.), px(0.)));
+    }
+
+    fn render_grid(&self, width: Pixels, cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = current_palette(cx);
+        let columns = (if self.dense { 7 } else { CATALOG_COLUMNS })
+            .min((f32::from(width) / if self.dense { 100. } else { 150. }) as usize)
+            .max(3);
+        let card_width = ((width - GRID_PADDING * 2. - GRID_GAP * (columns - 1) as f32)
+            / columns as f32)
+            .max(px(1.));
+        let cover_height = (card_width * 1.4).clamp(px(72.), px(380.));
+        let mut cards = {
+            let catalog = self.catalog.read(cx);
+            let previews = catalog
+                .previews
+                .as_ref()
+                .expect("catalog previews initialized");
+            catalog
+                .items()
+                .iter()
+                .map(|item| {
+                    (
+                        item.id,
+                        item.display_title().to_owned(),
+                        item.num_pages,
+                        catalog.artists(item),
+                        previews.render(item.thumbnail.as_deref(), card_width, cover_height, cx),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        match self.order {
+            PageOrder::Title => cards.sort_by_cached_key(|card| card.1.to_lowercase()),
+            PageOrder::Length => cards.sort_by_key(|card| card.2),
+            PageOrder::Server => {}
+        }
+        let mut cards = cards.into_iter();
+        let rows = std::iter::from_fn(|| {
+            let row = cards.by_ref().take(columns).collect::<Vec<_>>();
+            (!row.is_empty()).then_some(row)
+        })
+        .map(|items| {
+            h_flex()
+                .items_start()
+                .gap(GRID_GAP)
+                .children(
+                    items
+                        .into_iter()
+                        .map(|(id, title, num_pages, artists, preview)| {
+                            let saved = self.bookmarks.contains(&id);
+                            let label = if saved {
+                                "Убрать из избранного"
+                            } else {
+                                "В избранное"
+                            };
+                            let heart = h_flex()
+                                .id(("catalog-favorite", id))
+                                .absolute()
+                                .top_2()
+                                .right_2()
+                                .size(px(30.))
+                                .justify_center()
+                                .rounded_full()
+                                .bg(palette.surface)
+                                .text_color(if saved {
+                                    palette.accent
+                                } else {
+                                    palette.text_secondary
+                                })
+                                .role(Role::Button)
+                                .aria_label(label)
+                                .tab_index(0)
+                                .cursor_pointer()
+                                .hover(|e| e.bg(palette.elevated).text_color(palette.accent_hover))
+                                .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
+                                .child(
+                                    icon(if saved { shelf::FILLED } else { shelf::HEART })
+                                        .with_size(px(16.)),
+                                )
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.toggle_bookmark(id, cx)
+                                }))
+                                .on_key_down(cx.listener(
+                                    move |this, event: &KeyDownEvent, _, cx| {
+                                        if matches!(event.keystroke.key.as_str(), "enter" | "space")
+                                        {
+                                            cx.stop_propagation();
+                                            this.toggle_bookmark(id, cx)
+                                        }
+                                    },
+                                ));
+                            div()
+                                .relative()
+                                .id(("catalog-gallery", id))
+                                .w(card_width)
+                                .flex_shrink_0()
+                                .rounded_md()
+                                .overflow_hidden()
+                                .hover(|card| card.text_color(palette.accent_hover))
+                                .cursor_pointer()
+                                .role(Role::Button)
+                                .aria_label(format!("{title} — {num_pages} страниц"))
+                                .tab_index(0)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.open_gallery = Some(id);
+                                    cx.notify();
+                                }))
+                                .on_key_down(cx.listener(
+                                    move |this, event: &KeyDownEvent, _, cx| {
+                                        if matches!(event.keystroke.key.as_str(), "enter" | "space")
+                                        {
+                                            this.open_gallery = Some(id);
+                                            cx.notify();
+                                        }
+                                    },
+                                ))
+                                .child(preview.rounded_lg())
+                                .child(heart)
+                                .child(
+                                    v_flex()
+                                        .pt_2()
+                                        .gap_1()
+                                        .text_sm()
+                                        .child(
+                                            div()
+                                                .truncate()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .child(title),
+                                        )
+                                        .when(!artists.is_empty(), |row| {
+                                            row.child(super::artists::links(
+                                                artists,
+                                                false,
+                                                |view, tag| view.tag_clicked = Some(tag),
+                                                cx,
+                                            ))
+                                        })
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(palette.text_secondary)
+                                                .child(format!("{num_pages} стр.")),
+                                        ),
+                                )
+                        }),
+                )
+        })
+        .collect::<Vec<_>>();
+        div()
+            .id("catalog-grid-scroll")
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.grid_scroll)
+            .child(v_flex().p(GRID_PADDING).gap(GRID_GAP).children(rows))
     }
 }
 
 impl Render for LibraryView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Всё читаем в локальные значения: цепочка билдера с временными
         // заимствованиями и `cx.listener` конфликтует по заимствованию.
         let palette = current_palette(cx);
         let (shown, total, page, pages, loading, can_prev, can_next, error, title) = {
-            let delegate = self.list.read(cx).delegate();
+            let delegate = self.catalog.read(cx);
             // Заголовок: поиск перекрывает режим тега (этап 7a); активный
             // пресет фильтров помечает каталог (этап 7b).
             let title = if !delegate.query().is_empty() {
@@ -790,90 +832,130 @@ impl Render for LibraryView {
                 title,
             )
         };
-        // Состояние пакетного экспорта CBZ (этап 9a): надпись кнопки, блокировка
-        // на время выполнения, ошибка — всё в локальные значения (цепочка
-        // билдера с `cx.listener` конфликтует по заимствованию).
-        let (export_label, export_running, export_error) = {
-            let export = self.export.as_ref();
-            (
-                Self::batch_button_label(export),
-                export.is_some_and(|progress| progress.running),
-                export
-                    .and_then(|progress| progress.error.as_deref())
-                    .map(str::to_string),
-            )
-        };
-
+        let width = shelf::content_width(window);
+        let compact = width < px(780.);
+        let count = total.map_or_else(|| shown.to_string(), |n| format!("{shown} из {n}"));
         let mut header = v_flex()
+            .size_full()
+            .bg(palette.background)
             .child(
                 h_flex()
-                    .p_4()
-                    .items_center()
+                    .px(GRID_PADDING)
+                    .pt_5()
                     .gap_2()
-                    .child(div().text_lg().child(title))
-                    // Прокладка: кнопки прижимаются к правому краю.
-                    .child(div().flex_1())
+                    .flex_shrink_0()
                     .child(
-                        // Избранное (этап 8a): локальные закладки.
-                        Button::new("library-saved-bookmarks")
-                            .label("Избранное")
+                        Button::new("library-back")
+                            .large()
+                            .label("← Назад")
+                            .disabled(
+                                !self.can_go_back
+                                    && page == 1
+                                    && self.catalog.read(cx).query.is_empty(),
+                            )
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.saved_requested = Some(SavedMode::Bookmarks);
+                                this.back = true;
                                 cx.notify();
                             })),
                     )
                     .child(
-                        // История чтения (этап 8a): локальный журнал просмотров.
-                        Button::new("library-saved-history")
-                            .label("История")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.saved_requested = Some(SavedMode::History);
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        // Подписки (этап 9b): отслеживаемые авторы и группы.
-                        Button::new("library-followed")
-                            .label("Подписки")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.followed_requested = true;
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        // Пакетный экспорт CBZ (этап 9a): все галереи текущей
-                        // страницы списка → архивы в каталог загрузок.
-                        Button::new("library-export-page")
-                            .label(export_label)
-                            .disabled(export_running || shown == 0)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.start_batch_export(cx);
-                            })),
-                    )
-                    .child(
-                        // Теги (этап 7a): авторы, группы, теги и т. п.
-                        Button::new("library-tags")
-                            .label("Теги")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.tags_requested = true;
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        // Настройки (этап 6): тема, смена ключа, выход.
-                        Button::new("library-settings")
-                            .label("Настройки")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.settings_requested = true;
-                                cx.notify();
-                            })),
+                        div().flex_1().min_w_0().child(
+                            Input::new(&self.search_input)
+                                .prefix(IconName::Search)
+                                .cleanable(true)
+                                .large(),
+                        ),
                     ),
             )
-            .child(div().px_4().text_sm().child(match total {
-                Some(total) => format!("Показано {shown} из {total}"),
-                None => format!("Показано {shown}"),
-            }));
+            .child(
+                h_flex()
+                    .px(GRID_PADDING)
+                    .pt_4()
+                    .gap_2()
+                    .flex_shrink_0()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .truncate()
+                            .font_weight(FontWeight::BOLD)
+                            .text_2xl()
+                            .child(title),
+                    )
+                    .when(!compact, |e| {
+                        e.child(
+                            div()
+                                .rounded_full()
+                                .bg(palette.surface)
+                                .text_color(palette.text_secondary)
+                                .text_xs()
+                                .px_2()
+                                .py_1()
+                                .child(count),
+                        )
+                    })
+                    .child(
+                        Button::new("library-sort")
+                            .icon(icon(shelf::SORT))
+                            .tooltip(format!("Сортировка страницы: {}", self.order.label()))
+                            .when(!compact, |b| b.label(self.order.label()))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.order = this.order.next();
+                                this.grid_scroll.set_offset(point(px(0.), px(0.)));
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("library-density")
+                            .icon(icon(if self.dense {
+                                shelf::GRID
+                            } else {
+                                shelf::COMPACT
+                            }))
+                            .tooltip(if self.dense {
+                                "Крупные обложки"
+                            } else {
+                                "Компактная сетка"
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.dense = !this.dense;
+                                let mut settings = Settings::load();
+                                settings.catalog_dense = this.dense;
+                                if let Err(err) = settings.save() {
+                                    tracing::warn!(%err,"не удалось сохранить вид сетки");
+                                }
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("library-prev-page")
+                            .label("‹")
+                            .disabled(loading || !can_prev)
+                            .on_click(cx.listener(|this, _, _, cx| this.change_page(false, cx))),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(palette.text_secondary)
+                            .child(format!("{page} / {pages}")),
+                    )
+                    .child(
+                        Button::new("library-next-page")
+                            .label("›")
+                            .disabled(loading || !can_next)
+                            .on_click(cx.listener(|this, _, _, cx| this.change_page(true, cx))),
+                    ),
+            )
+            .when(self.bookmark_error, |e| {
+                e.child(
+                    div()
+                        .px(GRID_PADDING)
+                        .text_color(palette.error)
+                        .child("Не удалось обновить избранное"),
+                )
+            });
 
+        let failed = error.is_some();
         if let Some(message) = error {
             header = header.child(
                 h_flex()
@@ -890,48 +972,25 @@ impl Render for LibraryView {
             );
         }
 
-        // Ошибка пакетного экспорта CBZ (этап 9a) — под шапкой.
-        if let Some(message) = export_error {
-            header = header.child(
-                div()
-                    .px_4()
-                    .text_sm()
-                    .text_color(palette.error)
-                    .child(message),
-            );
-        }
-
-        header
-            .child(
-                h_flex()
-                    .px_4()
-                    .py_2()
-                    .gap_2()
-                    .items_center()
-                    .child(
-                        Button::new("library-prev-page")
-                            .label("‹")
-                            .disabled(loading || !can_prev)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.change_page(false, cx);
-                            })),
-                    )
-                    .child(div().text_sm().child(format!("Стр. {page} / {pages}")))
-                    .child(
-                        Button::new("library-next-page")
-                            .label("›")
-                            .disabled(loading || !can_next)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.change_page(true, cx);
-                            })),
-                    ),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .overflow_hidden()
-                    .child(gpui_component::list::List::new(&self.list)),
-            )
+        header.child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .overflow_hidden()
+                .child(if loading {
+                    div().px_4().text_sm().child("Загрузка…").into_any_element()
+                } else if failed {
+                    div().into_any_element()
+                } else if shown == 0 {
+                    div()
+                        .px_4()
+                        .text_sm()
+                        .child("Галереи не найдены")
+                        .into_any_element()
+                } else {
+                    self.render_grid(width, cx).into_any_element()
+                }),
+        )
     }
 }
 
@@ -939,12 +998,77 @@ impl Render for LibraryView {
 mod tests {
     // Точечный импорт: `use super::*` тянет макросы GPUI и упирается в
     // recursion limit при развёртке `#[test]`.
-    use super::{BatchExportProgress, GalleryDelegate, LibraryView, RequestPlan};
+    use super::{GalleryDelegate, LibraryView, RequestPlan};
     use crate::api::ApiError;
     use crate::api::mock::{MockMangaApi, mock_galleries};
     use crate::api::models::{Pagination, Tag};
     use crate::settings::Filters;
     use std::sync::Arc;
+
+    #[gpui::test]
+    async fn catalog_search_responds_to_input_and_clearing(cx: &mut gpui::TestAppContext) {
+        use gpui::Focusable as _;
+
+        cx.update(gpui_component::init);
+        let cache =
+            std::env::temp_dir().join(format!("nh-rs-search-preview-{}", std::process::id()));
+        let test_cache = cache.clone();
+        let (view, cx) = cx.add_window_view(move |window, cx| {
+            let loader = Arc::new(crate::images::ImageLoader::for_tests(
+                vec!["https://unused.invalid".into()],
+                1024 * 1024,
+                Some(test_cache),
+            ));
+            // Keep this UI test offline now that visible rows load thumbnails.
+            let mut bytes = std::io::Cursor::new(Vec::new());
+            image::DynamicImage::new_rgba8(4, 6)
+                .write_to(&mut bytes, image::ImageFormat::Png)
+                .unwrap();
+            for item in mock_galleries() {
+                if let Some(path) = item.thumbnail {
+                    loader
+                        .seed_disk_cache_for_tests(&path, bytes.get_ref())
+                        .unwrap();
+                }
+            }
+            LibraryView::build(delegate(), window, cx, loader)
+        });
+        let initial_count = cx.update(|_, app| view.read(app).catalog.read(app).items().len());
+        assert!(initial_count > 0);
+        cx.update(|window, app| {
+            view.read(app)
+                .search_input
+                .focus_handle(app)
+                .focus(window, app);
+        });
+        cx.simulate_input("query-with-no-mock-matches");
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(700));
+        cx.run_until_parked();
+        assert!(cx.update(|_, app| view.read(app).catalog.read(app).waiting_for_input_pause));
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(350));
+        cx.run_until_parked();
+        cx.update(|_, app| {
+            let delegate = view.read(app).catalog.read(app);
+            assert_eq!(delegate.query(), "query-with-no-mock-matches");
+            assert!(!delegate.loading());
+            assert!(delegate.items().is_empty());
+        });
+        cx.update(|window, app| {
+            view.update(app, |view, cx| {
+                view.search_input
+                    .update(cx, |input, cx| input.set_value("", window, cx));
+                view.submit_search(true, cx);
+            });
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            cx.update(|_, app| view.read(app).catalog.read(app).items().len()),
+            initial_count
+        );
+        std::fs::remove_dir_all(cache).ok();
+    }
 
     fn delegate() -> GalleryDelegate {
         GalleryDelegate::new(Arc::new(MockMangaApi::new()))
@@ -1053,6 +1177,7 @@ mod tests {
             language: Some("english".into()),
             exclude_tags: vec!["tag-1".into()],
             sort: Some("popular".into()),
+            ..Default::default()
         };
         assert!(delegate.filters_active());
         assert_eq!(
@@ -1119,68 +1244,37 @@ mod tests {
             }
         );
     }
-
-    /// Надпись кнопки пакетного экспорта (этап 9a): состояния — не
-    /// запускалось, выполняется (прогресс), завершено, завершено с ошибками
-    /// страниц, ошибка.
-    #[test]
-    fn batch_button_label_states() {
-        assert_eq!(LibraryView::batch_button_label(None), "Экспорт страницы");
-
-        let running = BatchExportProgress {
-            total: 5,
-            done: 2,
-            saved: 2,
-            skipped: 0,
-            pages_failed: 0,
-            running: true,
-            error: None,
-        };
+    #[tokio::test]
+    async fn catalog_artist_links_match_details_and_preserve_filter_scope() {
+        let api: crate::api::ApiHandle = Arc::new(MockMangaApi::new());
+        let mut delegate = GalleryDelegate::new(api.clone());
+        delegate.items = crate::api::mock::mock_galleries();
+        let ids = delegate.missing_tag_ids();
         assert_eq!(
-            LibraryView::batch_button_label(Some(&running)),
-            "Галерея 2/5…"
+            ids.len(),
+            ids.iter().collect::<std::collections::HashSet<_>>().len()
         );
-
-        let done = BatchExportProgress {
-            total: 5,
-            done: 5,
-            saved: 5,
-            skipped: 0,
-            pages_failed: 0,
-            running: false,
-            error: None,
-        };
-        assert_eq!(
-            LibraryView::batch_button_label(Some(&done)),
-            "Экспортировано 5/5 галерей"
-        );
-
-        let with_page_errors = BatchExportProgress {
-            total: 5,
-            done: 5,
-            saved: 4,
-            skipped: 1,
-            pages_failed: 3,
-            running: false,
-            error: None,
-        };
-        assert_eq!(
-            LibraryView::batch_button_label(Some(&with_page_errors)),
-            "Экспортировано 4/5 галерей (ошибок страниц: 3)"
-        );
-
-        let failed = BatchExportProgress {
-            total: 5,
-            done: 0,
-            saved: 0,
-            skipped: 0,
-            pages_failed: 0,
-            running: false,
-            error: Some("Не удалось сохранить архив".into()),
-        };
-        assert_eq!(
-            LibraryView::batch_button_label(Some(&failed)),
-            "Экспорт страницы (повтор)"
-        );
+        let mut tags = api.tags_by_ids(&ids).await.unwrap();
+        tags.reverse();
+        delegate.remember_tags(tags);
+        let item = &delegate.items[0];
+        let artists = delegate.artists(item);
+        assert_eq!(artists, api.gallery(item.id).await.unwrap().artists());
+        assert_eq!(artists.len(), 2);
+        for artist in artists {
+            let filters = Filters::default();
+            let plan = RequestPlan::for_tag(&artist, &filters);
+            let page = plan.request(&api, 1, 25).await.unwrap();
+            assert!(page.result.iter().any(|g| g.id == item.id));
+            assert!(page.result.iter().all(|g| g.tag_ids.contains(&artist.id)));
+            let filters = Filters {
+                language: Some("english".into()),
+                ..filters
+            };
+            let plan = RequestPlan::for_tag(&artist, &filters);
+            assert!(
+                matches!(plan,RequestPlan::Search{ref query,..} if query.contains("artist:") && query.contains(&artist.name) && query.contains("language:english"))
+            );
+        }
     }
 }

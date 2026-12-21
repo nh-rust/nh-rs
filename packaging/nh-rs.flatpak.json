@@ -1,0 +1,27 @@
+{
+  "app-id": "io.github.skadi_project.nh_rs",
+  "branch": "stable",
+  "runtime": "org.freedesktop.Platform",
+  "runtime-version": "25.08",
+  "sdk": "org.freedesktop.Sdk",
+  "sdk-extensions": ["org.freedesktop.Sdk.Extension.rust-stable"],
+  "command": "nh-rs",
+  "finish-args": [
+    "--share=network", "--share=ipc", "--socket=wayland", "--socket=fallback-x11",
+    "--device=dri", "--talk-name=org.freedesktop.secrets", "--filesystem=xdg-download"
+  ],
+  "build-options": {"append-path": "/usr/lib/sdk/rust-stable/bin"},
+  "modules": [{
+    "name": "nh-rs",
+    "buildsystem": "simple",
+    "build-commands": [
+      "cargo build --release --frozen",
+      "install -Dm755 target/release/nh-rs /app/bin/nh-rs",
+      "install -Dm644 LICENSE /app/share/licenses/nh-rs/LICENSE",
+      "install -Dm644 assets/logo.png /app/share/icons/hicolor/512x512/apps/io.github.skadi_project.nh_rs.png",
+      "install -Dm644 assets/nh-rs.desktop /app/share/applications/io.github.skadi_project.nh_rs.desktop",
+      "sed -i 's/^Icon=nh-rs$/Icon=io.github.skadi_project.nh_rs/' /app/share/applications/io.github.skadi_project.nh_rs.desktop"
+    ],
+    "sources": [{"type": "dir", "path": "source"}]
+  }]
+}

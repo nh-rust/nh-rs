@@ -1,0 +1,25 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="nh-rs" Manufacturer="Alexey Nefedow" Version="$(var.AppVersion)"
+           UpgradeCode="958F9F13-B20D-4F86-B380-97DF415849E4" Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of nh-rs is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="nh-rs">
+        <Component Id="Application" Guid="*">
+          <File Source="target\release\nh-rs.exe" KeyPath="yes" />
+        </Component>
+        <Component Id="LicenseFile" Guid="*">
+          <File Source="LICENSE" KeyPath="yes" />
+        </Component>
+        <Component Id="ReadmeFile" Guid="*">
+          <File Source="README.md" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+    <Feature Id="Main" Title="nh-rs" Level="1">
+      <ComponentRef Id="Application" />
+      <ComponentRef Id="LicenseFile" />
+      <ComponentRef Id="ReadmeFile" />
+    </Feature>
+  </Package>
+</Wix>

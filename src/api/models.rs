@@ -13,7 +13,7 @@ use std::marker::PhantomData;
 use serde::de::{MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 
-/// Ответ `GET /user/profile` (проверка ключа, §2.1).
+/// Ответ `GET /user` (проверка ключа, §2.1).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Profile {
     /// Имя пользователя.
@@ -179,6 +179,24 @@ pub struct Gallery {
 }
 
 impl Gallery {
+    /// Список авторов для ссылок и локальных карточек.
+    pub(crate) fn artists(&self) -> Vec<Tag> {
+        self.tags
+            .iter()
+            .filter(|tag| tag.is_artist())
+            .cloned()
+            .collect()
+    }
+
+    /// Относительный путь миниатюры галереи, с обложкой в качестве запасного варианта.
+    pub fn preview_path(&self) -> Option<&str> {
+        [&self.thumbnail, &self.cover]
+            .into_iter()
+            .flatten()
+            .map(|image| image.path.as_str())
+            .find(|path| !path.is_empty())
+    }
+
     /// Отображаемое название: pretty → english → japanese → media_id.
     pub fn display_title(&self) -> &str {
         self.title
@@ -218,7 +236,7 @@ pub struct ImageInfo {
 }
 
 /// Тег галереи (поле `type` переименовано в `tag_type` — `type` ключевое слово Rust).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tag {
     /// Числовой ID тега.
     pub id: u64,
@@ -240,6 +258,13 @@ pub struct Tag {
     /// Описание (есть не у всех тегов).
     #[serde(default)]
     pub description: Option<String>,
+}
+
+impl Tag {
+    /// Только именованные авторы; группы и переводчики не заменяют автора.
+    pub(crate) fn is_artist(&self) -> bool {
+        self.tag_type == "artist" && !self.name.trim().is_empty()
+    }
 }
 
 /// Тип тега (`GET /tags/{type}`, этап 7a).

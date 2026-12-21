@@ -18,7 +18,7 @@
 //! Байты страниц берутся через [`ImageLoader::load_raw`](crate::images::ImageLoader::load_raw)
 //! (`crate::images::ImageLoader`) — диск → сеть, оригинальное качество, без
 //! декодирования. Цикл выгрузки находится в UI: Details — одна галерея,
-//! Library — пакетно все галереи текущей страницы.
+//! Папку назначения выбирает пользователь.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};

@@ -52,7 +52,7 @@
 - [x] Модуль `secrets/`: трейт `SecretStore`, бэкенд keyring (Linux Secret Service / Windows Credential Manager)
 - [x] Запасное хранилище `passphrase_file` (только Linux, age + парольная фраза, раздел 6.2)
 - [x] Режим `session` (ключ только в памяти, zeroize)
-- [x] Экраны Onboarding (маскированный ввод, проверка `GET /user/profile`) и выбора хранилища
+- [x] Экраны Onboarding (маскированный ввод, проверка `GET /user`) и выбора хранилища
 - [x] `settings.toml`: `secret_backend`, несекретные настройки
 - [x] Тесты: ключ не попадает в Debug/Display/логи; круговой тест age; права 0600
 - [x] Всё на `MockMangaApi`
@@ -89,7 +89,7 @@
 
 **Задачи:**
 - [x] Клиент на reqwest (rustls): `MangaApi` для nhentai
-- [x] Эндпоинты: `/user/profile`, `/galleries`, `/search` (в живых ответах путь
+- [x] Эндпоинты: `/user`, `/galleries`, `/search` (в живых ответах путь
       поиска — `/search`, а не `/galleries/search`; см. журнал §18 `AGENTS.md`),
       `/galleries/{id}`, популярные, random
 - [x] Обработка ошибок (`ApiError`, thiserror), 429 + `Retry-After` (потолок 60 с);
@@ -412,3 +412,8 @@ CDN недоступны с машины разработчика; провер�
 - [x] Общий Definition of Done + `cargo build --release`
 
 **Зависимости:** этап 9
+
+## Версия 1.0.0 — после этапа 10
+
+- [x] Обновить версию приложения и сведения о репозитории.
+- [x] Добавить внизу настроек «О приложении», ссылки с иконками, проверку GitHub Releases и раскрываемый журнал текущей версии.

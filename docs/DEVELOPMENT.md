@@ -1,5 +1,8 @@
 # Разработка
 
+Пошаговые инструкции по установке зависимостей, сборке и упаковке:
+[BUILD.md](../BUILD.md) — [Linux](../BUILD.md#linux) и [Windows](../BUILD.md#windows).
+
 ## Системные зависимости
 
 ### Linux (разработка)
@@ -11,16 +14,17 @@
 # Debian / Ubuntu
 sudo apt update
 sudo apt install build-essential pkg-config libfontconfig-dev \
-  libwayland-dev libxkbcommon-dev libxcb1-dev libxkbcommon-x11-dev libvulkan1
+  libwayland-dev libxkbcommon-dev libxcb1-dev libxkbcommon-x11-dev libvulkan1 \
+  libdbus-1-dev libfreetype-dev
 
 # Fedora
 sudo dnf install gcc pkgconf-pkg-config fontconfig-devel \
   wayland-devel libxkbcommon-devel libxcb-devel libxkbcommon-x11-devel \
-  vulkan-loader
+  vulkan-loader dbus-devel freetype-devel
 
 # Arch Linux
 sudo pacman -Syu --needed gcc pkgconf fontconfig \
-  wayland libxkbcommon libxcb libxkbcommon-x11 vulkan-icd-loader
+  wayland libxkbcommon libxcb libxkbcommon-x11 vulkan-icd-loader dbus freetype2
 ```
 
 > На машине разработчика (Arch Linux, rolling) `cargo build` с `gpui` прошёл без
@@ -249,109 +253,38 @@ GPUI до 1.0 и ломает API между версиями — крейты �
 
 ## Релизные артефакты (§10 `AGENTS.md`, этап 10)
 
+Полная инструкция с примерами манифестов [Flatpak](../BUILD.md#flatpak)
+и [WiX для MSI](../BUILD.md#msi) — в [BUILD.md](../BUILD.md).
+
 Релиз-профиль задан в `Cargo.toml` (`lto = "thin"`, `codegen-units = 1`,
 `strip = true`). Все команды — из корня репозитория.
 
 ### Общий шаг: релиз-сборка
 
-```bash
-cargo build --release   # target/release/nh-rs
-```
+Версия приложения берётся из `Cargo.toml`. Для нового выпуска обновите также
+`APP_VERSION` в NSIS и добавьте раздел `## [номер версии]` в `CHANGELOG.md`
+с заголовками `###` и одним пунктом на строку. Этот раздел встраивается в
+настройки. Проверка обновлений использует `semver` для сравнения версий
+и принимает теги вида `v1.0.0` или `1.0.0`.
 
-### Linux: deb
-
-```bash
-cargo install cargo-deb   # один раз
-cargo deb                 # target/release/deb/nh-rs_0.1.0_amd64.deb
-```
-
-Метаданные пакета — в `[package.metadata.deb]` (`Cargo.toml`): бинарник,
-desktop-файл (`assets/nh-rs.desktop`) и иконка (`assets/logo.png`).
-
-Зависимости вычисляются автоматически (`depends = "$auto"`) через
-`dpkg-shlibdeps`: на Debian/Ubuntu установите пакет `dpkg-dev`, иначе
-пакет соберётся без поля `Depends` (на машине разработчика — Arch Linux —
-`dpkg-shlibdeps` нет, и deb собран именно без зависимостей; фактические
-`NEEDED` бинарника: libc6, libgcc-s1, libxcb1, libxkbcommon0,
-libxkbcommon-x11-0, libdbus-1-3 — на целевой системе эти библиотеки
-должны быть установлены, см. «Системные зависимости»).
-
-### Linux: AppImage
-
-Инструменты скачиваются один раз (нужен доступ к GitHub):
+Оба скрипта кладут готовые файлы с номером версии в `dist/` в корне проекта.
+`target/` используется для компиляции. Укажите только форматы, для которых
+установлены инструменты (см. [BUILD.md](../BUILD.md)).
 
 ```bash
-mkdir -p /tmp/appimage-tools
-curl -sL -o /tmp/appimage-tools/appimagetool \
-  https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
-curl -sL -o /tmp/appimage-tools/linuxdeploy \
-  https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
-chmod +x /tmp/appimage-tools/appimagetool /tmp/appimage-tools/linuxdeploy
+bash packaging/build-linux.sh bin zip deb appimage flatpak
 ```
-
-Сборка (проверено на Arch Linux, 2026-12-21). Важные детали:
-
-- имя каталога AppDir должно совпадать с именем приложения (`nh-rs`);
-- desktop-файл кладётся в `usr/share/applications/` — linuxdeploy ищет его
-  именно там (в корне AppDir не находит);
-- `.DirIcon` — обязательный симлинк на иконку в корне AppDir;
-- `--appimage-extract-and-run` нужен на системах без FUSE (CI, контейнеры).
-
-```bash
-APPDIR=/tmp/appimage-build/nh-rs
-rm -rf /tmp/appimage-build
-mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" \
-         "$APPDIR/usr/share/icons/hicolor/512x512/apps"
-cp target/release/nh-rs "$APPDIR/usr/bin/"
-cp assets/nh-rs.desktop "$APPDIR/usr/share/applications/"
-cp assets/logo.png "$APPDIR/usr/share/icons/hicolor/512x512/apps/nh-rs.png"
-ln -sf nh-rs.png "$APPDIR/.DirIcon"
-
-cd /tmp/appimage-build
-LINUXDEPLOY_OUTPUT_VERSION=0.1.0 /tmp/appimage-tools/linuxdeploy \
-  --appimage-extract-and-run --appdir nh-rs --output appimage
-# Артефакт: /tmp/appimage-build/nh-rs-0.1.0-x86_64.AppImage
-```
-
-linuxdeploy бандлит в AppImage NEEDED-библиотеки бинарника (libxkbcommon,
-libxcb, libdbus-1, libsystemd и т. п.) с rpath `$ORIGIN`; `AppRun` создаётся
-симлинком на бинарник. Динамически загружаемые библиотеки (fontconfig,
-wayland, vulkan — GPUI открывает их через `dlopen`) берутся из системы,
-то есть на целевой машине стек из «Системных зависимостей» нужен.
-
-Проверка: `NH_RS_MOCK_API=1 ./nh-rs-0.1.0-x86_64.AppImage` — приложение
-запускается (проверено smoke-тестом в mock-режиме).
-
-- Flatpak-пакет на машине разработчика не собран: нет `flatpak-builder`
-  и прав на установку. Для сборки нужны `flatpak` + `flatpak-builder`
-  и manifest-файл (не входил в объём этапа).
-
-### Linux: portable-zip
-
-```bash
-packaging/make-zip.sh   # dist/nh-rs-0.1.0-linux-x86_64.zip
-```
-
-### Windows: exe + NSIS-установщик
-
-Требуется машина с Windows и toolchain `x86_64-pc-windows-msvc`
-(Visual Studio Build Tools + Windows SDK — раздел 10 `AGENTS.md`):
 
 ```powershell
-cargo build --release                                  # target\release\nh-rs.exe
-# portable-zip: запакуйте бинарник, LICENSE и README.md в архив
-makensis packaging\windows\nh-rs.nsis                  # nh-rs-0.1.0-setup-x64.exe
+.\packaging\windows\build.ps1 -Zip -Nsis -Msi
 ```
 
-Скрипт NSIS ставит приложение в `$LOCALAPPDATA\Programs\nh-rs` (без прав
-администратора), создаёт ярлыки и запись удаления. Иконка установщика —
-опционально: соберите `nh-rs.ico` из `assets/logo.png`
-(`magick assets/logo.png -define icon:auto-resize=256,128,64,48,32 nh-rs.ico`)
-и раскомментируйте `MUI_ICON` в скрипте.
-
-**Сборка на машине разработчика (Linux) не проверялась** — на Windows нет
-машины; скрипт и команды приведены по документации NSIS и требуют проверки
-на целевой системе.
+Для [DEB](../BUILD.md#deb) на Arch используется Docker с Debian 13 amd64,
+на Debian/Ubuntu — локальный `dpkg-dev`. Режимы `deb-docker` и `deb-native`
+позволяют выбрать способ явно. Обе сборки проверяют `Depends` до переноса
+пакета в `dist/`. Кэш контейнера — `target/deb-docker/`, отдельно от Arch.
+Для [AppImage](../BUILD.md#appimage) недостающий `linuxdeploy` загружается
+через curl в `target/appimage-tools/`.
 
 ## Типичные проблемы
 

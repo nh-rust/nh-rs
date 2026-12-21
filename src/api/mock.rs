@@ -115,13 +115,33 @@ impl MangaApi for MockMangaApi {
         // [`Filters::compile`](crate::settings::Filters::compile): `language:<lang>`
         // игнорируется (в мок-данных нет языка), `-tag:<slug>` исключает галереи
         // с мок-тегом; остальные слова — подстрока названия (как раньше).
+        // Подборка по тегу с фильтрами передаёт имя в кавычках, включая пробелы.
+        let (scope, query) = if let Some((kind, tail)) = query.split_once(":\"")
+            && let Some(ty) = TagType::ALL.iter().find(|ty| ty.as_str() == kind)
+            && let Some((name, rest)) = tail.split_once('"')
+        {
+            let id = mock_tags(*ty)
+                .into_iter()
+                .find(|t| t.name.to_lowercase() == name)
+                .map(|t| t.id);
+            (Some(id), rest)
+        } else {
+            (None, query.as_str())
+        };
         let mut excluded_tag_ids: Vec<u64> = Vec::new();
         let mut words: Vec<&str> = Vec::new();
+        let mut page_filter = None;
         for token in query.split_whitespace() {
             if let Some(slug) = token.strip_prefix("-tag:") {
                 if let Some(tag) = mock_tags(TagType::Tag).into_iter().find(|t| t.slug == slug) {
                     excluded_tag_ids.push(tag.id);
                 }
+            } else if let Some(condition) = token.strip_prefix("pages:") {
+                let value = condition.trim_start_matches(['<', '>', '=']);
+                page_filter = value
+                    .parse::<u32>()
+                    .ok()
+                    .map(|n| (condition[..condition.len() - value.len()].to_string(), n));
             } else if token.starts_with("language:") {
                 // Язык в мок-данных отсутствует — фильтр игнорируется.
             } else {
@@ -138,6 +158,20 @@ impl MangaApi for MockMangaApi {
             let per_page = 25usize;
             let matched: Vec<_> = mock_galleries()
                 .into_iter()
+                .filter(|item| {
+                    page_filter
+                        .as_ref()
+                        .is_none_or(|(op, n)| match op.as_str() {
+                            ">" => item.num_pages > *n,
+                            ">=" => item.num_pages >= *n,
+                            "<" => item.num_pages < *n,
+                            "<=" => item.num_pages <= *n,
+                            _ => item.num_pages == *n,
+                        })
+                })
+                .filter(|item| {
+                    scope.is_none_or(|id| id.is_some_and(|id| item.tag_ids.contains(&id)))
+                })
                 .filter(|item| item.display_title().to_lowercase().contains(&needle))
                 .filter(|item| !item.tag_ids.iter().any(|id| excluded_tag_ids.contains(id)))
                 .collect();
@@ -211,6 +245,25 @@ impl MangaApi for MockMangaApi {
                 per_page: Some(per_page as u32),
                 total: Some(MOCK_TAG_COUNT),
             })
+        }))
+    }
+
+    fn tags_by_ids(&self, ids: &[u64]) -> crate::api::TagsByIdFuture {
+        let mut tags = mock_tags(TagType::Artist);
+        tags.retain(|tag| ids.contains(&tag.id));
+        async_compat::Compat::new(Box::pin(async move { Ok(tags) }))
+    }
+
+    fn search_tags(&self, tag_type: TagType, query: &str) -> TagListFuture {
+        let all = self.list_tags(tag_type, 1, Some(MOCK_TAG_COUNT as u32));
+        let prefix = query.trim().to_lowercase();
+        async_compat::Compat::new(Box::pin(async move {
+            let mut page = all.await?;
+            page.result.retain(|tag| {
+                tag.name.to_lowercase().starts_with(&prefix) || tag.slug.starts_with(&prefix)
+            });
+            page.total = None;
+            Ok(page)
         }))
     }
 
@@ -332,15 +385,19 @@ pub fn mock_gallery(id: u64) -> Gallery {
         }),
         scanlator: String::new(),
         upload_date: Some(1_653_241_615),
-        tags: vec![Tag {
-            id: 2937,
-            tag_type: "tag".into(),
-            name: "mock".into(),
-            slug: "mock".into(),
-            url: "/tag/mock/".into(),
-            count: 1,
-            description: None,
-        }],
+        tags: vec![
+            Tag {
+                id: 2937,
+                tag_type: "tag".into(),
+                name: "mock".into(),
+                slug: "mock".into(),
+                url: "/tag/mock/".into(),
+                count: 1,
+                description: None,
+            },
+            mock_tags(TagType::Artist)[(id % MOCK_TAG_COUNT) as usize].clone(),
+            mock_tags(TagType::Artist)[((id + 14) % MOCK_TAG_COUNT) as usize].clone(),
+        ],
         num_pages: 2,
         num_favorites: 2,
         pages: (1..=2)
@@ -455,6 +512,14 @@ mod tests {
         let page2 = api.list_tags(TagType::Artist, 2, None).await.unwrap();
         assert_eq!(page2.result.len(), 5);
         assert_eq!(page2.result[0].id, MOCK_TAG_ID_BASE + 25);
+    }
+
+    #[tokio::test]
+    async fn artist_outside_first_page_is_searchable() {
+        let api = MockMangaApi::new();
+        let found = api.search_tags(TagType::Artist, "artist-29").await.unwrap();
+        assert_eq!(found.result[0].id, MOCK_TAG_ID_BASE + 28);
+        assert_eq!(found.result[0].tag_type, "artist");
     }
 
     /// Галереи по тегу: фильтр по `tag_id` (этап 7a). Мок-галереи несут

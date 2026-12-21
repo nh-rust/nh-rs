@@ -22,10 +22,11 @@
 
 | Метод                                          | Эндпоинт                 | Ответ                            |
 | ---------------------------------------------- | ------------------------ | -------------------------------- |
-| `validate_key(&SecretString)`                  | `GET /user/profile`      | `Ok(true)` / `Ok(false)` (401/403) |
+| `validate_key(&SecretString)`                  | `GET /user`              | `Ok(true)` при успехе, `Unauthorized` при 401/403 |
 | `list_galleries(page, per_page: Option<u32>)`  | `GET /galleries`         | `Pagination<GalleryListItem>`    |
 | `search(query, page, sort: Option<&str>)`      | `GET /search`            | `Pagination<GalleryListItem>`    |
 | `tagged_galleries(tag_id, page, per_page, sort: Option<&str>)` | `GET /galleries/tagged` | `Pagination<GalleryListItem>` |
+| `search_tags(tag_type, query)` | `POST /tags/search` | `Tag[]` (до 50 совпадений) |
 | `list_tags(tag_type, page, per_page)`          | `GET /tags/{type}`       | `Pagination<Tag>`                |
 | `gallery(id)`                                  | `GET /galleries/{id}`    | `Gallery`                        |
 | `popular()`                                    | `GET /galleries/popular` | `Pagination<GalleryListItem>`    |
@@ -40,7 +41,7 @@
   окружения `NH_RS_API_BASE_URL` — нужно для тестов и dev-сборок.
 - Авторизация: заголовок `Authorization: Key <ключ>` (API-ключ).
   Для публичного чтения (галереи, поиск) авторизация не требуется — заголовок
-  отправляется только на `GET /user/profile`.
+  отправляется только на `GET /user`.
 - Заголовок авторизации строится через `AuthenticatedClient` и помечается
   `set_sensitive(true)`; ключ не логируется (§6 `AGENTS.md`).
 
@@ -51,20 +52,25 @@
 | Каталог        | `GET /galleries`         | `page` (1-based), `per_page` (до 100)                   | `Pagination<GalleryListItem>`      |
 | Поиск          | `GET /search`            | `query`, `page` (1-based), `sort` (опционально, этап 7b) | `Pagination<GalleryListItem>` (25/стр.) |
 | Галереи с тегом | `GET /galleries/tagged` | `tag_id`, `page` (1-based), `per_page` (до 100), `sort` (опционально, этап 7b) | `Pagination<GalleryListItem>` |
+| Авторы карточек | `GET /tags/ids` | `ids`: до 100 уникальных ID через запятую из `tag_ids` | `Tag[]`; авторы — `type=artist` |
 | Список тегов   | `GET /tags/{type}`       | `type` ∈ artist, category, character, group, language, parody, tag; `page`, `per_page` (до 120) | `Pagination<Tag>` |
 | Детали тайтла  | `GET /galleries/{id}`    | `id`                                                    | `Gallery`                          |
 | Популярные     | `GET /galleries/popular` | —                                                       | массив элементов списка            |
 | Случайная      | `GET /galleries/random`  | —                                                       | `{"id": N}`                        |
-| Профиль (ключ) | `GET /user/profile`      | —                                                       | `Profile`                          |
+| Профиль (ключ) | `GET /user`      | —                                                       | Достаточно успешного HTTP-статуса   |
 
 Особенности (по записанным живым ответам, `/tmp`-каталог nhentaipy `payloads/`):
 
 - Путь поиска — **`/search`**, а не `/galleries/search` (как в разделе 2.2
   `AGENTS.md`). Эндпоинт всегда отдаёт 25 элементов на страницу, `per_page`
   не отправляется.
-- Каталог: `page` + `per_page` (до 100, §2.2); по умолчанию — серверное значение.
+- Каталог: `page` + `per_page` (до 100, §2.2); для сетки 5×5 приложение
+  запрашивает `per_page=25` в каталоге и подборках по тегу.
 - `/galleries/tagged` (этап 7a): `tag_id` + `page` + `per_page` (до 100);
   `total` в конверте может быть `null` (ленивая реализация — как у `/search`).
+- `POST /tags/search` ищет по началу имени по всему справочнику выбранного типа.
+  Тело JSON: `{"type":"artist","query":"mori","limit":50}`. Ответ — массив без пагинации.
+  `GET /search` поддерживает `artist:"имя автора"` и `pages:>=24` (также `>`, `<`, `<=`, `=`).
 - `/tags/{type}` (этап 7a): `type` ∈ `artist`, `category`, `character`,
   `group`, `language`, `parody`, `tag`; `per_page` по умолчанию — 120.
   Оба эндпоинта — публичные read-эндпоинты (без заголовка авторизации).

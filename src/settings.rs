@@ -69,6 +69,46 @@ pub struct Filters {
     /// Сортировка (словарь сервиса, например `popular`, `date`): параметр
     /// запроса `sort`. Пустое значение не ограничивает выборку.
     pub sort: Option<String>,
+    /// Ограничение по объёму работы.
+    pub pages: Option<PageFilter>,
+}
+
+/// Числовое ограничение API `pages:`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PageFilter {
+    /// Условие сравнения.
+    pub op: PageOp,
+    /// Порог в страницах.
+    pub count: u32,
+}
+
+/// Допустимые сравнения количества страниц.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum PageOp {
+    Greater,
+    AtLeast,
+    Less,
+    AtMost,
+    #[default]
+    Equal,
+}
+impl PageOp {
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Greater,
+        Self::AtLeast,
+        Self::Less,
+        Self::AtMost,
+        Self::Equal,
+    ];
+    pub(crate) fn symbol(self) -> &'static str {
+        match self {
+            Self::Greater => ">",
+            Self::AtLeast => ">=",
+            Self::Less => "<",
+            Self::AtMost => "<=",
+            Self::Equal => "=",
+        }
+    }
 }
 
 impl Filters {
@@ -94,6 +134,9 @@ impl Filters {
             .filter(|s| !s.is_empty())
         {
             parts.push(format!("-tag:{slug}"));
+        }
+        if let Some(pages) = self.pages {
+            parts.push(format!("pages:{}{}", pages.op.symbol(), pages.count));
         }
         if parts.is_empty() {
             None
@@ -133,6 +176,12 @@ pub struct Settings {
     /// разворачивается (справа налево). В вертикальной прокрутке направление
     /// не проявляется (см. `docs/USER_GUIDE.md`).
     pub reader_rtl: bool,
+    /// Компактное отображение каталога, поиска и подборок.
+    pub catalog_dense: bool,
+    /// Начальная папка для диалога сохранения CBZ.
+    pub export_dir: Option<PathBuf>,
+    /// Сохранять в выбранную папку без запроса пути.
+    pub export_skip_prompt: bool,
 }
 
 /// Ошибка записи настроек.
@@ -147,6 +196,14 @@ impl From<std::io::Error> for SaveError {
 }
 
 impl Settings {
+    /// Явный путь или системная папка загрузок.
+    pub fn export_folder(&self) -> Option<PathBuf> {
+        self.export_dir.clone().or_else(|| {
+            directories::UserDirs::new()?
+                .download_dir()
+                .map(Path::to_owned)
+        })
+    }
     /// Каталоги проекта nh-rs (конфиг, данные, кэш).
     pub fn project_dirs() -> Option<ProjectDirs> {
         ProjectDirs::from("", "skadi-project", "nh-rs")
@@ -282,6 +339,9 @@ mod tests {
             filters: Filters::default(),
             reader_mode: ReaderMode::default(),
             reader_rtl: false,
+            catalog_dense: true,
+            export_skip_prompt: true,
+            export_dir: Some(PathBuf::from("Books")),
         };
         let text = toml::to_string_pretty(&settings).unwrap();
         assert!(text.contains("session"));
@@ -289,6 +349,9 @@ mod tests {
         let back: Settings = toml::from_str(&text).unwrap();
         assert_eq!(back.secret_backend, SecretBackend::Session);
         assert_eq!(back.theme, ThemeSetting::Light);
+        assert!(back.catalog_dense);
+        assert!(back.export_skip_prompt);
+        assert_eq!(back.export_dir, settings.export_dir);
     }
 
     #[test]
@@ -342,6 +405,7 @@ mod tests {
             language: Some("english".into()),
             exclude_tags: vec!["tag-1".into(), " ".into(), "group-2".into()],
             sort: Some("popular".into()),
+            ..Default::default()
         };
         assert!(filters.is_active());
         assert_eq!(
@@ -372,12 +436,35 @@ mod tests {
                 language: Some("japanese".into()),
                 exclude_tags: vec!["tag-5".into()],
                 sort: None,
+                pages: Some(PageFilter {
+                    op: PageOp::AtLeast,
+                    count: 24,
+                }),
             },
             ..Default::default()
         };
         let text = toml::to_string_pretty(&settings).unwrap();
         let back: Settings = toml::from_str(&text).unwrap();
         assert_eq!(back.filters, settings.filters);
+    }
+
+    #[test]
+    fn page_ops_compile_with_language_and_exclusions() {
+        for (op, suffix) in PageOp::ALL
+            .into_iter()
+            .zip([">24", ">=24", "<24", "<=24", "=24"])
+        {
+            let filters = Filters {
+                pages: Some(PageFilter { op, count: 24 }),
+                language: Some("english".into()),
+                exclude_tags: vec!["test".into()],
+                sort: None,
+            };
+            assert_eq!(
+                filters.compile(),
+                Some(format!("language:english -tag:test pages:{suffix}"))
+            );
+        }
     }
 
     #[test]

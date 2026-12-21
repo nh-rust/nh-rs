@@ -109,6 +109,16 @@ impl MemoryCache {
         self.inner.get(key)
     }
 
+    /// Удаляет изображения и одновременно сбрасывает учёт памяти и порядок вытеснения.
+    pub(super) fn clear(&self) {
+        let mut order = self.order.lock().unwrap_or_else(|e| e.into_inner());
+        let mut sizes = self.sizes.lock().unwrap_or_else(|e| e.into_inner());
+        self.inner.invalidate_all();
+        order.clear();
+        sizes.clear();
+        self.bytes.store(0, Ordering::Relaxed);
+    }
+
     /// Кладёт запись; при превышении лимита вытесняет старейшие.
     ///
     /// Повторная вставка того же ключа заменяет запись (стара вычитается).
@@ -179,6 +189,29 @@ impl DiskCache {
     /// Читает байты из кэша; `None` — записи нет или запись побита.
     pub fn get(&self, url: &str) -> Option<Vec<u8>> {
         std::fs::read(self.path_for(url)).ok()
+    }
+
+    /// Удаляет только файлы с именами ключей кэша. Пропускает временные файлы
+    /// активных загрузок, ссылки, подкаталоги и пользовательские файлы.
+    pub(super) fn clear(&self) -> std::io::Result<()> {
+        let files = match std::fs::read_dir(&self.dir) {
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            result => result?,
+        };
+        for entry in files {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            if name.len() == 64
+                && name.bytes().all(|b| b.is_ascii_hexdigit())
+                && entry.file_type()?.is_file()
+                && let Err(err) = std::fs::remove_file(entry.path())
+                && err.kind() != std::io::ErrorKind::NotFound
+            {
+                return Err(err);
+            }
+        }
+        Ok(())
     }
 
     /// Атомарно кладёт байты: временный файл в том же каталоге → `rename`.

@@ -1,10 +1,10 @@
 [package]
 name = "nh-rs"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 description = "Desktop manga browser for the nhentai API, built with Rust and GPUI"
 license = "MIT"
-repository = "https://github.com/skadi-project/unnamed"
+repository = "https://github.com/skadi-project/nh-rs"
 
 # Релиз-профиль (§10 `AGENTS.md`): тонкий LTO, один codegen-unit,
 # отладочные символы урезаются (strip) — меньше бинарник и артефакты.
@@ -26,6 +26,7 @@ image = { version = "0.25.10", features = ["jpeg", "png", "webp"] }
 moka = { version = "0.12.16", features = ["sync"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 secrecy = "0.10.3"
+semver = "1.0.28"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "^0.10"
@@ -55,7 +56,7 @@ tokio = { version = "1.55.0", features = ["rt", "rt-multi-thread", "macros", "ne
 wiremock = "0.6.5"
 
 # Метаданные пакета deb (§10 `AGENTS.md`, этап 10): бинарник, desktop-файл
-# и иконка. Сборка: `cargo deb` (крейт `cargo-deb`).
+# и иконка. Сборка в dist/: `bash packaging/build-linux.sh deb`.
 [package.metadata.deb]
 maintainer = "Alexey Nefedow <kinetik2@yandex.ru>"
 copyright = "2026, Alexey Nefedow"
@@ -65,7 +66,7 @@ extended-description = """\
 Каталог, поиск, ридер, избранное, история чтения, экспорт в CBZ и
 отслеживание авторов и групп. Контент сервиса предназначен для
 совершеннолетних (18+)."""
-depends = "$auto"
+depends = "$auto, libvulkan1, libfontconfig1, libwayland-client0"
 section = "utils"
 priority = "optional"
 assets = [

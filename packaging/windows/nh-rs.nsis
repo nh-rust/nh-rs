@@ -2,9 +2,8 @@
 ;
 ; Сборка (на машине с Windows, инструмент NSIS >= 3):
 ;   1. cargo build --release            (target\release\nh-rs.exe)
-;   2. makensis packaging\windows\nh-rs.nsis
-;    Артефакт: nh-rs-0.1.0-setup-x64.exe (в каталоге, откуда запущен
-;    makensis; пути в скрипте относительны корня репозитория).
+;   2. Создайте dist в корне проекта и вызовите makensis packaging\windows\nh-rs.nsis
+;    Артефакт: dist\nh-rs-1.0.0-setup-x64.exe. Пути относительно скрипта.
 ;
 ; Примечания:
 ;   - Установка в $LOCALAPPDATA\Programs без прав администратора.
@@ -17,7 +16,10 @@
 
 Unicode True
 Name "nh-rs"
-OutFile "nh-rs-0.1.0-setup-x64.exe"
+!ifndef APP_VERSION
+  !define APP_VERSION "1.0.0"
+!endif
+OutFile "..\..\dist\nh-rs-${APP_VERSION}-setup-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\nh-rs"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
@@ -51,7 +53,7 @@ Section "nh-rs"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nh-rs" \
     "DisplayName" "nh-rs"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nh-rs" \
-    "DisplayVersion" "0.1.0"
+    "DisplayVersion" "${APP_VERSION}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nh-rs" \
     "Publisher" "Alexey Nefedow"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nh-rs" \

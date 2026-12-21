@@ -3,7 +3,7 @@
 //! Экраны этапа 2 (с этапа 4 — поверх [`MangaApi`](crate::api::MangaApi),
 //! реального клиента или мока):
 //! - [`OnboardingView`] — ввод API-ключа (маскированный ввод) и проверка
-//!   `GET /user/profile` через API; для бэкенда `passphrase_file`
+//!   `GET /user` через API; для бэкенда `passphrase_file`
 //!   дополнительно запрашивает парольную фразу (дважды, §6.2) и предлагает
 //!   «Забыл пароль» (удаление файла `api-key.age`);
 //! - [`StorageChoiceView`] — выбор хранилища при ошибке keyring (§6.2):
@@ -25,13 +25,13 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
 use secrecy::SecretString;
 
-use crate::api::ApiHandle;
+use crate::api::{ApiError, ApiHandle};
 use crate::secrets::{self, SecretStore, SecretsError, SessionStore};
 use crate::settings::SecretBackend;
 use crate::ui::theme::current_palette;
 
 /// Результат попытки onboarding (для отображения и реакции корневого вида).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum OnboardingOutcome {
     /// Ключ сохранён, переход в приложение (этап 3: Library).
     KeySaved,
@@ -39,6 +39,8 @@ pub enum OnboardingOutcome {
     InvalidKey,
     /// Сеть недоступна — ключ не сохранён (§6).
     NetworkError,
+    /// Другая ошибка проверки — показываем безопасное сообщение API-слоя.
+    ValidationError(String),
     /// Хранилище недоступно — показать выбор хранилища (§6.2).
     StorageUnavailable,
     /// Парольная фраза слишком короткая (§6.2: минимум 8 символов).
@@ -47,6 +49,17 @@ pub enum OnboardingOutcome {
     PassphraseMismatch,
     /// Файл `api-key.age` удалён кнопкой «Забыл пароль» (§6.2).
     FileDeleted,
+}
+
+impl OnboardingOutcome {
+    fn validation_failure(result: Result<bool, ApiError>) -> Option<Self> {
+        match result {
+            Ok(true) => None,
+            Ok(false) | Err(ApiError::Unauthorized(_)) => Some(Self::InvalidKey),
+            Err(ApiError::Network(_)) => Some(Self::NetworkError),
+            Err(err) => Some(Self::ValidationError(err.user_message())),
+        }
+    }
 }
 
 /// Экран Onboarding: ввод API-ключа.
@@ -101,8 +114,8 @@ impl OnboardingView {
     }
 
     /// Последний результат (для корневого вида: переход к выбору хранилища).
-    pub fn outcome(&self) -> Option<OnboardingOutcome> {
-        self.outcome
+    pub fn outcome(&self) -> Option<&OnboardingOutcome> {
+        self.outcome.as_ref()
     }
 
     /// Создаёт поля ввода при первом render (нужен `&mut Window`).
@@ -171,7 +184,7 @@ impl OnboardingView {
         self.outcome = None;
         cx.notify();
 
-        let key = SecretString::from(key_input.read(cx).value().to_string());
+        let key = SecretString::from(key_input.read(cx).value().trim().to_owned());
         let api = self.api.clone();
         // Бэкенд уже эффективный (AppView применяет `effective_backend`).
         let backend = self.backend;
@@ -186,33 +199,12 @@ impl OnboardingView {
         };
 
         cx.spawn(async move |this, cx| {
-            // Проверка ключа (mock — синхронная, но обёрнута для единообразия).
-            let valid = match api.validate_key(&key).await {
-                Ok(valid) => valid,
-                Err(crate::api::ApiError::Network(_)) => {
-                    this.update(cx, |view, cx| {
-                        view.busy = false;
-                        view.outcome = Some(OnboardingOutcome::NetworkError);
-                        cx.notify();
-                    })
-                    .ok();
-                    return;
-                }
-                Err(_) => {
-                    this.update(cx, |view, cx| {
-                        view.busy = false;
-                        view.outcome = Some(OnboardingOutcome::InvalidKey);
-                        cx.notify();
-                    })
-                    .ok();
-                    return;
-                }
-            };
-
-            if !valid {
+            if let Some(outcome) =
+                OnboardingOutcome::validation_failure(api.validate_key(&key).await)
+            {
                 this.update(cx, |view, cx| {
                     view.busy = false;
-                    view.outcome = Some(OnboardingOutcome::InvalidKey);
+                    view.outcome = Some(outcome);
                     cx.notify();
                 })
                 .ok();
@@ -377,13 +369,17 @@ impl Render for OnboardingView {
                 .disabled(self.busy)
                 .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
         )
-        .when_some(self.outcome, |el, outcome| {
+        .when_some(self.outcome.as_ref(), |el, outcome| {
             let (text, color): (String, Hsla) = match outcome {
                 OnboardingOutcome::KeySaved => ("Ключ сохранён".into(), palette.success),
-                OnboardingOutcome::InvalidKey => ("Неверный ключ".into(), palette.error),
+                OnboardingOutcome::InvalidKey => (
+                    "Сервис не принял ключ. Проверьте ключ и права доступа.".into(),
+                    palette.error,
+                ),
                 OnboardingOutcome::NetworkError => {
                     ("Сеть недоступна. Ключ не сохранён.".into(), palette.error)
                 }
+                OnboardingOutcome::ValidationError(message) => (message.clone(), palette.error),
                 OnboardingOutcome::StorageUnavailable => (
                     "Системное хранилище недоступно. Выберите вариант хранения.".into(),
                     palette.error,
@@ -474,5 +470,32 @@ impl Render for StorageChoiceView {
                         cx.notify();
                     })),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::OnboardingOutcome;
+    use crate::api::ApiError;
+
+    #[test]
+    fn validation_reports_http_errors_without_rejecting_key() {
+        assert_eq!(
+            OnboardingOutcome::validation_failure(Err(ApiError::Http {
+                status: 404,
+                message: "private response body".into(),
+            })),
+            Some(OnboardingOutcome::ValidationError(
+                "Ошибка сервиса (HTTP 404).".into(),
+            )),
+        );
+        assert_eq!(
+            OnboardingOutcome::validation_failure(Err(ApiError::RateLimited {
+                retry_after: Some(30),
+            })),
+            Some(OnboardingOutcome::ValidationError(
+                "Превышен лимит запросов. Повторите через 30 с.".into(),
+            )),
+        );
     }
 }

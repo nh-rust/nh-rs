@@ -218,7 +218,7 @@ impl MangaApi for NhentaiClient {
         let limiter = Arc::clone(&self.limiter);
         let key = key.clone();
         async_compat::Compat::new(Box::pin(async move {
-            let url = format!("{}user/profile", base_url);
+            let url = format!("{}user", base_url);
             // Ключ раскрывается только здесь — в момент построения заголовка (§6).
             // `HeaderValue::set_sensitive(true)` — значение не попадёт в логи
             // reqwest/http (§6 «Запреты»).
@@ -332,6 +332,34 @@ impl MangaApi for NhentaiClient {
         }))
     }
 
+    fn tags_by_ids(&self, ids: &[u64]) -> crate::api::TagsByIdFuture {
+        let http = self.http.clone();
+        let limiter = self.limiter.clone();
+        let url = format!("{}tags/ids", self.base_url);
+        let ids = ids.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
+        async_compat::Compat::new(Box::pin(async move {
+            let response = Self::send(&limiter, || http.get(&url).query(&[("ids", &ids)])).await?;
+            Self::json(response).await
+        }))
+    }
+
+    fn search_tags(&self, tag_type: TagType, query: &str) -> TagListFuture {
+        let http = self.http.clone();
+        let url = format!("{}tags/search", self.base_url);
+        let limiter = self.limiter.clone();
+        let body = serde_json::json!({"type":tag_type.as_str(),"query":query.trim().to_lowercase(),"limit":50});
+        async_compat::Compat::new(Box::pin(async move {
+            let response = Self::send(&limiter, || http.post(&url).json(&body)).await?;
+            let result: Vec<crate::api::Tag> = Self::json(response).await?;
+            Ok(crate::api::Pagination {
+                result,
+                num_pages: Some(1),
+                per_page: Some(50),
+                total: None,
+            })
+        }))
+    }
+
     fn tagged_galleries(
         &self,
         tag_id: u64,
@@ -401,12 +429,12 @@ mod tests {
         })
     }
 
-    /// Успех: 200 OK на `GET /user/profile` с заголовком `Authorization: Key <key>`.
+    /// Успех: 200 OK на `GET /user` с заголовком `Authorization: Key <key>`.
     #[tokio::test]
     async fn validate_key_ok() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
-            .and(path("/user/profile"))
+            .and(path("/api/v2/user"))
             .and(header("authorization", format!("Key {TEST_KEY}")))
             .respond_with(
                 ResponseTemplate::new(200).set_body_json(serde_json::json!({"username": "tester"})),
@@ -415,7 +443,8 @@ mod tests {
             .mount(&server)
             .await;
 
-        let result = client_at(&server.uri()).validate_key(&test_key()).await;
+        let client = client_at(&format!("{}/api/v2", server.uri()));
+        let result = client.validate_key(&test_key()).await;
         assert!(
             matches!(result, Ok(true)),
             "ожидался Ok(true), получено {result:?}"
@@ -427,7 +456,7 @@ mod tests {
     async fn validate_key_unauthorized() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
-            .and(path("/user/profile"))
+            .and(path("/user"))
             .respond_with(
                 ResponseTemplate::new(401)
                     .set_body_json(serde_json::json!({"error": "Invalid API key"})),
@@ -449,7 +478,7 @@ mod tests {
     async fn validate_key_forbidden() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
-            .and(path("/user/profile"))
+            .and(path("/user"))
             .respond_with(
                 ResponseTemplate::new(403).set_body_json(serde_json::json!({"error": "Forbidden"})),
             )
@@ -470,7 +499,7 @@ mod tests {
     async fn validate_key_rate_limited_with_retry_after() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
-            .and(path("/user/profile"))
+            .and(path("/user"))
             .respond_with(
                 ResponseTemplate::new(429)
                     .insert_header("retry-after", "30")
@@ -494,7 +523,7 @@ mod tests {
     async fn validate_key_rate_limited_without_retry_after() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
-            .and(path("/user/profile"))
+            .and(path("/user"))
             .respond_with(ResponseTemplate::new(429))
             .mount(&server)
             .await;
@@ -516,7 +545,7 @@ mod tests {
     async fn rate_limited_auto_retries_once_and_succeeds() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
-            .and(path("/user/profile"))
+            .and(path("/user"))
             .respond_with(
                 ResponseTemplate::new(429)
                     .insert_header("retry-after", "1")
@@ -526,7 +555,7 @@ mod tests {
             .mount(&server)
             .await;
         Mock::given(method("GET"))
-            .and(path("/user/profile"))
+            .and(path("/user"))
             .respond_with(
                 ResponseTemplate::new(200).set_body_json(serde_json::json!({"username": "tester"})),
             )
@@ -547,7 +576,7 @@ mod tests {
     async fn rate_limited_over_auto_retry_cap_is_not_retried() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
-            .and(path("/user/profile"))
+            .and(path("/user"))
             .respond_with(
                 ResponseTemplate::new(429)
                     .insert_header("retry-after", "6")
@@ -571,7 +600,7 @@ mod tests {
     async fn validate_key_timeout_is_network_error() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
-            .and(path("/user/profile"))
+            .and(path("/user"))
             .respond_with(ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(5)))
             .mount(&server)
             .await;
@@ -604,7 +633,7 @@ mod tests {
     async fn validate_key_bad_json_error_body() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
-            .and(path("/user/profile"))
+            .and(path("/user"))
             .respond_with(ResponseTemplate::new(500).set_body_string("not-json{{{"))
             .mount(&server)
             .await;
@@ -624,7 +653,7 @@ mod tests {
     async fn validate_key_bad_request() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
-            .and(path("/user/profile"))
+            .and(path("/user"))
             .respond_with(
                 ResponseTemplate::new(422).set_body_json(
                     serde_json::json!({"error": "Validation error", "details": ["x"]}),
@@ -779,7 +808,50 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn artist_search_uses_typed_post_and_bare_array() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/tags/search"))
+            .and(wiremock::matchers::body_json(
+                serde_json::json!({"query":"aki mori","type":"artist","limit":50}),
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(
+                serde_json::json!([{"id":314,"type":"artist","name":"aki mori","count":17}]),
+            ))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let page = client_at(&server.uri())
+            .search_tags(TagType::Artist, " Aki Mori ")
+            .await
+            .unwrap();
+        assert_eq!(page.result[0].id, 314);
+    }
+
     /// Список тегов: все типы из [`TagType::ALL`] дают корректный URL-путь.
+    #[tokio::test]
+    async fn card_tags_use_one_comma_separated_query() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/tags/ids"))
+            .and(query_param("ids", "42,7"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([
+                {"id":7,"type":"artist","name":"A Mori"},{"id":42,"type":"group","name":"Studio"}
+            ])))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let tags = client_at(&server.uri())
+            .tags_by_ids(&[42, 7])
+            .await
+            .unwrap();
+        assert_eq!(tags.len(), 2);
+        assert_eq!(tags[0].name, "A Mori");
+        assert!(tags[0].is_artist());
+        assert!(!tags[1].is_artist());
+    }
+
     #[tokio::test]
     async fn list_tags_covers_all_types() {
         let server = MockServer::start().await;

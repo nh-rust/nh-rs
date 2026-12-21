@@ -11,28 +11,25 @@ cd "$(dirname "$0")/.."
 
 VERSION="$(grep -m1 '^version' Cargo.toml | cut -d '"' -f 2)"
 NAME="nh-rs-${VERSION}-linux-x86_64"
-STAGE="dist/${NAME}"
 
 if [[ ! -f target/release/nh-rs ]]; then
   echo "error: нет target/release/nh-rs — сначала выполните cargo build --release" >&2
   exit 1
 fi
 
-rm -rf "${STAGE}"
-mkdir -p "${STAGE}"
-cp target/release/nh-rs LICENSE README.md "${STAGE}/"
-
 mkdir -p dist
-rm -f "dist/${NAME}.zip"
-python3 - "$STAGE" "dist/${NAME}.zip" << 'PY'
-import os, sys, zipfile
-stage, out = sys.argv[1], sys.argv[2]
-base = os.path.dirname(stage)
-with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
-    for root, _, files in os.walk(stage):
-        for name in sorted(files):
-            path = os.path.join(root, name)
-            zf.write(path, os.path.relpath(path, base))
+python3 - "$NAME" << 'PY'
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import sys, zipfile
+
+name = sys.argv[1]
+with TemporaryDirectory(dir='dist') as tmp:
+    archive = Path(tmp) / (name + '.zip')
+    with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as zf:
+        for path in map(Path, ['target/release/nh-rs', 'LICENSE', 'README.md']):
+            zf.write(path, f'{name}/{path.name}')
+    archive.replace(Path('dist') / archive.name)
 PY
 
 echo "Готово: dist/${NAME}.zip"

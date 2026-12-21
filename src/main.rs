@@ -1,7 +1,7 @@
 //! nh-rs — desktop manga viewer for the nhentai API (Rust + GPUI).
 //!
 //! Этап 7a: теги и навигация (§3, §12 `AGENTS.md`). Экраны:
-//! - Onboarding (§6/§6.2): ввод API-ключа, проверка `GET /user/profile`,
+//! - Onboarding (§6/§6.2): ввод API-ключа, проверка `GET /user`,
 //!   выбор хранилища при ошибке keyring, уведомления («ключ не принят
 //!   сервисом», «вы вышли», смена ключа);
 //! - Library: каталог (`GET /galleries`), поиск (`GET /search`) и режим
@@ -45,6 +45,7 @@
 
 use std::sync::Arc;
 
+use crate::ui::shelf::Shelf;
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::Root;
@@ -53,10 +54,12 @@ use gpui_component::button::Button;
 mod api;
 mod export;
 mod images;
+mod offline;
 mod secrets;
 mod settings;
 mod store;
 mod ui;
+mod updates;
 
 use crate::api::ApiHandle;
 use crate::api::client::NhentaiClient;
@@ -70,7 +73,7 @@ use crate::ui::library::LibraryView;
 use crate::ui::onboarding::{OnboardingOutcome, OnboardingView, StorageChoiceView};
 use crate::ui::reader::ReaderView;
 use crate::ui::saved::{SavedMode, SavedView};
-use crate::ui::settings::SettingsView;
+use crate::ui::settings::{SaveNotice, SettingsView};
 use crate::ui::tags::TagsView;
 use crate::ui::theme::{Palette, set_palette};
 
@@ -83,13 +86,17 @@ struct AppView {
     /// Эффективный бэкенд хранения ключа (см. [`effective_backend`]).
     backend: SecretBackend,
     screen: Screen,
+    shelf: Shelf,
+    downloads: Entity<offline::Downloads>,
+    details_origin: Screen,
     onboarding: Entity<OnboardingView>,
     storage_choice: Entity<StorageChoiceView>,
-    /// Экран каталога (создаётся при первом показе, окно нужно ListState).
+    /// Экран каталога (создаётся при первом показе, окно нужно полю поиска).
     library: Option<Entity<LibraryView>>,
     /// Тег для режима «по тегу» (этап 7a): при следующем показе Library
     /// создаётся через [`LibraryView::tagged`] и сбрасывается.
-    pending_tag: Option<Tag>,
+    pending_tag: Option<(Tag, Option<settings::Filters>)>,
+    history: Vec<Previous>,
     /// Экран деталей (создаётся при открытии галереи).
     details: Option<Entity<DetailsView>>,
     /// Экран ридера (создаётся при открытии «Читать», этап 5).
@@ -105,6 +112,7 @@ struct AppView {
 }
 
 /// Экраны приложения (этапы 2–7).
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Screen {
     /// Стартовое чтение ключа из keyring (§6 шаг 2).
     Boot,
@@ -128,7 +136,77 @@ enum Screen {
     Followed,
 }
 
+/// Сохраняем открытый экран вместе с полями ввода и позицией прокрутки.
+enum Previous {
+    Catalog(Entity<LibraryView>),
+    Details(Entity<DetailsView>, Screen),
+    Saved(Entity<SavedView>),
+    Tags(Entity<TagsView>),
+    Settings(Entity<SettingsView>),
+    Followed,
+}
+
 impl AppView {
+    fn remember(&mut self) {
+        let previous = match self.screen {
+            Screen::Library => self.library.clone().map(Previous::Catalog),
+            Screen::Details => self
+                .details
+                .clone()
+                .map(|d| Previous::Details(d, self.details_origin)),
+            Screen::Saved => self.saved.clone().map(Previous::Saved),
+            Screen::Tags => self.tags.clone().map(Previous::Tags),
+            Screen::Settings => self.settings.clone().map(Previous::Settings),
+            Screen::Followed => Some(Previous::Followed),
+            _ => None,
+        };
+        if let Some(previous) = previous {
+            if self.history.len() >= 16 {
+                self.history.remove(0);
+            }
+            self.history.push(previous);
+        }
+    }
+    fn back(&mut self, cx: &mut Context<Self>) {
+        self.details = None;
+        match self.history.pop() {
+            None => {
+                self.go_home(cx);
+                return;
+            }
+            Some(Previous::Catalog(library)) => {
+                self.library = Some(library.clone());
+                self.screen = Screen::Library;
+                library.update(cx, |view, cx| {
+                    view.set_back_enabled(!self.history.is_empty());
+                    view.sync_bookmarks(cx);
+                    view.restore_filters(cx);
+                });
+            }
+            Some(Previous::Details(details, origin)) => {
+                self.details = Some(details);
+                self.details_origin = origin;
+                self.screen = Screen::Details;
+            }
+            Some(Previous::Saved(saved)) => {
+                saved.update(cx, |v, cx| v.refresh(cx));
+                self.saved = Some(saved);
+                self.screen = Screen::Saved;
+            }
+            Some(Previous::Tags(tags)) => {
+                self.tags = Some(tags);
+                self.screen = Screen::Tags;
+                self.sync_followed(cx);
+            }
+            Some(Previous::Settings(settings)) => {
+                self.settings = Some(settings);
+                self.screen = Screen::Settings;
+            }
+            Some(Previous::Followed) => self.screen = Screen::Followed,
+        }
+        cx.notify();
+    }
+
     fn new(cx: &mut Context<Self>) -> Self {
         let settings = Settings::load();
         let api = build_api();
@@ -142,15 +220,20 @@ impl AppView {
         cx.observe(&storage_choice, Self::on_storage_choice_notify)
             .detach();
 
+        let loader = Arc::new(ImageLoader::new(DEFAULT_MEMORY_LIMIT_BYTES));
         let mut this = Self {
             api,
-            loader: Arc::new(ImageLoader::new(DEFAULT_MEMORY_LIMIT_BYTES)),
+            shelf: Shelf::new(loader.clone(), cx),
+            downloads: cx.new(|cx| offline::Downloads::new(loader.clone(), cx)),
+            details_origin: Screen::Library,
+            loader,
             backend,
             screen: Screen::Onboarding,
             onboarding,
             storage_choice,
             library: None,
             pending_tag: None,
+            history: Vec::new(),
             details: None,
             reader: None,
             settings: None,
@@ -205,14 +288,12 @@ impl AppView {
         _entity: Entity<OnboardingView>,
         cx: &mut Context<AppView>,
     ) {
-        if this.onboarding.read(cx).outcome() == Some(OnboardingOutcome::StorageUnavailable) {
-            this.screen = Screen::StorageChoice;
-            cx.notify();
-        } else if this.onboarding.read(cx).outcome() == Some(OnboardingOutcome::KeySaved) {
-            // Ключ сохранён → каталог (этап 3).
-            this.screen = Screen::Library;
-            cx.notify();
+        match this.onboarding.read(cx).outcome() {
+            Some(OnboardingOutcome::StorageUnavailable) => this.screen = Screen::StorageChoice,
+            Some(OnboardingOutcome::KeySaved) => this.screen = Screen::Library,
+            _ => return,
         }
+        cx.notify();
     }
 
     fn on_storage_choice_notify(
@@ -255,6 +336,12 @@ impl AppView {
     /// валидация, «Выйти», смена ключа). Наблюдатель старого экрана отвязался
     /// вместе с сущностью; подписываемся на новый.
     fn reset_to_onboarding(&mut self, notice: Option<String>, cx: &mut Context<Self>) {
+        self.details = None;
+        self.library = None;
+        self.tags = None;
+        self.history.clear();
+        self.followed = None;
+        self.pending_tag = None;
         self.onboarding =
             cx.new(|cx| OnboardingView::new(cx, self.api.clone(), self.backend, notice));
         cx.observe(&self.onboarding, Self::on_onboarding_notify)
@@ -266,7 +353,19 @@ impl AppView {
     /// Открывает галерею (экран Details, этап 4: детали грузятся самим
     /// экраном через `GET /galleries/{id}`).
     fn open_gallery(&mut self, id: u64, cx: &mut Context<Self>) {
-        let details = cx.new(|cx| DetailsView::new(self.api.clone(), self.loader.clone(), id, cx));
+        self.remember();
+        if self.screen != Screen::Details {
+            self.details_origin = self.screen;
+        }
+        let details = cx.new(|cx| {
+            DetailsView::new(
+                self.api.clone(),
+                self.loader.clone(),
+                self.downloads.clone(),
+                id,
+                cx,
+            )
+        });
         // «Назад» на экране деталей → notify → возвращаемся в Library.
         cx.observe(&details, Self::on_details_notify).detach();
         self.details = Some(details);
@@ -274,7 +373,31 @@ impl AppView {
         cx.notify();
     }
 
-    /// Details сообщил «Назад» → экран Library; «Читать» → экран Reader
+    fn resume_gallery(&mut self, id: u64, page: usize, cx: &mut Context<Self>) {
+        self.open_gallery(id, cx);
+        if let Some(details) = &self.details {
+            details.update(cx, |view, _| view.resume_after_load(page));
+        }
+    }
+
+    fn return_to_library(&mut self, cx: &mut Context<Self>) {
+        if self.screen == Screen::Library {
+            return;
+        }
+        self.remember();
+        self.details = None;
+        if let Some(library) = &self.library {
+            library.update(cx, |view, cx| {
+                view.set_back_enabled(true);
+                view.restore_filters(cx);
+                view.sync_bookmarks(cx);
+            });
+        }
+        self.screen = Screen::Library;
+        cx.notify();
+    }
+
+    /// Details сообщил «Назад» → исходный раздел; «Читать» → экран Reader
     /// (этап 5). Сущность Details сохраняется: возврат из ридера — обратно
     /// на неё (состояние галереи не сбрасывается). 401/403 → ленивая
     /// валидация ключа (§6, этап 6).
@@ -287,12 +410,14 @@ impl AppView {
             this.on_key_rejected(cx);
             return;
         }
+        if this.screen != Screen::Details || this.details.as_ref() != Some(&entity) {
+            return;
+        }
         if entity.read(cx).back_requested() {
             entity.update(cx, |view, _| {
                 view.take_back();
             });
-            this.screen = Screen::Library;
-            cx.notify();
+            this.back(cx);
             return;
         }
         // Клик по тегу (этап 7a): открыть галереи с этим тегом.
@@ -332,65 +457,46 @@ impl AppView {
         );
     }
 
-    /// Library сообщил запрос настроек, экрана «Теги» или «Избранное /
-    /// История» (этап 6/7a/8a).
+    /// Каталог запрашивает переход в детали.
     fn on_library_notify(
         this: &mut AppView,
-        _entity: Entity<LibraryView>,
+        entity: Entity<LibraryView>,
         cx: &mut Context<AppView>,
     ) {
-        let requested = this
-            .library
-            .as_ref()
-            .is_some_and(|library| library.update(cx, |view, _| view.take_settings_request()));
-        if requested {
-            this.open_settings(cx);
-            return;
-        }
-        let tags_requested = this
-            .library
-            .as_ref()
-            .is_some_and(|library| library.update(cx, |view, _| view.take_tags_request()));
-        if tags_requested {
-            this.open_tags(cx);
-            return;
-        }
-        // Избранное / история чтения (этап 8a): локальное хранилище.
-        let saved_mode = this
-            .library
-            .as_ref()
-            .and_then(|library| library.update(cx, |view, _| view.take_saved_request()));
-        if let Some(mode) = saved_mode {
-            this.open_saved(mode, cx);
-            return;
-        }
-        // Подписки (этап 9b): отслеживаемые авторы и группы.
-        let followed_requested = this
-            .library
-            .as_ref()
-            .is_some_and(|library| library.update(cx, |view, _| view.take_followed_request()));
-        if followed_requested {
-            this.open_followed(cx);
-        }
-    }
-
-    /// ListState сообщил notify: проверяем флаг «ключ отклонён» (ошибка
-    /// запроса каталога/поиска, этап 6).
-    fn on_list_notify(
-        this: &mut AppView,
-        list: Entity<gpui_component::list::ListState<crate::ui::library::GalleryDelegate>>,
-        cx: &mut Context<AppView>,
-    ) {
-        let rejected = list.update(cx, |list, _| list.delegate_mut().take_key_rejected());
-        if rejected {
+        if entity.update(cx, |view, cx| view.take_key_rejected(cx)) {
             this.on_key_rejected(cx);
+            return;
+        }
+        if this.screen != Screen::Library || this.library.as_ref() != Some(&entity) {
+            return;
+        }
+        if entity.update(cx, |v, _| v.take_back()) {
+            this.back(cx);
+            return;
+        }
+        if let Some(id) = entity.update(cx, |view, cx| view.take_loaded_subscription(cx))
+            && let Some(followed) = &this.followed
+        {
+            followed.update(cx, |view, cx| view.acknowledge(id, cx));
+        }
+        if let Some(tag) = entity.update(cx, |view, _| view.take_tag_clicked()) {
+            this.open_tagged_library(tag, cx);
+            return;
+        }
+        if let Some(id) = entity.update(cx, |view, _| view.take_open_gallery()) {
+            this.open_gallery(id, cx);
         }
     }
 
     /// Открывает экран настроек (этапы 6–7b): тема, фильтры, смена ключа, выход.
     fn open_settings(&mut self, cx: &mut Context<Self>) {
+        if self.screen == Screen::Settings {
+            return;
+        }
+        self.remember();
+        self.details = None;
         let theme = Settings::load().theme;
-        let view = cx.new(|_cx| SettingsView::new(theme, self.backend));
+        let view = cx.new(|cx| SettingsView::new(theme, self.backend, self.downloads.clone(), cx));
         cx.observe(&view, Self::on_settings_notify).detach();
         self.settings = Some(view);
         self.screen = Screen::Settings;
@@ -399,9 +505,15 @@ impl AppView {
 
     /// Открывает экран «Теги» (этап 7a): авторы, группы, теги и т. п.
     fn open_tags(&mut self, cx: &mut Context<Self>) {
+        if self.screen == Screen::Tags {
+            return;
+        }
+        self.remember();
+        self.details = None;
         let tags = cx.new(|cx| TagsView::new(self.api.clone(), cx));
         cx.observe(&tags, Self::on_tags_notify).detach();
         self.tags = Some(tags);
+        self.sync_followed(cx);
         self.screen = Screen::Tags;
         cx.notify();
     }
@@ -409,7 +521,25 @@ impl AppView {
     /// Открывает экран «Избранное / История» (этап 8a): данные — локальное
     /// хранилище ([`crate::store`]), экран читает его при создании.
     fn open_saved(&mut self, mode: SavedMode, cx: &mut Context<Self>) {
-        let saved = cx.new(|_cx| SavedView::new(mode));
+        if self.screen == Screen::Saved
+            && self
+                .saved
+                .as_ref()
+                .is_some_and(|v| v.read(cx).mode() == mode)
+        {
+            return;
+        }
+        self.remember();
+        self.details = None;
+        let saved = cx.new(|cx| {
+            SavedView::new(
+                mode,
+                self.api.clone(),
+                self.loader.clone(),
+                self.downloads.clone(),
+                cx,
+            )
+        });
         cx.observe(&saved, Self::on_saved_notify).detach();
         self.saved = Some(saved);
         self.screen = Screen::Saved;
@@ -418,10 +548,28 @@ impl AppView {
 
     /// Открывает экран «Подписки» (этап 9b): отслеживаемые авторы и группы —
     /// локальное хранилище ([`crate::store`]), экран читает его при создании.
+    fn ensure_followed(&mut self, cx: &mut Context<Self>) -> Entity<FollowedView> {
+        self.followed
+            .get_or_insert_with(|| {
+                let followed = cx.new(|_| FollowedView::new(self.api.clone()));
+                cx.observe(&followed, Self::on_followed_notify).detach();
+                followed
+            })
+            .clone()
+    }
+    fn sync_followed(&self, cx: &mut Context<Self>) {
+        if let (Some(tags), Some(followed)) = (&self.tags, &self.followed) {
+            let (busy, status) = followed.read(cx).state();
+            tags.update(cx, |v, cx| v.sync_followed(busy, status, cx));
+        }
+    }
     fn open_followed(&mut self, cx: &mut Context<Self>) {
-        let followed = cx.new(|_cx| FollowedView::new());
-        cx.observe(&followed, Self::on_followed_notify).detach();
-        self.followed = Some(followed);
+        if self.screen == Screen::Followed {
+            return;
+        }
+        self.remember();
+        self.details = None;
+        self.ensure_followed(cx);
         self.screen = Screen::Followed;
         cx.notify();
     }
@@ -432,34 +580,36 @@ impl AppView {
         entity: Entity<FollowedView>,
         cx: &mut Context<AppView>,
     ) {
-        // Клик по подписке → галереи с тегом (этап 9b, ручной просмотр).
-        if let Some(tag) = entity.update(cx, |view, _| view.take_tag_selected()) {
+        if entity.update(cx, |v, _| v.take_key_rejected()) {
+            this.on_key_rejected(cx);
+            return;
+        }
+        this.sync_followed(cx);
+        if let Some(tag) = entity.update(cx, |v, _| v.take_tag_selected()) {
+            let filters = entity.read(cx).filters(tag.id);
             this.open_tagged_library(tag, cx);
+            if let Some((_, preset)) = &mut this.pending_tag {
+                *preset = Some(filters);
+            }
             return;
         }
         if entity.update(cx, |view, _| view.take_back()) {
-            this.screen = if this.library.is_some() {
-                Screen::Library
-            } else {
-                Screen::Onboarding
-            };
-            cx.notify();
+            this.back(cx);
         }
     }
 
     /// Saved сообщил действие: выбор галереи / возврат.
     fn on_saved_notify(this: &mut AppView, entity: Entity<SavedView>, cx: &mut Context<AppView>) {
+        if let Some(tag) = entity.update(cx, |view, _| view.take_tag_clicked()) {
+            this.open_tagged_library(tag, cx);
+            return;
+        }
         if let Some(id) = entity.update(cx, |view, _| view.take_open()) {
             this.open_gallery(id, cx);
             return;
         }
         if entity.update(cx, |view, _| view.take_back()) {
-            this.screen = if this.library.is_some() {
-                Screen::Library
-            } else {
-                Screen::Onboarding
-            };
-            cx.notify();
+            this.back(cx);
         }
     }
 
@@ -469,18 +619,18 @@ impl AppView {
             this.on_key_rejected(cx);
             return;
         }
+        if let Some(tag) = entity.update(cx, |v, _| v.take_follow_request()) {
+            let followed = this.ensure_followed(cx);
+            followed.update(cx, |view, cx| view.toggle(tag, this.api.clone(), cx));
+            return;
+        }
         // Клик по тегу → галереи с тегом (этап 7a).
         if let Some(tag) = entity.update(cx, |view, _| view.take_tag_selected()) {
             this.open_tagged_library(tag, cx);
             return;
         }
         if entity.update(cx, |view, _| view.take_back()) {
-            this.screen = if this.library.is_some() {
-                Screen::Library
-            } else {
-                Screen::Onboarding
-            };
-            cx.notify();
+            this.back(cx);
         }
     }
 
@@ -488,7 +638,9 @@ impl AppView {
     /// (`GET /galleries/tagged`). Текущий экран каталога сбрасывается —
     /// «Назад» из деталей вернётся к списку по тегу.
     fn open_tagged_library(&mut self, tag: Tag, cx: &mut Context<Self>) {
-        self.pending_tag = Some(tag);
+        self.remember();
+        self.details = None;
+        self.pending_tag = Some((tag, None));
         self.library = None;
         self.screen = Screen::Library;
         cx.notify();
@@ -502,7 +654,8 @@ impl AppView {
         cx: &mut Context<AppView>,
     ) {
         if let Some(pick) = entity.update(cx, |view, _| view.take_theme_pick()) {
-            this.apply_theme(pick, cx);
+            let notice = this.apply_theme(pick, cx);
+            entity.update(cx, |view, cx| view.show_theme_save_result(notice, cx));
             return;
         }
         // Фильтры сохранены (этап 7b): перечитать пресет из settings.toml
@@ -526,12 +679,7 @@ impl AppView {
             return;
         }
         if entity.update(cx, |view, _| view.take_back()) {
-            this.screen = if this.library.is_some() {
-                Screen::Library
-            } else {
-                Screen::Onboarding
-            };
-            cx.notify();
+            this.back(cx);
         }
     }
 
@@ -551,15 +699,14 @@ impl AppView {
     /// gpui-component + запись в `settings.toml`. Экраны не пересоздаются:
     /// палитра читается из глобали в `render`, [`gpui_component::Theme::change`]
     /// перерисовывает все окна.
-    fn apply_theme(&mut self, setting: ThemeSetting, cx: &mut Context<Self>) {
+    fn apply_theme(&mut self, setting: ThemeSetting, cx: &mut Context<Self>) -> SaveNotice {
         let mut settings = Settings::load();
         settings.theme = setting;
-        if let Err(err) = settings.save() {
-            tracing::warn!(%err, "не удалось записать settings.toml — тема не переживёт перезапуск");
-        }
-        set_palette(Palette::for_setting(setting), cx);
+        let notice = SaveNotice::from_result(settings.save());
         gpui_component::Theme::change(theme_mode(setting), None, cx);
+        set_palette(Palette::for_setting(setting), cx);
         cx.notify();
+        notice
     }
 
     /// Открывает ридер (экран Reader, этап 5): страницы загруженной
@@ -595,23 +742,42 @@ impl AppView {
     /// фиксируется в истории чтения (этап 8a: файловый ввод-вывод — в
     /// `background_executor`, §7).
     fn on_reader_notify(this: &mut AppView, entity: Entity<ReaderView>, cx: &mut Context<AppView>) {
-        if entity.read(cx).back_requested() {
-            let entry = entity.read(cx).history_entry();
-            entity.update(cx, |view, _| {
-                view.take_back();
-            });
+        if entity.update(cx, |view, _| view.take_back()) {
+            this.close_reader(cx);
+            this.screen = Screen::Details;
+            cx.notify();
+        }
+    }
+
+    fn close_reader(&mut self, cx: &mut Context<Self>) {
+        if let Some(reader) = self.reader.take() {
+            let entry = reader.read(cx).history_entry();
+            let last_page = entry.last_page;
+            self.shelf.update_recent(entry.clone(), cx);
+            if let Some(details) = &self.details {
+                details.update(cx, |view, _| view.set_last_page(last_page));
+            }
             cx.background_executor()
                 .spawn(async move {
-                    let (id, title, num_pages, last_page) = entry;
-                    if let Err(err) = store::record_reading(id, &title, num_pages, last_page) {
+                    if let Err(err) = store::record_reading(entry) {
                         tracing::warn!(%err, "не удалось записать историю чтения");
                     }
                 })
                 .detach();
-            this.reader = None;
-            this.screen = Screen::Details;
-            cx.notify();
         }
+    }
+
+    fn go_home(&mut self, cx: &mut Context<Self>) {
+        self.close_reader(cx);
+        self.history.clear();
+        self.pending_tag = None;
+        self.library = None;
+        self.details = None;
+        self.settings = None;
+        self.tags = None;
+        self.saved = None;
+        self.screen = Screen::Library;
+        cx.notify();
     }
 }
 
@@ -656,7 +822,11 @@ fn theme_mode(setting: ThemeSetting) -> gpui_component::ThemeMode {
 
 impl Render for AppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        match self.screen {
+        let home_enabled = !matches!(
+            self.screen,
+            Screen::Boot | Screen::Onboarding | Screen::StorageChoice
+        );
+        let content = match self.screen {
             Screen::Boot => div()
                 .size_full()
                 .flex()
@@ -682,7 +852,7 @@ impl Render for AppView {
                     })),
             ),
             Screen::Library => {
-                // ListState требует `&mut Window` — создаём лениво при первом показе.
+                // Поле поиска требует `&mut Window` — создаём лениво при первом показе.
                 if self.library.is_none() {
                     // Режим «по тегу» (этап 7a): выбран тег → список галерей
                     // с тегом; флаг сбрасывается после создания.
@@ -690,16 +860,15 @@ impl Render for AppView {
                     let api = self.api.clone();
                     let loader = self.loader.clone();
                     let library = cx.new(|cx| match tag {
-                        Some(tag) => LibraryView::tagged(window, cx, api, loader, tag),
+                        Some((tag, filters)) => {
+                            LibraryView::tagged(window, cx, api, loader, tag, filters)
+                        }
                         None => LibraryView::new(window, cx, api, loader),
                     });
-                    // Кнопки «Теги» / «Настройки» (этап 6/7a).
+                    library.update(cx, |view, _| {
+                        view.set_back_enabled(!self.history.is_empty())
+                    });
                     cx.observe(&library, Self::on_library_notify).detach();
-                    // Открытие галереи (клик/Enter) → экран Details.
-                    let list = library.read(cx).list().clone();
-                    cx.subscribe(&list, Self::on_list_event).detach();
-                    // Ленивая валидация ключа (§6, этап 6): 401/403 в списке.
-                    cx.observe(&list, Self::on_list_notify).detach();
                     self.library = Some(library);
                 }
                 div()
@@ -724,36 +893,39 @@ impl Render for AppView {
             Screen::Followed => div()
                 .size_full()
                 .child(self.followed.clone().expect("followed set")),
-        }
-    }
-}
-
-impl AppView {
-    /// Подписка на `ListEvent` из списка галерей: выбор → Details.
-    ///
-    /// `ix.row` — индекс видимой строки (поиск и пагинация меняют
-    /// видимость), поэтому элемент берётся из делегата текущей страницы.
-    fn on_list_event(
-        this: &mut AppView,
-        _list: Entity<gpui_component::list::ListState<crate::ui::library::GalleryDelegate>>,
-        event: &gpui_component::list::ListEvent,
-        cx: &mut Context<AppView>,
-    ) {
-        if let gpui_component::list::ListEvent::Confirm(ix) = event {
-            let gallery = this.library.as_ref().and_then(|lib| {
-                lib.read(cx)
-                    .list()
-                    .read(cx)
-                    .delegate()
-                    .gallery_at(ix.row)
-                    .cloned()
-            });
-            if let Some(gallery) = gallery {
-                this.open_gallery(gallery.id, cx);
-            } else {
-                tracing::warn!(row = ix.row, "строка списка не найдена в делегате");
-            }
-        }
+        };
+        let palette = ui::theme::current_palette(cx);
+        let reader = self.screen == Screen::Reader;
+        div()
+            .flex()
+            .size_full()
+            .bg(palette.background)
+            .text_color(palette.text)
+            .when(home_enabled && !reader, |e| {
+                e.child(self.sidebar(window, cx))
+            })
+            .when(reader, |e| {
+                e.flex_col().child(
+                    div()
+                        .px_4()
+                        .py_1()
+                        .flex_shrink_0()
+                        .bg(palette.surface)
+                        .child(
+                            Button::new("reader-home")
+                                .label("На главную")
+                                .on_click(cx.listener(|this, _, _, cx| this.go_home(cx))),
+                        ),
+                )
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .child(content),
+            )
     }
 }
 
@@ -773,11 +945,18 @@ fn main() {
             // в глобаль + виджеты gpui-component. До открытия окон нет —
             // `Theme::change` просто применит режим.
             let settings = Settings::load();
-            set_palette(Palette::for_setting(settings.theme), cx);
             gpui_component::Theme::change(theme_mode(settings.theme), None, cx);
+            set_palette(Palette::for_setting(settings.theme), cx);
+            let mut initial = size(px(1340.), px(860.));
+            if let Some(display) = cx.primary_display() {
+                let available = display.bounds().size;
+                initial.width = initial.width.min(available.width * 0.94);
+                initial.height = initial.height.min(available.height * 0.9);
+            }
             cx.open_window(
                 WindowOptions {
-                    window_bounds: Some(WindowBounds::centered(None, size(px(560.), px(640.)), cx)),
+                    window_bounds: Some(WindowBounds::centered(None, initial, cx)),
+                    window_min_size: Some(size(px(560.), px(480.))),
                     ..Default::default()
                 },
                 |window, cx| {

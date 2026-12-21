@@ -38,6 +38,10 @@ pub type GalleryFuture =
 pub type RandomGalleryFuture =
     async_compat::Compat<Pin<Box<dyn Future<Output = Result<RandomGallery, ApiError>> + Send>>>;
 
+/// Список тегов без пагинации, полученный по идентификаторам.
+pub type TagsByIdFuture =
+    async_compat::Compat<Pin<Box<dyn Future<Output = Result<Vec<Tag>, ApiError>> + Send>>>;
+
 /// Фьючерс списка тегов (`GET /tags/{type}`, этап 7a).
 pub type TagListFuture =
     async_compat::Compat<Pin<Box<dyn Future<Output = Result<Pagination<Tag>, ApiError>> + Send>>>;
@@ -50,10 +54,11 @@ pub type ApiHandle = Arc<dyn MangaApi>;
 /// Реализации: [`client::NhentaiClient`] (реальный сервис, этап 4) и
 /// [`mock::MockMangaApi`] (тестовые данные). UI зависит только от трейта.
 pub trait MangaApi: Send + Sync {
-    /// Проверяет ключ: `GET /user/profile` с `Authorization: Key <key>`.
+    /// Проверяет ключ: `GET /user` с `Authorization: Key <key>`.
     ///
-    /// `Ok(true)` — ключ валиден; `Ok(false)` — 401/403 (неверный ключ);
-    /// сетевые ошибки — [`ApiError::Network`], 429 — [`ApiError::RateLimited`].
+    /// `Ok(true)` — ключ принят, `Ok(false)` — ключ не принят в мок-режиме.
+    /// Реальный клиент возвращает [`ApiError::Unauthorized`] при 401/403,
+    /// [`ApiError::Network`] при сетевой ошибке и [`ApiError::RateLimited`] при 429.
     fn validate_key(&self, key: &SecretString) -> ValidateKeyFuture;
 
     /// Каталог галерей: `GET /galleries` с `page` (1-based) и `per_page`.
@@ -83,6 +88,12 @@ pub trait MangaApi: Send + Sync {
     /// Серверное значение `per_page` по умолчанию — 120 (этап 7a).
     /// Ответ — конверт `{result: Tag[], num_pages, per_page, total}`.
     fn list_tags(&self, tag_type: TagType, page: u32, per_page: Option<u32>) -> TagListFuture;
+
+    /// Поиск по началу имени во всём справочнике: `POST /tags/search`.
+    fn search_tags(&self, tag_type: TagType, query: &str) -> TagListFuture;
+
+    /// Имена и типы тегов карточек каталога (до 100 ID за запрос).
+    fn tags_by_ids(&self, ids: &[u64]) -> TagsByIdFuture;
 
     /// Галереи с тегом: `GET /galleries/tagged` с `tag_id`, `page`, `per_page`
     /// и `sort` (этап 7b: сортировка из пресета фильтров).
