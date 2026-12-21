@@ -5,6 +5,20 @@
 
 ## Текущее состояние
 
+Этап 9a (выгрузка CBZ): галереи экспортируются в ZIP-архив страниц
+(Comic Book ZIP) в каталог загрузок пользователя
+(`directories::UserDirs::download_dir` — XDG_DOWNLOAD_DIR на Linux,
+FOLDERID_Downloads на Windows). Модуль `src/export.rs`: `sanitize_stem`
+(безопасное имя файла), `entry_name` (`{number:03}.{ext}`), `CbzBuilder`
+(инкрементальный ZIP-писатель, `CompressionMethod::Stored` — страницы уже
+сжатые изображения; временный файл + rename, Drop-очистка прерванного
+экспорта). Байты страниц — `ImageLoader::load_raw` (исходное качество, без
+декодирования: диск → сеть, семафор, ротация зеркал). Кнопки: Details —
+«Сохранить CBZ» (одна галерея), Library — «Экспорт страницы» (пакетно все
+галереи текущей страницы списка); прогресс на кнопках, ошибки отдельных
+страниц пропускаются и суммируются. Торрент не реализуется: в API nhentai
+v2 нет торрент-эндпоинта.
+
 Этап 8b (режимы чтения и оффлайн-кэш): ридер умеет два режима — вертикальная
 прокрутка (`ReaderMode::Continuous`, виртуализированный `gpui::list`) и
 постраничный (`ReaderMode::Page`: одна страница, кнопки «‹ Назад» /
@@ -64,7 +78,8 @@ src/
     mod.rs           ✅ ImageLoader: память → диск → сеть, ротация зеркал
                      i1–i4 (FNV-хеш пути), Semaphore(4), декодирование image,
                      даунскейл fast_image_resize (порог 2048 px), RGBA→BGRA →
-                     RenderImage; ImageLoaderHandle = Arc<ImageLoader>;
+                     RenderImage; load_raw — исходные байты без декодирования
+                     (CBZ-экспорт, этап 9a); ImageLoaderHandle = Arc<ImageLoader>;
                      NH_RS_IMAGE_HOSTS — переопределение зеркал
     cache.rs         ✅ MemoryCache (moka + байтовый лимит own accounting) и
                      DiskCache (cache_dir, SHA-256 от URL, temp + rename)
@@ -77,6 +92,9 @@ src/
                      (этап 8a): bookmarks.json / history.json в data_dir,
                      атомарная запись, битый файл → пустой список; лимит
                      истории 100; форматирование дат без зависимостей
+  export.rs          ✅ выгрузка галерей в CBZ (этап 9a): sanitize_stem
+                      (безопасное имя файла), entry_name, CbzBuilder
+                      (ZIP Stored, temp + rename, Drop-очистка)
   ui/
     mod.rs           ✅
     onboarding.rs    ✅ OnboardingView (ввод ключа, уведомления), StorageChoiceView
@@ -85,12 +103,14 @@ src/
                      (этап 3); кнопка «Настройки», флаг «ключ отклонён» (этап 6);
                      режим «по тегу» + кнопка «Теги» (этап 7a); пресет фильтров:
                      plan() — маршрутизация каталог/тег/поиск, refresh_filters
-                     (этап 7b); кнопки «Избранное»/«История» (этап 8a)
+                     (этап 7b); кнопки «Избранное»/«История» (этап 8a);
+                     пакетный «Экспорт страницы» в CBZ (этап 9a)
     details.rs       ✅ DetailsView: страница тайтла (этап 3); «Читать» → Reader
                      (этап 5); флаг «ключ отклонён» (этап 6); кликабельные теги
                      (этап 7a); закладка («☆/★ В избранном») и «Продолжить
                      со стр. N» (этап 8a); «Скачать для оффлайн» — preload
-                     страниц через ImageLoader (этап 8b)
+                     страниц через ImageLoader (этап 8b); «Сохранить CBZ» —
+                     экспорт галереи в архив (этап 9a)
     reader.rs        ✅ ReaderView: виртуализированный список (gpui::list +
                      ListState), плейсхолдеры по PageInfo, предзагрузка 3
                      страниц, «Назад»/«Повторить» (этап 5); открытие с

@@ -22,7 +22,14 @@
 //! оседают в дисковом кэше, ридер позже открывает их без сети. Прогресс
 //! («Скачано N/M») — на самой кнопке; ошибки отдельных страниц пропускаются
 //! и суммируются.
+//!
+//! Этап 9a (§3, «выгрузка манги (архив или торрент)»): кнопка «Сохранить
+//! CBZ» выгружает галерею в ZIP-архив страниц (оригинальные байты через
+//! [`ImageLoader`](crate::images::ImageLoader)::`load_raw`, запись —
+//! [`CbzBuilder`] в каталог загрузок). Прогресс и
+//! результат — на кнопке; ошибки отдельных страниц пропускаются.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -33,6 +40,7 @@ use gpui_component::{h_flex, v_flex};
 
 use crate::api::models::{Gallery, Tag};
 use crate::api::{ApiError, ApiHandle};
+use crate::export::{CbzBuilder, ExportError, sanitize_stem};
 use crate::images::ImageLoaderHandle;
 use crate::store;
 use crate::ui::theme::current_palette;
@@ -47,6 +55,22 @@ struct OfflineProgress {
     failed: usize,
     /// Задача ещё выполняется (кнопка показывает прогресс).
     running: bool,
+}
+
+/// Прогресс экспорта CBZ (этап 9a): сколько страниц попало в архив.
+struct ExportProgress {
+    /// Всего страниц в галерее.
+    total: usize,
+    /// Страниц успешно записано в архив.
+    done: usize,
+    /// Страниц с ошибкой (пропущены; архив записан из остальных).
+    failed: usize,
+    /// Задача ещё выполняется (кнопка показывает прогресс).
+    running: bool,
+    /// Путь к готовому архиву (после завершения).
+    path: Option<PathBuf>,
+    /// Сообщение об ошибке (экспорт не удался).
+    error: Option<String>,
 }
 
 /// Состояние экрана деталей.
@@ -70,6 +94,8 @@ pub struct DetailsView {
     state: DetailsState,
     /// Прогресс оффлайн-скачивания (этап 8b); `None` — ещё не запускалось.
     offline: Option<OfflineProgress>,
+    /// Прогресс экспорта CBZ (этап 9a); `None` — ещё не запускалось.
+    export: Option<ExportProgress>,
     /// Запрошен возврат в Library (AppView забирает через `take_back`).
     back: bool,
     /// Запрошено открытие ридера (AppView забирает через `take_read`).
@@ -102,6 +128,7 @@ impl DetailsView {
             id,
             state: DetailsState::Loading,
             offline: None,
+            export: None,
             back: false,
             read: false,
             tag_clicked: None,
@@ -283,6 +310,172 @@ impl DetailsView {
         }
     }
 
+    /// Фиксирует ошибку экспорта CBZ в состоянии экрана (этап 9a).
+    fn set_export_error(&mut self, message: String) {
+        if let Some(progress) = self.export.as_mut() {
+            progress.running = false;
+            progress.error = Some(message);
+        }
+    }
+
+    /// Запускает экспорт галереи в CBZ (этап 9a, §3 «выгрузка манги»):
+    /// байты страниц — [`ImageLoader::load_raw`](crate::images::ImageLoader::load_raw)
+    /// (диск → сеть, оригинальное качество, без декодирования), запись —
+    /// [`CbzBuilder`] (Stored, временный файл + rename) в каталог загрузок
+    /// (`directories::UserDirs::download_dir`). Загрузки последовательные — архив
+    /// собирается в порядке страниц; прогресс — на кнопке. Ошибки отдельных
+    /// страниц пропускаются и суммируются: архив пишется из остальных.
+    /// Выход с экрана отменяет задачу (drop, §7).
+    fn start_export(&mut self, cx: &mut Context<Self>) {
+        let DetailsState::Loaded(gallery) = &self.state else {
+            return;
+        };
+        // Повторный запуск во время выполнения — no-op (кнопка показывает
+        // прогресс).
+        if self.export.as_ref().is_some_and(|p| p.running) {
+            return;
+        }
+        let pages: Vec<(u32, String)> = gallery
+            .pages
+            .iter()
+            .map(|page| (page.number, page.path.clone()))
+            .collect();
+        let total = pages.len();
+        if total == 0 {
+            return;
+        }
+        let id = gallery.id;
+        let title = gallery.display_title().to_string();
+        self.export = Some(ExportProgress {
+            total,
+            done: 0,
+            failed: 0,
+            running: true,
+            path: None,
+            error: None,
+        });
+        cx.notify();
+
+        let loader = self.loader.clone();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            // Каталог загрузок (§9a): недоступность каталогов не фатальна для
+            // приложения, но экспорт без него невозможен.
+            let dir = directories::UserDirs::new()
+                .and_then(|dirs| dirs.download_dir().map(|dir| dir.to_path_buf()));
+            let Some(dir) = dir else {
+                this.update(cx, |view, cx| {
+                    view.set_export_error(ExportError::NoDownloadDir.user_message());
+                    cx.notify();
+                })
+                .ok();
+                return;
+            };
+
+            // Конструктор архива: временный файл + rename (атомарность).
+            let stem = sanitize_stem(&title, id);
+            let mut builder = match CbzBuilder::create(&dir, &stem) {
+                Ok(builder) => builder,
+                Err(err) => {
+                    this.update(cx, |view, cx| {
+                        view.set_export_error(err.user_message());
+                        cx.notify();
+                    })
+                    .ok();
+                    return;
+                }
+            };
+
+            let mut done = 0usize;
+            let mut failed = 0usize;
+            for (number, path) in pages {
+                // Тяжёлая часть (сеть, диск) — в фоновом пуле (§7);
+                // reqwest-фьючерс через `Compat` (как в ридере).
+                let fetch_path = path.clone();
+                let page_loader = loader.clone();
+                let result = cx
+                    .background_executor()
+                    .spawn(async_compat::Compat::new(async move {
+                        page_loader.load_raw(&fetch_path).await
+                    }))
+                    .await;
+                let bytes = match result {
+                    Ok(bytes) => bytes,
+                    Err(err) => {
+                        tracing::warn!(%err, path = %path, "страница не выгрузилась в CBZ");
+                        failed += 1;
+                        continue;
+                    }
+                };
+                // Ошибка записи в архив ломает ZIP-поток — прерываем экспорт
+                // (drop конструктора убирает временный файл).
+                if let Err(err) = builder.push_page(number, &path, &bytes) {
+                    tracing::warn!(%err, "не удалось записать страницу в CBZ-архив");
+                    this.update(cx, |view, cx| {
+                        view.set_export_error(err.user_message());
+                        cx.notify();
+                    })
+                    .ok();
+                    return;
+                }
+                done += 1;
+                this.update(cx, |view, cx| {
+                    if let Some(progress) = view.export.as_mut() {
+                        progress.done = done;
+                        progress.failed = failed;
+                        cx.notify();
+                    }
+                })
+                .ok();
+            }
+
+            match builder.finish() {
+                Ok(path) => {
+                    this.update(cx, |view, cx| {
+                        if let Some(progress) = view.export.as_mut() {
+                            progress.running = false;
+                            progress.path = Some(path);
+                            cx.notify();
+                        }
+                    })
+                    .ok();
+                }
+                Err(err) => {
+                    tracing::warn!(%err, "не удалось зафиксировать CBZ-архив");
+                    this.update(cx, |view, cx| {
+                        view.set_export_error(err.user_message());
+                        cx.notify();
+                    })
+                    .ok();
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Надпись кнопки экспорта CBZ (этап 9a): чистая функция —
+    /// юнит-тестируемая.
+    fn export_button_label(progress: Option<&ExportProgress>) -> String {
+        match progress {
+            None => "Сохранить CBZ".to_string(),
+            Some(p) if p.running => format!("Скачано {}/{}…", p.done, p.total),
+            Some(p) if p.error.is_some() => "Сохранить CBZ (повтор)".to_string(),
+            Some(p) => match p.path.as_ref() {
+                Some(path) => {
+                    let name = path
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .unwrap_or("архив.cbz");
+                    if p.failed > 0 {
+                        format!("Сохранено: {name} (пропущено: {})", p.failed)
+                    } else {
+                        format!("Сохранено: {name}")
+                    }
+                }
+                None => "Сохранить CBZ".to_string(),
+            },
+        }
+    }
+
     /// Загруженная галерея для ридера (None, если ещё не загружена или
     /// ошибка — кнопка «Читать» в этом случае не показывается).
     pub fn loaded_gallery(&self) -> Option<Gallery> {
@@ -365,6 +558,18 @@ impl Render for DetailsView {
                 } else {
                     actions
                 };
+                // Экспорт CBZ (этап 9a): страницы — оригинальные байты через
+                // `load_raw`, архив — в каталог загрузок.
+                let actions = if has_pages {
+                    let label = Self::export_button_label(self.export.as_ref());
+                    actions.child(Button::new("details-export-cbz").label(label).on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.start_export(cx);
+                        }),
+                    ))
+                } else {
+                    actions
+                };
                 let actions = if let (true, Some(page)) = (has_pages, continue_page) {
                     if page > 1 {
                         actions.child(
@@ -383,6 +588,20 @@ impl Render for DetailsView {
                     actions
                 };
                 view = view.child(actions);
+
+                // Ошибка экспорта CBZ (этап 9a) — под панелью действий.
+                if let Some(error) = self
+                    .export
+                    .as_ref()
+                    .and_then(|progress| progress.error.as_deref())
+                {
+                    view = view.child(
+                        div()
+                            .text_sm()
+                            .text_color(palette.error)
+                            .child(error.to_string()),
+                    );
+                }
 
                 if !gallery.tags.is_empty() {
                     // Теги кликабельны (этап 7a): выбор тега открывает
@@ -452,7 +671,7 @@ impl Render for DetailsView {
 
 #[cfg(test)]
 mod tests {
-    use super::{DetailsView, OfflineProgress};
+    use super::{DetailsView, ExportProgress, OfflineProgress};
 
     /// Надпись кнопки оффлайн-скачивания (этап 8b): состояния — не
     /// запускалось, выполняется (прогресс), завершено без ошибок, завершено
@@ -492,6 +711,65 @@ mod tests {
         assert_eq!(
             DetailsView::offline_button_label(Some(&with_errors)),
             "Оффлайн: 8/10 (ошибок: 2)"
+        );
+    }
+
+    /// Надпись кнопки экспорта CBZ (этап 9a): состояния — не запускалось,
+    /// выполняется (прогресс), завершено, завершено с пропущенными, ошибка.
+    #[test]
+    fn export_button_label_states() {
+        assert_eq!(DetailsView::export_button_label(None), "Сохранить CBZ");
+
+        let running = ExportProgress {
+            total: 10,
+            done: 4,
+            failed: 0,
+            running: true,
+            path: None,
+            error: None,
+        };
+        assert_eq!(
+            DetailsView::export_button_label(Some(&running)),
+            "Скачано 4/10…"
+        );
+
+        let done = ExportProgress {
+            total: 10,
+            done: 10,
+            failed: 0,
+            running: false,
+            path: Some(std::path::PathBuf::from("/downloads/gallery-1.cbz")),
+            error: None,
+        };
+        assert_eq!(
+            DetailsView::export_button_label(Some(&done)),
+            "Сохранено: gallery-1.cbz"
+        );
+
+        let with_skipped = ExportProgress {
+            total: 10,
+            done: 8,
+            failed: 2,
+            running: false,
+            path: Some(std::path::PathBuf::from("/downloads/gallery-1.cbz")),
+            error: None,
+        };
+        assert_eq!(
+            DetailsView::export_button_label(Some(&with_skipped)),
+            "Сохранено: gallery-1.cbz (пропущено: 2)"
+        );
+
+        let failed = ExportProgress {
+            total: 10,
+            done: 0,
+            failed: 0,
+            running: false,
+            path: None,
+            error: Some("Не удалось сохранить архив".into()),
+        };
+        assert_eq!(
+            DetailsView::export_button_label(Some(&failed)),
+            "Сохранить CBZ (повтор)"
         );
     }
 }

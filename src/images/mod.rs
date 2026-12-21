@@ -211,6 +211,35 @@ impl ImageLoader {
         Ok(decoded)
     }
 
+    /// Загружает исходные байты страницы без декодирования (этап 9a: CBZ —
+    /// экспорт требует оригинального качества, §9 `AGENTS.md`).
+    ///
+    /// Кэш: диск → сеть (с ротацией зеркал); результат кладётся на диск
+    /// (best effort). Кэш памяти не используется: байты могут не быть
+    /// декодируемым изображением (например, GIF-страницы), а ридеру нужны
+    /// именно исходные данные. Вызывать в `background_executor` (§7).
+    pub async fn load_raw(&self, path: &str) -> Result<Vec<u8>, ImageError> {
+        let url = self.page_url(path);
+
+        // 1. Диск: исходные байты (§9a: экспорт без перекодировки).
+        if let Some(bytes) = self.disk.as_ref().and_then(|disk| disk.get(&url)) {
+            return Ok(bytes);
+        }
+
+        // 2. Сеть: семафор ограничивает параллельные загрузки (§7).
+        let _permit = self.permits.acquire().await.expect("semaphore closed");
+        let bytes = self.fetch(path).await?;
+
+        // Диск: Best effort — ошибка записи не ломает загрузку.
+        if let Some(disk) = &self.disk
+            && let Err(err) = disk.put(&url, &bytes)
+        {
+            tracing::debug!(%err, "не удалось записать кэш страницы на диск");
+        }
+
+        Ok(bytes)
+    }
+
     /// Скачивает байты страницы, пробуя зеркала по кругу (§2.3: fallback).
     ///
     /// Сетевые ошибки и 5xx — пробуем следующее зеркало; 404 и прочие 4xx —
@@ -528,6 +557,66 @@ mod tests {
             .await
             .expect_err("decode error");
         assert!(matches!(err, ImageError::Decode(_)));
+    }
+
+    /// `load_raw`: байты возвращаются как есть, без декодирования (этап 9a:
+    /// CBZ-экспорт — оригинальное качество; «мусор» не является изображением,
+    /// но `load_raw` его примет, в отличие от `load`).
+    #[tokio::test]
+    async fn load_raw_returns_bytes_without_decoding() {
+        let server = MockServer::start().await;
+        let bytes = b"raw-bytes-not-an-image".to_vec();
+        Mock::given(matchers::method("GET"))
+            .and(matchers::path("/galleries/000001/raw.bin"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(bytes.clone()))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let loader = loader_at(&server.uri());
+        let result = loader
+            .load_raw("galleries/000001/raw.bin")
+            .await
+            .expect("load_raw");
+        assert_eq!(result, bytes);
+    }
+
+    /// `load_raw` берёт байты из дискового кэша — сети нет (этап 9a).
+    #[tokio::test]
+    async fn load_raw_uses_disk_cache() {
+        let dir = std::env::temp_dir().join(format!("nh-rs-imgraw-{}", std::process::id()));
+        // Зеркало заведомо недоступно: успех возможен только с диска.
+        let loader = ImageLoader::for_tests(
+            vec!["https://unused.invalid".into()],
+            16 * 1024 * 1024,
+            Some(dir.clone()),
+        );
+        let path = "galleries/000001/fromdisk.bin";
+        let bytes = b"cached raw bytes".to_vec();
+        loader
+            .seed_disk_cache_for_tests(path, &bytes)
+            .expect("seed");
+
+        let result = loader.load_raw(path).await.expect("load_raw from disk");
+        assert_eq!(result, bytes);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// `load_raw`: 404 — ошибка [`ImageError::Status`] (без декодирования).
+    #[tokio::test]
+    async fn load_raw_not_found() {
+        let server = MockServer::start().await;
+        Mock::given(matchers::method("GET"))
+            .respond_with(ResponseTemplate::new(404))
+            .mount(&server)
+            .await;
+
+        let loader = loader_at(&server.uri());
+        let err = loader
+            .load_raw("galleries/000001/missing.bin")
+            .await
+            .expect_err("404");
+        assert!(matches!(err, ImageError::Status(404)));
     }
 
     /// Даунскейл: изображение шире `max_width` уменьшается с сохранением

@@ -21,6 +21,13 @@
 //! навигирует в Details. Пагинация — кнопки «‹» / «›» в шапке экрана
 //! ([`LibraryView`]). Ошибки загрузки показываются в шапке с кнопкой
 //! «Повторить» ([`ApiError::user_message`]).
+//!
+//! Этап 9a (§3, «пакетный экспорт»): кнопка «Экспорт страницы» выгружает
+//! все галереи текущей страницы списка в CBZ-архивы (страницы —
+//! [`ImageLoader`](crate::images::ImageLoader)::`load_raw`, запись —
+//! [`CbzBuilder`] в каталог загрузок). Галереи
+//! экспортируются последовательно; прогресс («Галерея N/M») — на кнопке;
+//! галереи с ошибками пропускаются и суммируются.
 
 use std::time::Duration;
 
@@ -34,6 +41,8 @@ use gpui_component::{h_flex, v_flex};
 
 use crate::api::models::{GalleryListItem, Pagination, Tag};
 use crate::api::{ApiError, ApiHandle};
+use crate::export::{CbzBuilder, ExportError, sanitize_stem};
+use crate::images::ImageLoaderHandle;
 use crate::settings::{Filters, Settings};
 use crate::ui::saved::SavedMode;
 use crate::ui::theme::current_palette;
@@ -368,6 +377,25 @@ impl ListDelegate for GalleryDelegate {
     }
 }
 
+/// Прогресс пакетного экспорта CBZ (этап 9a): сколько галерей выгружено.
+struct BatchExportProgress {
+    /// Всего галерей на текущей странице списка.
+    total: usize,
+    /// Обработано галерей (завершено или пропущено).
+    done: usize,
+    /// Галерей успешно сохранено в CBZ.
+    saved: usize,
+    /// Галерей пропущено из-за ошибок (детали не загрузились, архив не
+    /// собрался).
+    skipped: usize,
+    /// Страниц с ошибкой загрузки (архив пишется из остальных).
+    pages_failed: usize,
+    /// Задача ещё выполняется (кнопка показывает прогресс).
+    running: bool,
+    /// Сообщение об ошибке (пакетный экспорт не удался).
+    error: Option<String>,
+}
+
 /// Экран Library: список галерей с поиском и пагинацией.
 ///
 /// Открытие галереи (клик / Enter) эмитит `ListEvent::Confirm` из состояния
@@ -380,8 +408,20 @@ impl ListDelegate for GalleryDelegate {
 /// (`GET /search`) и «по тегу» ([`tagged`](Self::tagged), этап 7a:
 /// `GET /galleries/tagged`). При активном пресете фильтров (этап 7b)
 /// каталог переключается на `/search` с компилированной строкой запроса.
+///
+/// Пакетный экспорт (этап 9a): кнопка «Экспорт страницы» выгружает все
+/// галереи текущей страницы в CBZ-архивы (каталог загрузок).
 pub struct LibraryView {
     list: Entity<ListState<GalleryDelegate>>,
+    /// API-слой для пакетного экспорта (этап 9a: детали галерей текущей
+    /// страницы).
+    api: ApiHandle,
+    /// Общий загрузчик изображений (этап 9a: байты страниц для CBZ —
+    /// [`load_raw`](crate::images::ImageLoader::load_raw), оригинальное
+    /// качество).
+    loader: ImageLoaderHandle,
+    /// Прогресс пакетного экспорта (этап 9a); `None` — ещё не запускалось.
+    export: Option<BatchExportProgress>,
     /// Запрошено открытие настроек (AppView забирает через
     /// `take_settings_request`).
     settings_requested: bool,
@@ -400,25 +440,46 @@ impl LibraryView {
     /// списка, ему нужен `&mut Window` — поэтому конструктор экрана
     /// принимает окно). Пресет фильтров (этап 7b) читается из
     /// `settings.toml`; смена — [`refresh_filters`](Self::refresh_filters).
-    pub fn new(window: &mut Window, cx: &mut Context<Self>, api: ApiHandle) -> Self {
-        let mut delegate = GalleryDelegate::new(api);
+    ///
+    /// `loader` — общий загрузчик изображений приложения (этап 9a:
+    /// пакетный экспорт страниц в CBZ через
+    /// [`load_raw`](crate::images::ImageLoader::load_raw)).
+    pub fn new(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        api: ApiHandle,
+        loader: ImageLoaderHandle,
+    ) -> Self {
+        let mut delegate = GalleryDelegate::new(api.clone());
         delegate.filters = Settings::load().filters;
-        Self::build(delegate, window, cx)
+        Self::build(delegate, window, cx, api, loader)
     }
 
     /// Создаёт экран в режиме «по тегу» (этап 7a): список галерей с тегом
     /// загружается через `GET /galleries/tagged`; поиск в поле списка
     /// переключает экран на `GET /search`, очистка поиска — возвращает
     /// список по тегу.
-    pub fn tagged(window: &mut Window, cx: &mut Context<Self>, api: ApiHandle, tag: Tag) -> Self {
-        let mut delegate = GalleryDelegate::new(api);
+    pub fn tagged(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        api: ApiHandle,
+        loader: ImageLoaderHandle,
+        tag: Tag,
+    ) -> Self {
+        let mut delegate = GalleryDelegate::new(api.clone());
         delegate.tag = Some(tag);
         delegate.filters = Settings::load().filters;
-        Self::build(delegate, window, cx)
+        Self::build(delegate, window, cx, api, loader)
     }
 
     /// Общая сборка экрана: список + первичная загрузка.
-    fn build(delegate: GalleryDelegate, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn build(
+        delegate: GalleryDelegate,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        api: ApiHandle,
+        loader: ImageLoaderHandle,
+    ) -> Self {
         let list = cx.new(|cx| {
             ListState::new(delegate, window, cx)
                 .searchable(true)
@@ -426,6 +487,9 @@ impl LibraryView {
         });
         let view = Self {
             list,
+            api,
+            loader,
+            export: None,
             settings_requested: false,
             tags_requested: false,
             saved_requested: None,
@@ -502,6 +566,187 @@ impl LibraryView {
             .detach();
         cx.notify();
     }
+
+    /// Фиксирует ошибку пакетного экспорта в состоянии экрана (этап 9a).
+    fn set_export_error(&mut self, message: String) {
+        if let Some(progress) = self.export.as_mut() {
+            progress.running = false;
+            progress.error = Some(message);
+        }
+    }
+
+    /// Запускает пакетный экспорт CBZ (этап 9a, §3 «пакетный экспорт»):
+    /// все галереи текущей страницы списка выгружаются последовательно —
+    /// детали галереи через API, страницы через
+    /// [`ImageLoader::load_raw`](crate::images::ImageLoader::load_raw)
+    /// (оригинальные байты), запись — [`CbzBuilder`] в каталог загрузок.
+    /// Ошибки отдельных страниц пропускаются и суммируются; галереи, которые
+    /// не удалось собрать, пропускаются. Прогресс («Галерея N/M») — на
+    /// кнопке; выход с экрана отменяет задачу (drop, §7).
+    fn start_batch_export(&mut self, cx: &mut Context<Self>) {
+        // Повторный запуск во время выполнения — no-op (кнопка показывает
+        // прогресс).
+        if self.export.as_ref().is_some_and(|p| p.running) {
+            return;
+        }
+        let ids: Vec<u64> = self
+            .list
+            .read(cx)
+            .delegate()
+            .items()
+            .iter()
+            .map(|item| item.id)
+            .collect();
+        let total = ids.len();
+        if total == 0 {
+            return;
+        }
+        self.export = Some(BatchExportProgress {
+            total,
+            done: 0,
+            saved: 0,
+            skipped: 0,
+            pages_failed: 0,
+            running: true,
+            error: None,
+        });
+        cx.notify();
+
+        let api = self.api.clone();
+        let loader = self.loader.clone();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            // Каталог загрузок (§9a): недоступность каталогов не фатальна для
+            // приложения, но экспорт без него невозможен.
+            let dir = directories::UserDirs::new()
+                .and_then(|dirs| dirs.download_dir().map(|dir| dir.to_path_buf()));
+            let Some(dir) = dir else {
+                this.update(cx, |view, cx| {
+                    view.set_export_error(ExportError::NoDownloadDir.user_message());
+                    cx.notify();
+                })
+                .ok();
+                return;
+            };
+
+            let mut done = 0usize;
+            let mut saved = 0usize;
+            let mut skipped = 0usize;
+            let mut pages_failed = 0usize;
+            for id in ids {
+                // Обновляет прогресс в представлении (значения — параметрами:
+                // замыкание не захватывает локальные счётчики).
+                let report = |view: &mut Self,
+                              done: usize,
+                              saved: usize,
+                              skipped: usize,
+                              pages_failed: usize| {
+                    if let Some(progress) = view.export.as_mut() {
+                        progress.done = done;
+                        progress.saved = saved;
+                        progress.skipped = skipped;
+                        progress.pages_failed = pages_failed;
+                    }
+                };
+
+                // Детали галереи: без списка страниц экспорт невозможен.
+                let gallery = match api.gallery(id).await {
+                    Ok(gallery) => gallery,
+                    Err(err) => {
+                        tracing::warn!(id, %err, "детали галереи не загрузились для экспорта");
+                        skipped += 1;
+                        done += 1;
+                        this.update(cx, |view, cx| {
+                            report(view, done, saved, skipped, pages_failed);
+                            cx.notify();
+                        })
+                        .ok();
+                        continue;
+                    }
+                };
+
+                let stem = sanitize_stem(gallery.display_title(), gallery.id);
+                let mut builder = match CbzBuilder::create(&dir, &stem) {
+                    Ok(builder) => builder,
+                    Err(err) => {
+                        tracing::warn!(%err, id, "не удалось создать CBZ-архив");
+                        skipped += 1;
+                        done += 1;
+                        this.update(cx, |view, cx| {
+                            report(view, done, saved, skipped, pages_failed);
+                            cx.notify();
+                        })
+                        .ok();
+                        continue;
+                    }
+                };
+
+                for page in &gallery.pages {
+                    // Тяжёлая часть (сеть, диск) — в фоновом пуле (§7);
+                    // reqwest-фьючерс через `Compat` (как в ридере).
+                    let fetch_path = page.path.clone();
+                    let page_loader = loader.clone();
+                    let result = cx
+                        .background_executor()
+                        .spawn(async_compat::Compat::new(async move {
+                            page_loader.load_raw(&fetch_path).await
+                        }))
+                        .await;
+                    match result {
+                        Ok(bytes) => {
+                            if let Err(err) = builder.push_page(page.number, &page.path, &bytes) {
+                                tracing::warn!(%err, id, "страница не записалась в CBZ-архив");
+                                pages_failed += 1;
+                            }
+                        }
+                        Err(err) => {
+                            tracing::warn!(%err, path = %page.path, "страница не выгрузилась в CBZ");
+                            pages_failed += 1;
+                        }
+                    }
+                }
+
+                match builder.finish() {
+                    Ok(_) => saved += 1,
+                    Err(err) => {
+                        tracing::warn!(%err, id, "не удалось зафиксировать CBZ-архив");
+                        skipped += 1;
+                    }
+                }
+                done += 1;
+                this.update(cx, |view, cx| {
+                    report(view, done, saved, skipped, pages_failed);
+                    cx.notify();
+                })
+                .ok();
+            }
+
+            this.update(cx, |view, cx| {
+                if let Some(progress) = view.export.as_mut() {
+                    progress.running = false;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Надпись кнопки пакетного экспорта (этап 9a): чистая функция —
+    /// юнит-тестируемая.
+    fn batch_button_label(progress: Option<&BatchExportProgress>) -> String {
+        match progress {
+            None => "Экспорт страницы".to_string(),
+            Some(p) if p.running => format!("Галерея {}/{}…", p.done, p.total),
+            Some(p) if p.error.is_some() => "Экспорт страницы (повтор)".to_string(),
+            Some(p) => {
+                let mut label = format!("Экспортировано {}/{} галерей", p.saved, p.total);
+                if p.pages_failed > 0 {
+                    label.push_str(&format!(" (ошибок страниц: {})", p.pages_failed));
+                }
+                label
+            }
+        }
+    }
 }
 
 impl Render for LibraryView {
@@ -534,6 +779,19 @@ impl Render for LibraryView {
                 title,
             )
         };
+        // Состояние пакетного экспорта CBZ (этап 9a): надпись кнопки, блокировка
+        // на время выполнения, ошибка — всё в локальные значения (цепочка
+        // билдера с `cx.listener` конфликтует по заимствованию).
+        let (export_label, export_running, export_error) = {
+            let export = self.export.as_ref();
+            (
+                Self::batch_button_label(export),
+                export.is_some_and(|progress| progress.running),
+                export
+                    .and_then(|progress| progress.error.as_deref())
+                    .map(str::to_string),
+            )
+        };
 
         let mut header = v_flex()
             .child(
@@ -560,6 +818,16 @@ impl Render for LibraryView {
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.saved_requested = Some(SavedMode::History);
                                 cx.notify();
+                            })),
+                    )
+                    .child(
+                        // Пакетный экспорт CBZ (этап 9a): все галереи текущей
+                        // страницы списка → архивы в каталог загрузок.
+                        Button::new("library-export-page")
+                            .label(export_label)
+                            .disabled(export_running || shown == 0)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.start_batch_export(cx);
                             })),
                     )
                     .child(
@@ -602,6 +870,17 @@ impl Render for LibraryView {
             );
         }
 
+        // Ошибка пакетного экспорта CBZ (этап 9a) — под шапкой.
+        if let Some(message) = export_error {
+            header = header.child(
+                div()
+                    .px_4()
+                    .text_sm()
+                    .text_color(palette.error)
+                    .child(message),
+            );
+        }
+
         header
             .child(
                 h_flex()
@@ -640,7 +919,7 @@ impl Render for LibraryView {
 mod tests {
     // Точечный импорт: `use super::*` тянет макросы GPUI и упирается в
     // recursion limit при развёртке `#[test]`.
-    use super::{GalleryDelegate, RequestPlan};
+    use super::{BatchExportProgress, GalleryDelegate, LibraryView, RequestPlan};
     use crate::api::ApiError;
     use crate::api::mock::{MockMangaApi, mock_galleries};
     use crate::api::models::{Pagination, Tag};
@@ -818,6 +1097,70 @@ mod tests {
                 query: "language:japanese some words".into(),
                 sort: None,
             }
+        );
+    }
+
+    /// Надпись кнопки пакетного экспорта (этап 9a): состояния — не
+    /// запускалось, выполняется (прогресс), завершено, завершено с ошибками
+    /// страниц, ошибка.
+    #[test]
+    fn batch_button_label_states() {
+        assert_eq!(LibraryView::batch_button_label(None), "Экспорт страницы");
+
+        let running = BatchExportProgress {
+            total: 5,
+            done: 2,
+            saved: 2,
+            skipped: 0,
+            pages_failed: 0,
+            running: true,
+            error: None,
+        };
+        assert_eq!(
+            LibraryView::batch_button_label(Some(&running)),
+            "Галерея 2/5…"
+        );
+
+        let done = BatchExportProgress {
+            total: 5,
+            done: 5,
+            saved: 5,
+            skipped: 0,
+            pages_failed: 0,
+            running: false,
+            error: None,
+        };
+        assert_eq!(
+            LibraryView::batch_button_label(Some(&done)),
+            "Экспортировано 5/5 галерей"
+        );
+
+        let with_page_errors = BatchExportProgress {
+            total: 5,
+            done: 5,
+            saved: 4,
+            skipped: 1,
+            pages_failed: 3,
+            running: false,
+            error: None,
+        };
+        assert_eq!(
+            LibraryView::batch_button_label(Some(&with_page_errors)),
+            "Экспортировано 4/5 галерей (ошибок страниц: 3)"
+        );
+
+        let failed = BatchExportProgress {
+            total: 5,
+            done: 0,
+            saved: 0,
+            skipped: 0,
+            pages_failed: 0,
+            running: false,
+            error: Some("Не удалось сохранить архив".into()),
+        };
+        assert_eq!(
+            LibraryView::batch_button_label(Some(&failed)),
+            "Экспорт страницы (повтор)"
         );
     }
 }

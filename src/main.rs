@@ -7,13 +7,13 @@
 //! - Library: каталог (`GET /galleries`), поиск (`GET /search`) и режим
 //!   «по тегу» (`GET /galleries/tagged`, этап 7a) через
 //!   [`MangaApi`](crate::api::MangaApi) с серверной пагинацией; кнопки
-//!   «Теги» и «Настройки»;
+//!   «Теги» и «Настройки»; пакетный экспорт страницы в CBZ (этап 9a);
 //! - Tags (этап 7a): списки тегов `GET /tags/{type}` — теги, авторы,
 //!   группы, паралели, персонажи, категории, языки; клик по тегу открывает
 //!   галереи с тегом;
 //! - Details: страница тайтла (`GET /galleries/{id}`), кликабельные теги,
 //!   закладка («☆/★ В избранном»), «Продолжить со стр. N» (этап 8a), вход
-//!   в ридер;
+//!   в ридер, экспорт галереи в CBZ (этап 9a, [`crate::export`]);
 //! - Reader: чтение галереи — страницы грузятся [`ImageLoader`]
 //!   (кэш память → диск → сеть, ротация зеркал i1–i4), виртуализированный
 //!   список с плейсхолдерами нужной высоты и предзагрузкой (§8); открытие
@@ -51,6 +51,7 @@ use gpui_component::Root;
 use gpui_component::button::Button;
 
 mod api;
+mod export;
 mod images;
 mod secrets;
 mod settings;
@@ -641,9 +642,10 @@ impl Render for AppView {
                     // с тегом; флаг сбрасывается после создания.
                     let tag = self.pending_tag.take();
                     let api = self.api.clone();
+                    let loader = self.loader.clone();
                     let library = cx.new(|cx| match tag {
-                        Some(tag) => LibraryView::tagged(window, cx, api, tag),
-                        None => LibraryView::new(window, cx, api),
+                        Some(tag) => LibraryView::tagged(window, cx, api, loader, tag),
+                        None => LibraryView::new(window, cx, api, loader),
                     });
                     // Кнопки «Теги» / «Настройки» (этап 6/7a).
                     cx.observe(&library, Self::on_library_notify).detach();
