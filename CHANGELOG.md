@@ -5,6 +5,14 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 проект следует [семантическому версионированию](https://semver.org/lang/ru/).
 
+## [Unreleased]
+
+### Исправлено
+
+- Добавлена Windows-обёртка `packaging/windows/build.bat`: она автоматически
+  загружает x64-окружение Visual Studio и проверяет наличие `link.exe` перед
+  запуском сборки.
+
 ## [1.1.0] - 2026-12-25
 
 ### Добавлено

@@ -281,8 +281,14 @@ bash packaging/build-linux.sh bin zip deb appimage flatpak
 ```
 
 ```powershell
-.\packaging\windows\build.ps1 -Zip -Nsis -Msi
+.\packaging\windows\build.bat -Zip -Nsis -Msi
 ```
+
+`packaging/windows/build.bat` находит Visual Studio Build Tools через
+`vswhere.exe`, загружает x64 MSVC-окружение (`VsDevCmd.bat`) и проверяет
+доступность `link.exe` перед запуском PowerShell-сборщика. Это позволяет
+собирать из обычного PowerShell; `build.ps1` напрямую требует Developer
+PowerShell for VS.
 
 Для [DEB](../BUILD.md#deb) на Arch используется Docker с Debian 13 amd64,
 на Debian/Ubuntu — локальный `dpkg-dev`. Режимы `deb-docker` и `deb-native`

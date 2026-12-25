@@ -26,8 +26,8 @@ bash packaging/build-linux.sh bin zip deb appimage flatpak
 ```
 
 ```powershell
-# Windows: EXE и выбранные пакеты
-.\packaging\windows\build.ps1 -Zip -Nsis -Msi
+# Windows: EXE и выбранные пакеты; MSVC-окружение загружается автоматически
+.\packaging\windows\build.bat -Zip -Nsis -Msi
 ```
 
 Оставьте только нужные форматы. Без параметров скрипт собирает один бинарник. Одинаковые версии одного формата заменяются, остальные файлы сохраняются. Обычный `cargo build` использует `target/` для разработки и промежуточных файлов; для выпуска в `dist/` запускайте скрипты выше. `cargo clean` не затрагивает готовые пакеты.
@@ -242,20 +242,33 @@ flatpak run io.github.skadi_project.nh_rs
 
 ## Windows
 
-Собирайте в **Developer PowerShell for VS 2022** с инструментами x64.
+Для обычной сборки используйте `packaging\windows\build.bat` из стандартного
+PowerShell или `cmd.exe`: скрипт сам найдёт Visual Studio и загрузит x64
+окружение MSVC. Напрямую `build.ps1` запускайте только из **Developer
+PowerShell for VS 2022** с инструментами x64.
 Установите:
 
 1. [Visual Studio Build Tools 2022](https://visualstudio.microsoft.com/downloads/) или Visual Studio 2022 с нагрузкой **«Разработка классических приложений на C++»**, MSVC v143 для x64/x86 и Windows 10 или 11 SDK. Нужны `link.exe` и компиляторы ресурсов `rc.exe` и шейдеров Direct3D `fxc.exe` из SDK.
 2. [Rustup](https://rustup.rs/) для Windows x64 с профилем MSVC и, если клонируете репозиторий, [Git for Windows](https://git-scm.com/download/win).
-3. Откройте новый терминал в корне проекта. Для выпуска достаточно стандартного PowerShell 5.1 или PowerShell 7. Версию для упаковки скрипт получит из Cargo.
+3. Откройте новый терминал в корне проекта. Для выпуска достаточно стандартного
+   PowerShell 5.1, PowerShell 7 или `cmd.exe`. Версию для упаковки скрипт
+   получит из Cargo.
 
 ```powershell
 rustup toolchain install stable-x86_64-pc-windows-msvc
 rustup override set stable-x86_64-pc-windows-msvc
 rustc -Vv
-Get-Command link.exe
-.\packaging\windows\build.ps1
+.\packaging\windows\build.bat
 ```
+
+`build.bat` находится в [packaging/windows/build.bat](packaging/windows/build.bat).
+Он использует `vswhere.exe`, вызывает `VsDevCmd.bat -arch=amd64
+-host_arch=amd64`, проверяет `link.exe` и затем передаёт все аргументы в
+`build.ps1`. Поэтому ошибка PowerShell `Имя "link.exe" не распознано` не
+возникает из-за незагруженного окружения. Если скрипт сообщает, что
+`link.exe` не найден, в Visual Studio Installer добавьте workload
+«Разработка классических приложений на C++», MSVC v143 для x64/x86 и Windows
+10/11 SDK.
 
 **Запуск:** `& .\dist\nh-rs-1.1.0-windows-x64.exe`. Приложение собрано как
 графическое: при запуске из Проводника открывается окно `nh-rs` без консоли. Иконка [nh-rs.ico](assets/nh-rs.ico) уже встроена в EXE. Если GPUI не нашёл `fxc.exe`, проверьте установку Windows SDK и перед повторной сборкой укажите путь:
@@ -274,7 +287,7 @@ $env:GPUI_FXC_PATH = $Fxc.FullName
 Используйте встроенный `Compress-Archive`. Архив содержит EXE, лицензию и README. Установка не требуется, но настройки сохраняются в профиле Windows.
 
 ```powershell
-.\packaging\windows\build.ps1 -Zip
+.\packaging\windows\build.bat -Zip
 ```
 
 ### NSIS
@@ -282,7 +295,7 @@ $env:GPUI_FXC_PATH = $Fxc.FullName
 Установите [NSIS 3](https://nsis.sourceforge.io/Download) с Modern UI 2. Скрипт ищет `makensis.exe` в стандартной папке NSIS или в `PATH`, передаёт версию из Cargo в [nh-rs.nsis](packaging/windows/nh-rs.nsis) и создаёт установщик непосредственно в `dist/`.
 
 ```powershell
-.\packaging\windows\build.ps1 -Nsis
+.\packaging\windows\build.bat -Nsis
 ```
 
 Для проверки откройте установщик из `dist`. Он устанавливает приложение в `%LOCALAPPDATA%\Programs\nh-rs` для текущего пользователя, создаёт ярлыки и запись удаления. Установщик и деинсталлятор используют `assets/nh-rs.ico`.
@@ -299,7 +312,7 @@ dotnet tool install wix --version 5.0.2 --tool-path .\target\wix --allow-roll-fo
 При первом запуске скрипт скачивает `WixToolset.UI.wixext/5.0.2` из NuGet в кэш WiX текущего пользователя. Он создаёт RTF для мастера из `LICENSE` и передаёт версию из Cargo в [файл WiX](packaging/windows/nh-rs.wxs). Для следующих выпусков сохраняйте тот же `UpgradeCode`. Для MSI используйте версию из трёх чисел без `v`, суффикса `-beta` и метаданных сборки.
 
 ```powershell
-.\packaging\windows\build.ps1 -Msi
+.\packaging\windows\build.bat -Msi
 ```
 
 Закройте приложение и откройте MSI. В русскоязычном мастере примите лицензию, выберите каталог и подтвердите установку с правами администратора. Запустите **nh-rs** из меню «Пуск». Новый пакет заменяет и предыдущую сборку MSI 1.0.0. Удаление: «Параметры → Приложения → nh-rs → Удалить».
