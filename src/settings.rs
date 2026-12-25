@@ -178,6 +178,8 @@ pub struct Settings {
     pub reader_rtl: bool,
     /// Компактное отображение каталога, поиска и подборок.
     pub catalog_dense: bool,
+    /// Увеличенный вдвое размер миниатюр страниц на экране деталей.
+    pub details_previews_large: bool,
     /// Начальная папка для диалога сохранения CBZ.
     pub export_dir: Option<PathBuf>,
     /// Сохранять в выбранную папку без запроса пути.
@@ -268,6 +270,13 @@ impl Settings {
         settings.reader_rtl = rtl;
         settings.save()
     }
+
+    /// Сохраняет плотность превью страниц на экране деталей.
+    pub fn save_details_preview_size(large: bool) -> Result<(), SaveError> {
+        let mut settings = Self::load();
+        settings.details_previews_large = large;
+        settings.save()
+    }
 }
 
 /// Атомарная запись файла: временный файл в том же каталоге → `rename`.
@@ -340,6 +349,7 @@ mod tests {
             reader_mode: ReaderMode::default(),
             reader_rtl: false,
             catalog_dense: true,
+            details_previews_large: true,
             export_skip_prompt: true,
             export_dir: Some(PathBuf::from("Books")),
         };
@@ -350,6 +360,7 @@ mod tests {
         assert_eq!(back.secret_backend, SecretBackend::Session);
         assert_eq!(back.theme, ThemeSetting::Light);
         assert!(back.catalog_dense);
+        assert!(back.details_previews_large);
         assert!(back.export_skip_prompt);
         assert_eq!(back.export_dir, settings.export_dir);
     }

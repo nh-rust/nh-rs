@@ -325,6 +325,17 @@ impl ImageLoader {
         Ok(bytes)
     }
 
+    /// Загружает страницу в полном доступном разрешении.
+    ///
+    /// Для предпросмотра в деталях используется тот же дисковый кэш, но
+    /// изображение не ограничивается `DEFAULT_MAX_WIDTH`. Результат живёт у
+    /// вызывающего экрана и не вытесняет обычные декодированные превью из
+    /// общего кэша памяти.
+    pub async fn load_full(&self, path: &str) -> Result<Arc<DecodedImage>, ImageError> {
+        let bytes = self.load_raw(path).await?;
+        self.decode_full(&bytes)
+    }
+
     /// Скачивает байты страницы, пробуя зеркала по кругу (§2.3: fallback).
     ///
     /// Сетевые ошибки и 5xx — пробуем следующее зеркало; 404 и прочие 4xx —
@@ -367,12 +378,24 @@ impl ImageLoader {
     /// Декодирует байты в [`DecodedImage`]: RGBA8 → даунскейл → BGRA →
     /// `RenderImage` (§8).
     fn decode(&self, bytes: &[u8]) -> Result<Arc<DecodedImage>, ImageError> {
+        self.decode_at_width(bytes, Some(self.max_width))
+    }
+
+    fn decode_full(&self, bytes: &[u8]) -> Result<Arc<DecodedImage>, ImageError> {
+        self.decode_at_width(bytes, None)
+    }
+
+    fn decode_at_width(
+        &self,
+        bytes: &[u8],
+        max_width: Option<u32>,
+    ) -> Result<Arc<DecodedImage>, ImageError> {
         let image = image::load_from_memory(bytes).map_err(ImageError::Decode)?;
         let mut rgba = image.to_rgba8();
 
         // Даунскейл больших страниц (§8): сохраняем пропорции.
-        if rgba.width() > self.max_width {
-            rgba = resize_to_width(&rgba, self.max_width)?;
+        if let Some(max_width) = max_width.filter(|width| rgba.width() > *width) {
+            rgba = resize_to_width(&rgba, max_width)?;
         }
 
         // RGBA → BGRA: тот же обмен байт, что и в GPUI (§8). Буфер RGBA

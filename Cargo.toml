@@ -1,10 +1,10 @@
 [package]
 name = "nh-rs"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 description = "Desktop manga browser for the nhentai API, built with Rust and GPUI"
 license = "MIT"
-repository = "https://github.com/skadi-project/nh-rs"
+repository = "https://github.com/nh-rust/nh-rs"
 
 # Релиз-профиль (§10 `AGENTS.md`): тонкий LTO, один codegen-unit,
 # отладочные символы урезаются (strip) — меньше бинарник и артефакты.

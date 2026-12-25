@@ -9,6 +9,10 @@
 //! или реальный клиент; контента реального сервиса нет (README, раздел 16
 //! `AGENTS.md`).
 //!
+//! В версии 1.1.0 обложка отображается вдвое крупнее. Размер превью страниц
+//! переключается и сохраняется в `settings.toml`; удержание ЛКМ на превью одну
+//! полсекунды открывает полноразмерный оверлей до отпускания кнопки.
+//!
 //! Кнопка «Назад» фиксирует [`DetailsView::back`]; AppView наблюдает за
 //! сущностью и навигирует в Library (паттерн §6.2: выбор → notify → take).
 //!
@@ -31,6 +35,8 @@ use gpui_component::Disableable as _;
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{h_flex, v_flex};
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
 
 use crate::api::models::{Gallery, Tag};
 use crate::api::{ApiError, ApiHandle};
@@ -103,6 +109,19 @@ pub struct DetailsView {
     read_from: Option<usize>,
     last_page: Option<usize>,
     resume: Option<usize>,
+    /// Размер сетки превью страниц, общий для всех галерей.
+    previews_large: bool,
+    /// Изображение, открытое удержанием ЛКМ на превью страницы.
+    full_preview: Option<Arc<RenderImage>>,
+    /// Пока полная страница загружается после удержания.
+    preview_loading: bool,
+    /// Поколение нажатия: старые фоновые задачи не могут открыть оверлей.
+    preview_generation: u64,
+    /// Страница, на которой сейчас удерживается ЛКМ.
+    pressed_page: Option<usize>,
+    /// Удержание достигло одной секунды и подавляет обычный клик.
+    hold_triggered: bool,
+    hold_task: Option<Task<()>>,
 }
 
 impl DetailsView {
@@ -139,6 +158,13 @@ impl DetailsView {
             read_from: None,
             last_page: store::last_page_for(id),
             resume: None,
+            previews_large: Settings::load().details_previews_large,
+            full_preview: None,
+            preview_loading: false,
+            preview_generation: 0,
+            pressed_page: None,
+            hold_triggered: false,
+            hold_task: None,
         };
         view.fetch(cx);
         view
@@ -452,10 +478,132 @@ impl DetailsView {
             DetailsState::Loading | DetailsState::Err(_) => None,
         }
     }
+
+    fn toggle_preview_size(&mut self, cx: &mut Context<Self>) {
+        self.previews_large = !self.previews_large;
+        if let Err(err) = Settings::save_details_preview_size(self.previews_large) {
+            tracing::warn!(%err, "не удалось сохранить размер превью страниц");
+        }
+        cx.notify();
+    }
+
+    fn start_page_press(&mut self, index: usize, path: String, cx: &mut Context<Self>) {
+        self.preview_generation = self.preview_generation.wrapping_add(1);
+        let generation = self.preview_generation;
+        self.pressed_page = Some(index);
+        self.hold_triggered = false;
+        self.preview_loading = false;
+        self.full_preview = None;
+        let loader = self.loader.clone();
+        self.hold_task = Some(
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(500))
+                    .await;
+                let should_load = this
+                    .update(cx, |view, cx| {
+                        if view.preview_generation != generation || view.pressed_page != Some(index)
+                        {
+                            return false;
+                        }
+                        view.hold_triggered = true;
+                        view.preview_loading = true;
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false);
+                if !should_load {
+                    return;
+                }
+                let result = cx
+                    .background_executor()
+                    .spawn(async_compat::Compat::new(async move {
+                        loader.load_full(&path).await
+                    }))
+                    .await;
+                this.update(cx, |view, cx| {
+                    if view.preview_generation == generation && view.pressed_page == Some(index) {
+                        view.preview_loading = false;
+                        view.full_preview = result.ok().map(|image| image.image.clone());
+                        cx.notify();
+                    }
+                })
+                .ok();
+            }),
+        );
+    }
+
+    fn finish_page_press(&mut self, cx: &mut Context<Self>) -> bool {
+        self.hold_task = None;
+        let was_pressed = self.pressed_page.take().is_some();
+        let should_open_reader = was_pressed && !self.hold_triggered;
+        self.preview_generation = self.preview_generation.wrapping_add(1);
+        self.hold_triggered = false;
+        self.preview_loading = false;
+        self.full_preview = None;
+        cx.notify();
+        should_open_reader
+    }
+
+    fn page_press_release(
+        this: &mut DetailsView,
+        index: usize,
+        cx: &mut Context<DetailsView>,
+    ) -> bool {
+        if this.pressed_page != Some(index) {
+            return false;
+        }
+        this.finish_page_press(cx)
+    }
+
+    fn preview_overlay(&self, window: &Window, cx: &App) -> Option<Div> {
+        self.pressed_page?;
+        let palette = current_palette(cx);
+        let mut overlay = div()
+            .absolute()
+            .top(px(0.))
+            .left(px(0.))
+            .right(px(0.))
+            .bottom(px(0.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(palette.background.opacity(0.94));
+        if let Some(image) = &self.full_preview {
+            let image_for_canvas = image.clone();
+            overlay = overlay.child(
+                canvas(
+                    move |_, _, _| Some(image_for_canvas.clone()),
+                    |bounds, image, window, _| {
+                        if let Some(image) = image {
+                            let fitted = ObjectFit::Contain.get_bounds(bounds, image.size(0));
+                            let _ = window.paint_image(
+                                bounds,
+                                fitted,
+                                Corners::default(),
+                                image,
+                                0,
+                                false,
+                            );
+                        }
+                    },
+                )
+                .size_full(),
+            );
+        } else {
+            overlay = overlay.child(div().text_sm().child(if self.preview_loading {
+                "Загрузка страницы…"
+            } else {
+                "Подержите ЛКМ ещё немного…"
+            }));
+        }
+        let _ = window;
+        Some(overlay)
+    }
 }
 
 impl Render for DetailsView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = current_palette(cx);
         let mut view = v_flex().p_4().gap_3();
 
@@ -496,8 +644,8 @@ impl Render for DetailsView {
                                 local_cover
                                     .as_deref()
                                     .or_else(|| cover.map(|image| image.path.as_str())),
-                                px(136.),
-                                px(192.),
+                                px(272.),
+                                px(384.),
                                 cx,
                             ),
                         )
@@ -563,6 +711,16 @@ impl Render for DetailsView {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.toggle_bookmark(bookmark_title.clone(), bookmark_pages, cx);
                         })),
+                );
+                let preview_size_label = if self.previews_large {
+                    "Уменьшить превью страниц"
+                } else {
+                    "Увеличить превью страниц"
+                };
+                let actions = actions.child(
+                    Button::new("details-preview-size")
+                        .label(preview_size_label)
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_preview_size(cx))),
                 );
                 let actions = if local {
                     actions.child(
@@ -791,8 +949,11 @@ impl Render for DetailsView {
                 if gallery.pages.is_empty() {
                     view = view.child(div().text_sm().child("Страниц нет"));
                 } else {
+                    let thumbnail_size = if self.previews_large { 200. } else { 100. };
+                    let thumbnail_height = if self.previews_large { 280. } else { 140. };
                     let pages = gallery.pages.iter().enumerate().map(|(index, page)| {
                         let label = format!("Стр. {}", page.number);
+                        let page_path = page.path.clone();
                         v_flex()
                             .id(("details-page", index))
                             .items_center()
@@ -810,17 +971,34 @@ impl Render for DetailsView {
                                         page.thumbnail.clone()
                                     }
                                     .as_deref(),
-                                    px(100.),
-                                    px(140.),
+                                    px(thumbnail_size),
+                                    px(thumbnail_height),
                                     cx,
                                 ),
                             )
                             .child(div().text_sm().child(label))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.read_from = Some(index + 1);
-                                this.read = true;
-                                cx.notify();
-                            }))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.start_page_press(index, page_path.clone(), cx);
+                                }),
+                            )
+                            .on_mouse_up(
+                                MouseButton::Left,
+                                cx.listener(move |this, _, _, cx| {
+                                    if Self::page_press_release(this, index, cx) {
+                                        this.read_from = Some(index + 1);
+                                        this.read = true;
+                                        cx.notify();
+                                    }
+                                }),
+                            )
+                            .on_mouse_up_out(
+                                MouseButton::Left,
+                                cx.listener(move |this, _, _, cx| {
+                                    let _ = Self::page_press_release(this, index, cx);
+                                }),
+                            )
                     });
                     view = view.child(
                         v_flex()
@@ -832,8 +1010,18 @@ impl Render for DetailsView {
             }
         }
 
+        let overlay = self.preview_overlay(window, cx);
         v_flex()
             .size_full()
+            .relative()
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    if this.hold_triggered {
+                        this.finish_page_press(cx);
+                    }
+                }),
+            )
             .child(
                 div().px_4().py_2().flex_shrink_0().child(
                     Button::new("details-back")
@@ -852,6 +1040,7 @@ impl Render for DetailsView {
                     .overflow_y_scroll()
                     .child(view),
             )
+            .when_some(overlay, |root, overlay| root.child(overlay))
     }
 }
 
