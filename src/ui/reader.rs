@@ -379,13 +379,10 @@ impl Render for ReaderView {
             )
             .child(div().text_sm().child(format!("Стр. {current} / {total}")))
             .child(
-                div()
+                super::components::gallery_title(self.gallery.display_title())
                     .flex_1()
-                    .min_w_0()
-                    .truncate()
                     .text_sm()
-                    .text_color(palette.text_secondary)
-                    .child(self.gallery.display_title().to_string()),
+                    .text_color(palette.text_secondary),
             )
             // Режим чтения (этап 8b): применяется сразу и сохраняется.
             .child(
@@ -454,7 +451,7 @@ impl Render for ReaderView {
 
         v_flex()
             .size_full()
-            .child(header)
+            .child(header.flex_shrink_0())
             .when_some(self.save_notice, |el, notice| {
                 el.child(div().px_4().child(notice.render(cx)))
             })

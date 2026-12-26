@@ -218,7 +218,6 @@ impl AppView {
             Some(Previous::Tags(tags)) => {
                 self.tags = Some(tags);
                 self.screen = Screen::Tags;
-                self.sync_followed(cx);
             }
             Some(Previous::Settings(settings)) => {
                 self.settings = Some(settings);
@@ -226,6 +225,7 @@ impl AppView {
             }
             Some(Previous::Followed) => self.screen = Screen::Followed,
         }
+        self.sync_followed(cx);
         cx.notify();
     }
 
@@ -260,7 +260,6 @@ impl AppView {
             Previous::Tags(tags) => {
                 self.tags = Some(tags);
                 self.screen = Screen::Tags;
-                self.sync_followed(cx);
             }
             Previous::Settings(settings) => {
                 self.settings = Some(settings);
@@ -268,6 +267,7 @@ impl AppView {
             }
             Previous::Followed => self.screen = Screen::Followed,
         }
+        self.sync_followed(cx);
         cx.notify();
     }
 
@@ -461,6 +461,7 @@ impl AppView {
             });
         }
         self.screen = Screen::Library;
+        self.sync_followed(cx);
         cx.notify();
     }
 
@@ -479,6 +480,18 @@ impl AppView {
         }
         if this.screen != Screen::Details || this.details.as_ref() != Some(&entity) {
             return;
+        }
+        if let Some(gallery) = entity.read(cx).loaded_gallery() {
+            let authors = gallery.artists();
+            let id = gallery.id;
+            if let Some(library) = &this.library {
+                library.update(cx, |view, cx| {
+                    view.remember_artists(id, authors.clone(), cx)
+                });
+            }
+            if let Some(saved) = &this.saved {
+                saved.update(cx, |view, cx| view.remember_artists(id, authors, cx));
+            }
         }
         if entity.read(cx).back_requested() {
             entity.update(cx, |view, _| {
@@ -499,7 +512,7 @@ impl AppView {
             // «Продолжить со стр. N» (этап 8a): ридер открывается с этой
             // страницы; «Читать» оставляет `None` → первая страница.
             let start_page = entity.update(cx, |view, _| view.take_read_from());
-            if let Some(gallery) = entity.read(cx).loaded_gallery() {
+            if let Some(gallery) = entity.read(cx).loaded_gallery().cloned() {
                 this.open_reader(gallery, start_page, cx);
             } else {
                 tracing::warn!("«Читать» без загруженной галереи — пропущено");
@@ -548,6 +561,11 @@ impl AppView {
             && let Some(followed) = &this.followed
         {
             followed.update(cx, |view, cx| view.acknowledge(id, cx));
+        }
+        if let Some(tag) = entity.update(cx, |view, _| view.take_follow_request()) {
+            let followed = this.ensure_followed(cx);
+            followed.update(cx, |view, cx| view.toggle(tag, this.api.clone(), cx));
+            return;
         }
         if let Some(tag) = entity.update(cx, |view, _| view.take_tag_clicked()) {
             this.open_tagged_library(tag, cx);
@@ -628,9 +646,16 @@ impl AppView {
             .clone()
     }
     fn sync_followed(&self, cx: &mut Context<Self>) {
-        if let (Some(tags), Some(followed)) = (&self.tags, &self.followed) {
-            let (busy, status) = followed.read(cx).state();
-            tags.update(cx, |v, cx| v.sync_followed(busy, status, cx));
+        let (busy, status) = self
+            .followed
+            .as_ref()
+            .map(|view| view.read(cx).state())
+            .unwrap_or_default();
+        if let Some(tags) = &self.tags {
+            tags.update(cx, |v, cx| v.sync_followed(busy, status.clone(), cx));
+        }
+        if let Some(library) = &self.library {
+            library.update(cx, |v, cx| v.sync_followed(busy, status, cx));
         }
     }
     fn open_followed(&mut self, cx: &mut Context<Self>) {
@@ -900,74 +925,98 @@ impl Render for AppView {
             self.screen,
             Screen::Boot | Screen::Onboarding | Screen::StorageChoice
         );
-        let content = match self.screen {
-            Screen::Boot => div()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(div().text_sm().child("Проверка сохранённого ключа…")),
-            Screen::Onboarding => div().size_full().child(self.onboarding.clone()).child(
-                // Отладочная кнопка: позволяет показать экран выбора
-                // хранилища (§6.2) без реальной ошибки keyring.
-                Button::new("app-open-storage")
-                    .label("Выбрать хранилище")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.screen = Screen::StorageChoice;
-                        cx.notify();
-                    })),
-            ),
-            Screen::StorageChoice => div().size_full().child(self.storage_choice.clone()).child(
-                Button::new("app-back-onboarding")
-                    .label("Назад")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.screen = Screen::Onboarding;
-                        cx.notify();
-                    })),
-            ),
-            Screen::Library => {
-                // Поле поиска требует `&mut Window` — создаём лениво при первом показе.
-                if self.library.is_none() {
-                    // Режим «по тегу» (этап 7a): выбран тег → список галерей
-                    // с тегом; флаг сбрасывается после создания.
-                    let tag = self.pending_tag.take();
-                    let api = self.api.clone();
-                    let loader = self.loader.clone();
-                    let library = cx.new(|cx| match tag {
-                        Some((tag, filters)) => {
-                            LibraryView::tagged(window, cx, api, loader, tag, filters)
-                        }
-                        None => LibraryView::new(window, cx, api, loader),
-                    });
-                    library.update(cx, |view, _| {
-                        view.set_back_enabled(!self.history.is_empty())
-                    });
-                    cx.observe(&library, Self::on_library_notify).detach();
-                    self.library = Some(library);
-                }
-                div()
+        let content =
+            match self.screen {
+                Screen::Boot => div()
                     .size_full()
-                    .child(self.library.clone().expect("library set"))
-            }
-            Screen::Details => div()
-                .size_full()
-                .child(self.details.clone().expect("details set")),
-            Screen::Reader => div()
-                .size_full()
-                .child(self.reader.clone().expect("reader set")),
-            Screen::Settings => div()
-                .size_full()
-                .child(self.settings.clone().expect("settings set")),
-            Screen::Tags => div()
-                .size_full()
-                .child(self.tags.clone().expect("tags set")),
-            Screen::Saved => div()
-                .size_full()
-                .child(self.saved.clone().expect("saved set")),
-            Screen::Followed => div()
-                .size_full()
-                .child(self.followed.clone().expect("followed set")),
-        };
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(div().text_sm().child("Проверка сохранённого ключа…")),
+                Screen::Onboarding => div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .id("app-onboarding-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .child(self.onboarding.clone()),
+                    )
+                    .child(
+                        // Отладочная кнопка: позволяет показать экран выбора
+                        // хранилища (§6.2) без реальной ошибки keyring.
+                        Button::new("app-open-storage")
+                            .label("Выбрать хранилище")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.screen = Screen::StorageChoice;
+                                cx.notify();
+                            })),
+                    ),
+                Screen::StorageChoice => div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .id("app-storage-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .child(self.storage_choice.clone()),
+                    )
+                    .child(Button::new("app-back-onboarding").label("Назад").on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.screen = Screen::Onboarding;
+                            cx.notify();
+                        }),
+                    )),
+                Screen::Library => {
+                    // Поле поиска требует `&mut Window` — создаём лениво при первом показе.
+                    if self.library.is_none() {
+                        // Режим «по тегу» (этап 7a): выбран тег → список галерей
+                        // с тегом; флаг сбрасывается после создания.
+                        let tag = self.pending_tag.take();
+                        let api = self.api.clone();
+                        let loader = self.loader.clone();
+                        let library = cx.new(|cx| match tag {
+                            Some((tag, filters)) => {
+                                LibraryView::tagged(window, cx, api, loader, tag, filters)
+                            }
+                            None => LibraryView::new(window, cx, api, loader),
+                        });
+                        library.update(cx, |view, _| {
+                            view.set_back_enabled(!self.history.is_empty())
+                        });
+                        cx.observe(&library, Self::on_library_notify).detach();
+                        self.library = Some(library);
+                        self.sync_followed(cx);
+                    }
+                    div()
+                        .size_full()
+                        .child(self.library.clone().expect("library set"))
+                }
+                Screen::Details => div()
+                    .size_full()
+                    .child(self.details.clone().expect("details set")),
+                Screen::Reader => div()
+                    .size_full()
+                    .child(self.reader.clone().expect("reader set")),
+                Screen::Settings => div()
+                    .size_full()
+                    .child(self.settings.clone().expect("settings set")),
+                Screen::Tags => div()
+                    .size_full()
+                    .child(self.tags.clone().expect("tags set")),
+                Screen::Saved => div()
+                    .size_full()
+                    .child(self.saved.clone().expect("saved set")),
+                Screen::Followed => div()
+                    .size_full()
+                    .child(self.followed.clone().expect("followed set")),
+            };
         let palette = ui::theme::current_palette(cx);
         let reader = self.screen == Screen::Reader;
         let position = match self.screen {

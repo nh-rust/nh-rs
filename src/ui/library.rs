@@ -14,7 +14,7 @@
 //! [`LibraryView::refresh_filters`].
 //!
 //! Поле поиска над сеткой запускает загрузку через API. Сетка показывает
-//! до 25 галерей в пяти колонках; клик по карточке открывает Details.
+//! до 25 галерей в адаптивных колонках; клик по карточке открывает Details.
 //! Пагинация и повтор запроса находятся в шапке экрана.
 //!
 use std::time::Duration;
@@ -40,6 +40,8 @@ use crate::ui::theme::current_palette;
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{IconName, Sizable};
 use std::collections::{HashMap, HashSet};
+
+use super::artists::ArtistLookup;
 
 const CATALOG_COLUMNS: usize = 5;
 const CATALOG_PAGE_SIZE: u32 = 25;
@@ -87,6 +89,7 @@ pub struct GalleryDelegate {
     items: Vec<GalleryListItem>,
     // None означает проверенный тег другого типа. Не запрашиваем его на каждой странице.
     artist_tags: HashMap<u64, Option<Tag>>,
+    artist_lookup: ArtistLookup,
     /// Текущий запрос поиска (пустой — каталог или режим тега).
     query: String,
     /// Режим «по тегу» (этап 7a): при пустом запросе список загружается
@@ -156,6 +159,7 @@ impl GalleryDelegate {
             previews: None,
             items: Vec::new(),
             artist_tags: HashMap::new(),
+            artist_lookup: ArtistLookup::default(),
             query: String::new(),
             tag: None,
             filters: Filters::default(),
@@ -174,15 +178,33 @@ impl GalleryDelegate {
         let mut seen = HashSet::new();
         self.items
             .iter()
+            .filter(|item| self.artist_lookup.get(item.id).is_none())
             .flat_map(|item| item.tag_ids.iter().copied())
             .filter(|id| !self.artist_tags.contains_key(id) && seen.insert(*id))
             .collect()
     }
 
     fn artists(&self, item: &GalleryListItem) -> Vec<Tag> {
+        if let Some(artists) = self.artist_lookup.get(item.id) {
+            return artists.to_vec();
+        }
         item.tag_ids
             .iter()
             .filter_map(|id| self.artist_tags.get(id)?.clone())
+            .collect()
+    }
+
+    fn galleries_missing_artists(&self) -> Vec<u64> {
+        self.items
+            .iter()
+            .filter(|item| self.artist_lookup.get(item.id).is_none())
+            .filter(|item| {
+                item.tag_ids
+                    .iter()
+                    .any(|id| !self.artist_tags.contains_key(id))
+                    || self.artists(item).is_empty()
+            })
+            .map(|item| item.id)
             .collect()
     }
 
@@ -312,6 +334,73 @@ impl GalleryDelegate {
         std::mem::take(&mut self.key_rejected)
     }
 
+    fn retry_artists(&mut self, cx: &mut Context<Self>) -> Task<()> {
+        let api = self.api.clone();
+        let ids = self.missing_tag_ids();
+        let generation = self.generation;
+        self.artist_lookup.clear_error();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            Self::fetch_artists(ids, &api, &this, generation, cx).await;
+        })
+    }
+
+    async fn fetch_artists(
+        ids: Vec<u64>,
+        api: &ApiHandle,
+        this: &WeakEntity<Self>,
+        generation: u64,
+        cx: &mut AsyncApp,
+    ) {
+        let Ok(Some(delay)) = this.read_with(cx, |delegate, _| {
+            (delegate.generation == generation).then(|| delegate.artist_lookup.retry_delay())
+        }) else {
+            return;
+        };
+        if !delay.is_zero() {
+            cx.background_executor().timer(delay).await;
+        }
+        // Сетка уже доступна. Ошибка отдельного пакета не скрывает выдачу.
+        for batch in ids.chunks(100) {
+            let tags = match ArtistLookup::with_retry(
+                async || api.tags_by_ids(batch).await,
+                cx.background_executor(),
+            )
+            .await
+            {
+                Ok(tags) => tags,
+                Err(error @ ApiError::RateLimited { .. }) => {
+                    let _ = this.update(cx, |delegate, cx| {
+                        if delegate.generation == generation {
+                            delegate.artist_lookup.set_error(error);
+                            cx.notify();
+                        }
+                    });
+                    return;
+                }
+                Err(_) => continue,
+            };
+            if !this
+                .update(cx, |delegate, cx| {
+                    if delegate.generation != generation {
+                        return false;
+                    }
+                    delegate.remember_tags(tags);
+                    cx.notify();
+                    true
+                })
+                .unwrap_or(false)
+            {
+                return;
+            }
+        }
+        if let Ok(Some(ids)) = this.read_with(cx, |delegate, _| {
+            (delegate.generation == generation).then(|| delegate.galleries_missing_artists())
+        }) {
+            ArtistLookup::fetch(ids, api, this, |delegate| &mut delegate.artist_lookup, cx).await;
+        }
+    }
+
     /// Запускает загрузку текущего запроса и страницы (поиск или пагинация).
     ///
     /// Увеличивает поколение: ответы на устаревшие запросы отбрасываются.
@@ -323,6 +412,7 @@ impl GalleryDelegate {
         self.loading = true;
         self.waiting_for_input_pause = debounce;
         self.error = None;
+        self.artist_lookup.clear_error();
         if let Some(previews) = &self.previews {
             previews.clear(cx);
         }
@@ -354,35 +444,17 @@ impl GalleryDelegate {
             let result = plan.request(&api, page, CATALOG_PAGE_SIZE).await;
             match result {
                 Ok(page) => {
-                    let Ok(ids) = this.update(cx, |delegate, cx| {
+                    let Ok(Some(ids)) = this.update(cx, |delegate, cx| {
                         if delegate.generation != request_gen {
-                            return Vec::new();
+                            return None;
                         }
                         delegate.apply_page(page);
                         cx.notify();
-                        delegate.missing_tag_ids()
+                        Some(delegate.missing_tag_ids())
                     }) else {
                         return;
                     };
-                    // Сетка уже доступна. Ошибка загрузки имён не скрывает выдачу.
-                    for batch in ids.chunks(100) {
-                        let Ok(tags) = api.tags_by_ids(batch).await else {
-                            break;
-                        };
-                        if !this
-                            .update(cx, |delegate, cx| {
-                                if delegate.generation != request_gen {
-                                    return false;
-                                }
-                                delegate.remember_tags(tags);
-                                cx.notify();
-                                true
-                            })
-                            .unwrap_or(false)
-                        {
-                            break;
-                        }
-                    }
+                    Self::fetch_artists(ids, &api, &this, request_gen, cx).await;
                 }
                 Err(err) => {
                     this.update(cx, |delegate, cx| {
@@ -417,6 +489,10 @@ pub struct LibraryView {
     grid_scroll: ScrollHandle,
     open_gallery: Option<u64>,
     tag_clicked: Option<Tag>,
+    follow_request: Option<Tag>,
+    followed: bool,
+    follow_busy: bool,
+    follow_status: String,
     back: bool,
     can_go_back: bool,
     subscription: Option<u64>,
@@ -549,6 +625,10 @@ impl LibraryView {
             grid_scroll: ScrollHandle::new(),
             open_gallery: None,
             tag_clicked: None,
+            follow_request: None,
+            followed: false,
+            follow_busy: false,
+            follow_status: String::new(),
             back: false,
             can_go_back: false,
             subscription: None,
@@ -606,6 +686,31 @@ impl LibraryView {
     /// Забирает выбранного автора для перехода в каталог.
     pub(crate) fn take_tag_clicked(&mut self) -> Option<Tag> {
         self.tag_clicked.take()
+    }
+
+    pub(crate) fn remember_artists(&mut self, id: u64, authors: Vec<Tag>, cx: &mut Context<Self>) {
+        self.catalog.update(cx, |delegate, cx| {
+            if delegate.items.iter().any(|item| item.id == id)
+                && delegate.artist_lookup.remember(id, authors)
+            {
+                cx.notify();
+            }
+        });
+    }
+
+    pub(crate) fn take_follow_request(&mut self) -> Option<Tag> {
+        self.follow_request.take()
+    }
+
+    pub(crate) fn sync_followed(&mut self, busy: bool, status: String, cx: &mut Context<Self>) {
+        self.followed = self
+            .catalog
+            .read(cx)
+            .tag()
+            .is_some_and(|tag| tag.is_artist() && store::is_followed(tag.id));
+        self.follow_busy = busy;
+        self.follow_status = status;
+        cx.notify();
     }
 
     /// Забирает флаг ошибки авторизации в каталоге.
@@ -730,12 +835,12 @@ impl LibraryView {
         let grid_padding = scaled_px(24., cx);
         let grid_gap = scaled_px(18., cx);
         let target_width = scaled_px(if self.dense { 100. } else { 150. }, cx);
-        let columns = (if self.dense { 7 } else { CATALOG_COLUMNS })
-            .min((width / target_width) as usize)
-            .max(3);
-        let card_width = ((width - grid_padding * 2. - grid_gap * (columns - 1) as f32)
-            / columns as f32)
-            .max(px(1.));
+        let (columns, card_width) = shelf::grid_geometry(
+            width - grid_padding * 2.,
+            grid_gap,
+            target_width,
+            if self.dense { 7 } else { CATALOG_COLUMNS },
+        );
         let cover_height = (card_width * 1.4).clamp(scaled_px(72., cx), scaled_px(380., cx));
         let mut cards = {
             let catalog = self.catalog.read(cx);
@@ -851,10 +956,8 @@ impl LibraryView {
                                         .gap_1()
                                         .text_sm()
                                         .child(
-                                            div()
-                                                .truncate()
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .child(title),
+                                            super::components::gallery_title(title)
+                                                .font_weight(FontWeight::SEMIBOLD),
                                         )
                                         .when(!artists.is_empty(), |row| {
                                             row.child(super::artists::links(
@@ -880,7 +983,13 @@ impl LibraryView {
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.grid_scroll)
-            .child(v_flex().p(grid_padding).gap(grid_gap).children(rows))
+            .child(
+                v_flex()
+                    .w_full()
+                    .p(grid_padding)
+                    .gap(grid_gap)
+                    .children(rows),
+            )
     }
 }
 
@@ -890,6 +999,12 @@ impl Render for LibraryView {
         // заимствованиями и `cx.listener` конфликтует по заимствованию.
         let palette = current_palette(cx);
         let grid_padding = scaled_px(24., cx);
+        let artist_error = self
+            .catalog
+            .read(cx)
+            .artist_lookup
+            .error()
+            .map(ApiError::user_message);
         let (shown, total, page, pages, loading, can_prev, can_next, error, title) = {
             let delegate = self.catalog.read(cx);
             // Заголовок: поиск перекрывает режим тега (этап 7a); активный
@@ -916,9 +1031,49 @@ impl Render for LibraryView {
             )
         };
         let width = shelf::content_width(window, cx);
+        let author = {
+            let delegate = self.catalog.read(cx);
+            delegate
+                .tag()
+                .filter(|tag| delegate.query().is_empty() && tag.is_artist())
+                .cloned()
+        };
         self.sync_page_input(window, cx, page);
         let compact = width < scaled_px(780., cx);
         let count = total.map_or_else(|| shown.to_string(), |n| format!("{shown} из {n}"));
+        let author_status = author.is_some() && !self.follow_status.is_empty();
+        let title_row = h_flex()
+            .flex_1()
+            .min_w(scaled_px(240., cx).min((width - grid_padding * 2.).max(px(1.))))
+            .gap_2()
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(FontWeight::BOLD)
+                    .text_2xl()
+                    .child(title),
+            )
+            .when_some(author, |row, tag| {
+                row.child(
+                    div()
+                        .flex_shrink_0()
+                        .debug_selector(|| "library-follow-author".into())
+                        .child(
+                            Button::new("library-follow-author")
+                                .label(if self.followed {
+                                    "Не следить"
+                                } else {
+                                    "Отслеживать"
+                                })
+                                .disabled(self.follow_busy)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.follow_request = Some(tag.clone());
+                                    cx.notify();
+                                })),
+                        ),
+                )
+            });
         let mut header = v_flex()
             .size_full()
             .bg(palette.background)
@@ -961,16 +1116,10 @@ impl Render for LibraryView {
                     .px(grid_padding)
                     .pt_4()
                     .gap_2()
+                    .items_center()
                     .flex_shrink_0()
-                    .child(
-                        div()
-                            .min_w_0()
-                            .flex_1()
-                            .truncate()
-                            .font_weight(FontWeight::BOLD)
-                            .text_2xl()
-                            .child(title),
-                    )
+                    .flex_wrap()
+                    .child(title_row)
                     .when(!compact, |e| {
                         e.child(
                             div()
@@ -1038,6 +1187,15 @@ impl Render for LibraryView {
                             .on_click(cx.listener(|this, _, _, cx| this.change_page(true, cx))),
                     ),
             )
+            .when(author_status, |e| {
+                e.child(
+                    div()
+                        .px(grid_padding)
+                        .text_sm()
+                        .text_color(palette.text_secondary)
+                        .child(self.follow_status.clone()),
+                )
+            })
             .when(self.bookmark_error, |e| {
                 e.child(
                     div()
@@ -1054,6 +1212,7 @@ impl Render for LibraryView {
                     .px_4()
                     .py_2()
                     .gap_2()
+                    .flex_wrap()
                     .items_center()
                     .child(div().text_sm().text_color(palette.error).child(message))
                     .child(
@@ -1062,6 +1221,17 @@ impl Render for LibraryView {
                             .on_click(cx.listener(|this, _, _, cx| this.retry(cx))),
                     ),
             );
+        }
+        if let Some(message) = artist_error.filter(|_| !loading && !failed) {
+            header = header.child(super::artists::error_notice(
+                message,
+                cx.listener(|this, _, _, cx| {
+                    this.request_task = this
+                        .catalog
+                        .update(cx, |delegate, cx| delegate.retry_artists(cx));
+                }),
+                cx,
+            ));
         }
 
         header
@@ -1088,6 +1258,7 @@ impl Render for LibraryView {
                 h_flex()
                     .justify_center()
                     .gap_2()
+                    .flex_wrap()
                     .px(grid_padding)
                     .py_3()
                     .flex_shrink_0()
@@ -1132,6 +1303,122 @@ mod tests {
     use crate::api::models::{Pagination, Tag};
     use crate::settings::Filters;
     use std::sync::Arc;
+
+    #[gpui::test]
+    async fn catalog_recovers_authors_from_incomplete_tag_batches(cx: &mut gpui::TestAppContext) {
+        use gpui::AppContext as _;
+        use wiremock::matchers::path;
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        cx.executor().allow_parking();
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let mut cards: Vec<_> = mock_galleries().into_iter().take(4).collect();
+        cards[0].tag_ids = (1..=100).collect();
+        cards[1].tag_ids = vec![101];
+        cards[2].tag_ids = vec![101, 102];
+        cards[3].tag_ids.clear();
+        let first_batch = (1..=100)
+            .map(|id| id.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        let server = runtime.block_on(async {
+            let server = MockServer::start().await;
+            Mock::given(path("/galleries"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(envelope(cards)))
+                .expect(1)
+                .mount(&server)
+                .await;
+            Mock::given(path("/tags/ids"))
+                .and(wiremock::matchers::query_param("ids", first_batch))
+                .respond_with(ResponseTemplate::new(500))
+                .expect(1)
+                .mount(&server)
+                .await;
+            Mock::given(path("/tags/ids"))
+                .and(wiremock::matchers::query_param("ids", "101,102"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([
+                    {"id":101,"type":"artist","name":"Batch author"}
+                ])))
+                .expect(1)
+                .mount(&server)
+                .await;
+            for (id, names) in [
+                (1, vec!["Detail author"]),
+                (3, vec!["Batch author", "Second author"]),
+                (4, vec![]),
+            ] {
+                let tags = names.into_iter().enumerate().map(|(i, name)| {
+                    serde_json::json!({"id": 101 + i, "type": "artist", "name": name})
+                }).collect::<Vec<_>>();
+                Mock::given(path(format!("/galleries/{id}")))
+                    .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                        "id": id, "media_id": "fixture", "tags": tags
+                    })))
+                    .expect(1)
+                    .mount(&server)
+                    .await;
+            }
+            Mock::given(path("/galleries/2"))
+                .respond_with(ResponseTemplate::new(500))
+                .expect(0)
+                .mount(&server)
+                .await;
+            server
+        });
+        let api = Arc::new(crate::api::client::NhentaiClient::with_base_url(&format!(
+            "{}/",
+            server.uri()
+        )));
+        let delegate = cx.new(|_| GalleryDelegate::new(api));
+        let fetch = delegate.update(cx, |delegate, cx| delegate.fetch(false, cx));
+        let (finished, done) = std::sync::mpsc::channel();
+        cx.executor()
+            .spawn(async move {
+                fetch.await;
+                let _ = finished.send(());
+            })
+            .detach();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while let Err(std::sync::mpsc::TryRecvError::Empty) = done.try_recv() {
+            cx.run_until_parked();
+            cx.executor()
+                .advance_clock(std::time::Duration::from_secs(6));
+            assert!(
+                std::time::Instant::now() < deadline,
+                "author lookup did not finish"
+            );
+            std::thread::yield_now();
+        }
+        delegate.read_with(cx, |delegate, _| {
+            let names: Vec<Vec<_>> = delegate
+                .items()
+                .iter()
+                .map(|item| {
+                    delegate
+                        .artists(item)
+                        .into_iter()
+                        .map(|tag| tag.name)
+                        .collect()
+                })
+                .collect();
+            assert_eq!(
+                names,
+                [
+                    vec!["Detail author"],
+                    vec!["Batch author"],
+                    vec!["Batch author", "Second author"],
+                    vec![]
+                ]
+            );
+            assert_eq!(delegate.artist_lookup.get(4), Some([].as_slice()));
+            assert!(delegate.galleries_missing_artists().is_empty());
+            assert!(delegate.artist_lookup.error().is_none());
+        });
+        runtime.block_on(server.verify());
+    }
 
     #[gpui::test]
     async fn catalog_search_responds_to_input_and_clearing(cx: &mut gpui::TestAppContext) {
@@ -1200,6 +1487,39 @@ mod tests {
 
     fn delegate() -> GalleryDelegate {
         GalleryDelegate::new(Arc::new(MockMangaApi::new()))
+    }
+
+    #[cfg(debug_assertions)]
+    #[gpui::test]
+    async fn author_catalog_button_emits_follow_request(cx: &mut gpui::TestAppContext) {
+        use gpui::{Modifiers, px, size};
+
+        cx.update(gpui_component::init);
+        let mut author = crate::api::mock::mock_tags(crate::api::TagType::Artist).remove(0);
+        author.id = u64::MAX;
+        let expected = author.clone();
+        let (view, cx) = cx.add_window_view(move |window, cx| {
+            let mut delegate = delegate();
+            delegate.tag = Some(author);
+            let loader = Arc::new(crate::images::ImageLoader::for_tests(
+                Vec::new(),
+                1024,
+                None,
+            ));
+            LibraryView::build(delegate, window, cx, loader)
+        });
+        cx.simulate_resize(size(px(560.), px(480.)));
+        cx.update(|window, app| {
+            let _ = window.draw(app);
+        });
+        let button = cx.debug_bounds("library-follow-author").unwrap();
+        cx.simulate_click(button.center(), Modifiers::none());
+        cx.update(|_, app| {
+            view.update(app, |view, _| {
+                assert_eq!(view.take_follow_request(), Some(expected));
+                assert!(view.take_follow_request().is_none());
+            });
+        });
     }
 
     fn envelope(

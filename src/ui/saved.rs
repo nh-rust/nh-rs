@@ -15,12 +15,14 @@ use gpui::*;
 use gpui_component::button::Button;
 use gpui_component::{h_flex, v_flex};
 
-use crate::api::ApiHandle;
+use crate::api::{ApiError, ApiHandle, Tag};
 use crate::images::ImageLoaderHandle;
 use crate::offline::Downloads;
 use crate::store::{self, BookmarkEntry, HistoryEntry};
 use crate::ui::previews::Previews;
 use crate::ui::theme::{Palette, current_palette};
+
+use super::artists::ArtistLookup;
 
 const GRID_COLUMNS: usize = 10;
 
@@ -53,6 +55,9 @@ pub struct SavedView {
     history: Vec<HistoryEntry>,
     previews: Previews,
     downloads: Entity<Downloads>,
+    api: ApiHandle,
+    artist_lookup: ArtistLookup,
+    artist_task: Task<()>,
     /// Выбрана галерея (AppView забирает через `take_open`).
     open: Option<u64>,
     tag_clicked: Option<crate::api::Tag>,
@@ -70,19 +75,22 @@ impl SavedView {
         downloads: Entity<Downloads>,
         cx: &mut Context<Self>,
     ) -> Self {
-        if mode == SavedMode::Offline {
-            cx.observe(&downloads, |_, _, cx| cx.notify()).detach();
-        }
-        Self {
+        cx.observe(&downloads, |_, _, cx| cx.notify()).detach();
+        let mut view = Self {
             downloads,
             mode,
             bookmarks: store::load_bookmarks(),
             history: store::load_history(),
-            previews: Previews::new(loader, cx).with_history_lookup(api),
+            previews: Previews::new(loader, cx).with_history_lookup(api.clone()),
+            api,
+            artist_lookup: ArtistLookup::default(),
+            artist_task: Task::ready(()),
             open: None,
             tag_clicked: None,
             back: false,
-        }
+        };
+        view.fetch_missing_artists(cx);
+        view
     }
 
     /// Забирает выбранную галерею (AppView: открыть Details).
@@ -104,10 +112,58 @@ impl SavedView {
     pub(crate) fn mode(&self) -> SavedMode {
         self.mode
     }
+
+    pub(crate) fn remember_artists(&mut self, id: u64, authors: Vec<Tag>, cx: &mut Context<Self>) {
+        let has_card = match self.mode {
+            SavedMode::Bookmarks => self.bookmarks.iter().any(|entry| entry.id == id),
+            SavedMode::History => self.history.iter().any(|entry| entry.id == id),
+            SavedMode::Offline => false,
+        };
+        if has_card && self.artist_lookup.remember(id, authors) {
+            cx.notify();
+        }
+    }
     /// Обновляет данные после возврата из деталей.
     pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
         self.bookmarks = store::load_bookmarks();
         self.history = store::load_history();
+        self.fetch_missing_artists(cx);
+        cx.notify();
+    }
+
+    fn fetch_missing_artists(&mut self, cx: &mut Context<Self>) {
+        let entries: Vec<_> = match self.mode {
+            SavedMode::Offline => return,
+            SavedMode::Bookmarks => self
+                .bookmarks
+                .iter()
+                .map(|entry| (entry.id, &entry.artists))
+                .collect(),
+            SavedMode::History => self
+                .history
+                .iter()
+                .map(|entry| (entry.id, &entry.artists))
+                .collect(),
+        };
+        let downloads = self.downloads.read(cx);
+        let ids = entries
+            .into_iter()
+            .filter(|(id, artists)| {
+                artists.is_empty()
+                    && downloads.gallery(*id).is_none()
+                    && self.artist_lookup.get(*id).is_none()
+            })
+            .map(|(id, _)| id)
+            .collect();
+        let delay = self.artist_lookup.retry_delay();
+        self.artist_lookup.clear_error();
+        let api = self.api.clone();
+        self.artist_task = cx.spawn(async move |this, cx| {
+            if !delay.is_zero() {
+                cx.background_executor().timer(delay).await;
+            }
+            ArtistLookup::fetch(ids, &api, &this, |view| &mut view.artist_lookup, cx).await;
+        });
         cx.notify();
     }
 
@@ -117,7 +173,7 @@ impl SavedView {
             tracing::warn!(%err, "не удалось удалить закладку");
         }
         self.bookmarks = store::load_bookmarks();
-        cx.notify();
+        self.fetch_missing_artists(cx);
     }
 }
 
@@ -128,6 +184,7 @@ impl Render for SavedView {
         let header = h_flex()
             .p_4()
             .items_center()
+            .flex_wrap()
             .gap_2()
             .child(
                 Button::new("saved-back")
@@ -157,10 +214,92 @@ impl Render for SavedView {
                 e.child(div().text_color(palette.error).child("Ошибка удаления"))
             })
         });
+        let header = header.when(self.mode == SavedMode::Bookmarks, |el| {
+            el.child(
+                Button::new("bookmarks-export")
+                    .label("Экспорт JSON")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let prompt = cx.prompt_for_paths(PathPromptOptions {
+                            files: false,
+                            directories: true,
+                            multiple: false,
+                            prompt: Some("Выбрать папку для экспорта закладок".into()),
+                        });
+                        let entries = this.bookmarks.clone();
+                        cx.spawn(async move |this, cx| {
+                            let result = match prompt.await {
+                                Ok(Ok(Some(paths))) => paths
+                                    .into_iter()
+                                    .next()
+                                    .map(|dir| {
+                                        std::fs::write(
+                                            dir.join("nh-rs-bookmarks.json"),
+                                            serde_json::to_vec_pretty(&entries).unwrap_or_default(),
+                                        )
+                                    })
+                                    .transpose(),
+                                _ => return,
+                            };
+                            let _ = this.update(cx, |_, cx| {
+                                if let Err(error) = result {
+                                    tracing::warn!(%error, "не удалось экспортировать закладки");
+                                }
+                                cx.notify();
+                            });
+                        })
+                        .detach();
+                    })),
+            )
+            .child(
+                Button::new("bookmarks-import")
+                    .label("Импорт JSON")
+                    .on_click(cx.listener(|_this, _, _, cx| {
+                        let prompt = cx.prompt_for_paths(PathPromptOptions {
+                            files: true,
+                            directories: false,
+                            multiple: false,
+                            prompt: Some("Выбрать JSON закладок".into()),
+                        });
+                        cx.spawn(async move |this, cx| {
+                            let path = match prompt.await {
+                                Ok(Ok(Some(paths))) => paths.into_iter().next(),
+                                _ => return,
+                            };
+                            let result = path
+                                .ok_or_else(|| std::io::Error::other("не выбран файл"))
+                                .and_then(std::fs::read)
+                                .and_then(|bytes| {
+                                    serde_json::from_slice::<Vec<BookmarkEntry>>(&bytes)
+                                        .map_err(std::io::Error::other)
+                                })
+                                .and_then(store::import_bookmarks);
+                            let _ = this.update(cx, |view, cx| {
+                                if let Err(error) = result {
+                                    tracing::warn!(%error, "не удалось импортировать закладки");
+                                }
+                                view.bookmarks = store::load_bookmarks();
+                                view.fetch_missing_artists(cx);
+                                cx.notify();
+                            });
+                        })
+                        .detach();
+                    })),
+            )
+        });
         let body = self.render_grid(super::shelf::content_width(window, cx), palette, cx);
         v_flex()
             .size_full()
             .child(header.flex_shrink_0())
+            .when_some(
+                self.artist_lookup.error().map(ApiError::user_message),
+                |view, message| {
+                    view.child(super::artists::error_notice(
+                        message,
+                        cx.listener(|this, _, _, cx| this.fetch_missing_artists(cx)),
+                        cx,
+                    ))
+                },
+            )
             .child(body)
     }
 }
@@ -169,10 +308,11 @@ impl SavedView {
     /// Одинаковые размеры, прокрутка и отложенная загрузка для обоих разделов.
     fn render_grid(&self, width: Pixels, palette: Palette, cx: &mut Context<Self>) -> AnyElement {
         let downloads = self.downloads.read(cx);
-        let authors = |id, saved: &[crate::api::Tag]| {
-            downloads
-                .gallery(id)
-                .map_or_else(|| saved.to_vec(), |g| g.artists())
+        let authors = |id, saved: &[Tag]| {
+            downloads.gallery(id).map_or_else(
+                || self.artist_lookup.get(id).unwrap_or(saved).to_vec(),
+                |g| g.artists(),
+            )
         };
         let offline: Vec<_> = if self.mode == SavedMode::Offline {
             self.downloads
@@ -266,12 +406,12 @@ impl SavedView {
         }
         let grid_padding = scaled_px(16., cx);
         let grid_gap = scaled_px(8., cx);
-        let columns = GRID_COLUMNS
-            .min((width / scaled_px(96., cx)) as usize)
-            .max(3);
-        let width = ((width - grid_padding * 2. - grid_gap * (columns - 1) as f32)
-            / columns as f32)
-            .max(px(1.));
+        let (columns, width) = super::shelf::grid_geometry(
+            width - grid_padding * 2.,
+            grid_gap,
+            scaled_px(120., cx),
+            GRID_COLUMNS,
+        );
         let height = (width * 1.4).clamp(scaled_px(52., cx), scaled_px(240., cx));
         let rows = entries.chunks(columns).map(|entries| {
             h_flex()
@@ -308,7 +448,7 @@ impl SavedView {
                                     .px_1()
                                     .py_1()
                                     .text_xs()
-                                    .child(div().truncate().child(title.clone()))
+                                    .child(super::components::gallery_title(title.clone()))
                                     .when(!artists.is_empty(), |row| {
                                         row.child(super::artists::links(
                                             artists.clone(),
@@ -423,7 +563,13 @@ impl SavedView {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .child(v_flex().p(grid_padding).gap(grid_gap).children(rows))
+            .child(
+                v_flex()
+                    .w_full()
+                    .p(grid_padding)
+                    .gap(grid_gap)
+                    .children(rows),
+            )
             .into_any_element()
     }
 

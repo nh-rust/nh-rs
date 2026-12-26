@@ -4,8 +4,9 @@
 > [nhentai API — Swagger UI](https://nhentai.net/api/v2/docs)
 > (OpenAPI 3.1.0).
 >
-> **Реализовано (этап 4):** трейт `MangaApi` (`src/api/mod.rs`) шестью методами
-> (проверка ключа, каталог, поиск, детали, популярные, random); реализации —
+> **Реализовано:** трейт `MangaApi` (`src/api/mod.rs`) с десятью методами
+> для проверки ключа, каталога, поиска и тегов, деталей, популярных и случайных
+> галерей; реализации —
 > `NhentaiClient` (reqwest + rustls, интеграционные тесты на wiremock) и
 > `MockMangaApi` (тестовые данные, `NH_RS_MOCK_API=1`).
 >
@@ -73,6 +74,8 @@
   `GET /search` поддерживает `artist:"имя автора"` и `pages:>=24` (также `>`, `<`, `<=`, `=`).
 - `/tags/{type}` (этап 7a): `type` ∈ `artist`, `category`, `character`,
   `group`, `language`, `parody`, `tag`; `per_page` по умолчанию — 120.
+  Клиент использует размер страницы по умолчанию и показывает все записи
+  из `result` в одной прокручиваемой таблице.
   Оба эндпоинта — публичные read-эндпоинты (без заголовка авторизации).
 - `/galleries/popular` в живых ответах отдаёт «голый» массив без конверта.
 - В nhentai **нет глав**: объект `Gallery` содержит поле `pages`
@@ -118,12 +121,20 @@
 `tag_ids[]`, `blacklisted`. Отображаемое название — `display_title()`:
 english → japanese → `media_id`.
 
+Имена авторов разрешаются через `GET /tags/ids`; для карточек без найденного
+автора или с неразрешёнными ID используется `GET /galleries/{id}`. Успешный
+пустой список авторов и ошибка запроса обрабатываются отдельно.
+
 ### Детали (`Gallery`)
 
 `id`, `media_id`, объект `title` (`{english?, japanese?, pretty?}`),
 `cover?` / `thumbnail?` — `{path, width, height}` (относительные пути вида
 `galleries/{media_id}/...`), `scanlator`, `upload_date?`, `tags[]`,
 `num_pages`, `num_favorites`, `pages[]`.
+
+`upload_date` — время публикации галереи на сервисе в секундах Unix. На странице
+работы оно отображается в системном часовом поясе с учётом смещения на дату
+публикации. Даты исходного выпуска издания в модели нет.
 
 - `tags[]`: `{id, type, name, slug, url, count, description?}` — поле `type`
   в Rust переименовано в `tag_type` (ключевое слово); типы: `tag`, `artist`,

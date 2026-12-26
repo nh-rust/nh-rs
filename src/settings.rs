@@ -212,6 +212,17 @@ pub struct Settings {
     pub export_dir: Option<PathBuf>,
     /// Сохранять в выбранную папку без запроса пути.
     pub export_skip_prompt: bool,
+    /// Сортировки справочника тегов по каждой вкладке.
+    pub tag_sorts: std::collections::BTreeMap<String, TagSort>,
+}
+
+/// Способ сортировки тегов в конкретной вкладке.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TagSort {
+    #[default]
+    Popularity,
+    Alphabetical,
 }
 
 /// Ошибка записи настроек.
@@ -381,6 +392,7 @@ mod tests {
             details_previews_large: true,
             export_skip_prompt: true,
             export_dir: Some(PathBuf::from("Books")),
+            tag_sorts: Default::default(),
         };
         let text = toml::to_string_pretty(&settings).unwrap();
         assert!(text.contains("session"));

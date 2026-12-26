@@ -9,7 +9,7 @@
 //! или реальный клиент; контента реального сервиса нет (README, раздел 16
 //! `AGENTS.md`).
 //!
-//! В версии 1.2.0 обложка отображается вдвое крупнее. Размер превью страниц
+//! В версии 1.3.0 обложка отображается вдвое крупнее. Размер превью страниц
 //! переключается и сохраняется в `settings.toml`; удержание ЛКМ на превью одну
 //! полсекунды открывает полноразмерный оверлей до отпускания кнопки.
 //!
@@ -31,6 +31,7 @@
 use crate::offline::{self, Downloads};
 use crate::ui::scale::scaled_px;
 
+use chrono::{Local, TimeZone};
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::Disableable as _;
@@ -490,9 +491,9 @@ impl DetailsView {
 
     /// Загруженная галерея для ридера (None, если ещё не загружена или
     /// ошибка — кнопка «Читать» в этом случае не показывается).
-    pub fn loaded_gallery(&self) -> Option<Gallery> {
+    pub fn loaded_gallery(&self) -> Option<&Gallery> {
         match &self.state {
-            DetailsState::Loaded(gallery) => Some((**gallery).clone()),
+            DetailsState::Loaded(gallery) => Some(gallery),
             DetailsState::Loading | DetailsState::Err(_) => None,
         }
     }
@@ -617,10 +618,22 @@ impl DetailsView {
     }
 }
 
+/// Смещение определяется на момент публикации, включая сезонный перевод часов.
+fn publication_time(timestamp: i64, zone: &impl TimeZone) -> Option<String> {
+    let date = zone.timestamp_opt(timestamp, 0).single()?;
+    Some(
+        date.fixed_offset()
+            .format("%Y-%m-%d %H:%M:%S (UTC%:z)")
+            .to_string(),
+    )
+}
+
 impl Render for DetailsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = current_palette(cx);
-        let mut view = v_flex().p_4().gap_3();
+        let padding = scaled_px(16., cx);
+        let width = (super::shelf::content_width(window, cx) - padding * 2.).max(px(1.));
+        let mut view = v_flex().w_full().p(padding).gap_3();
 
         match &self.state {
             DetailsState::Loading => {
@@ -648,27 +661,34 @@ impl Render for DetailsView {
                 let failure = downloads.failed.contains(&id);
                 let delete_error = downloads.delete_error == Some(id);
                 let artists = gallery.artists();
+                let published = gallery
+                    .upload_date
+                    .and_then(|timestamp| publication_time(timestamp, &Local));
                 let cover = gallery.cover.as_ref().or(gallery.thumbnail.as_ref());
                 let local_cover = local.then(|| offline::thumb(id, 0));
+                let cover_width = scaled_px(272., cx).min(width);
+                let stack = width < cover_width + scaled_px(256., cx);
                 view = view.child(
                     h_flex()
                         .items_start()
-                        .flex_wrap()
+                        .w_full()
+                        .when(stack, |el| el.flex_col())
                         .gap_4()
                         .child(
                             self.previews.render(
                                 local_cover
                                     .as_deref()
                                     .or_else(|| cover.map(|image| image.path.as_str())),
-                                scaled_px(272., cx),
-                                scaled_px(384., cx),
+                                cover_width,
+                                cover_width * (384. / 272.),
                                 cx,
                             ),
                         )
                         .child(
                             v_flex()
                                 .flex_1()
-                                .min_w(rems(10.))
+                                .min_w_0()
+                                .when(stack, |el| el.w_full().flex_none())
                                 .gap_2()
                                 .child(
                                     div()
@@ -688,7 +708,13 @@ impl Render for DetailsView {
                                     "ID {} · {} страниц",
                                     gallery.id,
                                     gallery.num_pages.max(gallery.pages.len() as u32),
-                                ))),
+                                )))
+                                .child(div().text_sm().text_color(palette.text_secondary).child(
+                                    format!(
+                                        "Опубликовано на сайте: {}",
+                                        published.as_deref().unwrap_or("дата не указана")
+                                    ),
+                                )),
                         ),
                 );
 
@@ -700,7 +726,7 @@ impl Render for DetailsView {
                 let bookmark_pages = gallery.num_pages.max(gallery.pages.len() as u32);
                 let bookmarked = self.bookmarked;
                 let continue_page = self.last_page;
-                let actions = h_flex().gap_2().flex_wrap();
+                let actions = h_flex().w_full().gap_2().flex_wrap();
                 let actions = if has_pages {
                     actions.child(
                         Button::new("details-read")
@@ -742,6 +768,7 @@ impl Render for DetailsView {
                     actions.child(
                         h_flex()
                             .gap_1()
+                            .flex_wrap()
                             .child(
                                 div()
                                     .px_2()
@@ -966,14 +993,24 @@ impl Render for DetailsView {
                     view = view.child(div().text_sm().child("Страниц нет"));
                 } else {
                     let thumbnail_size = if self.previews_large { 200. } else { 100. };
-                    let thumbnail_height = if self.previews_large { 280. } else { 140. };
+                    let gap = scaled_px(8., cx);
+                    let cell_padding = scaled_px(4., cx);
+                    let (columns, cell_width) = super::shelf::grid_geometry(
+                        width,
+                        gap,
+                        scaled_px(thumbnail_size, cx) + cell_padding * 2.,
+                        u16::MAX as usize,
+                    );
+                    let thumbnail_width = (cell_width - cell_padding * 2.).max(px(1.));
                     let pages = gallery.pages.iter().enumerate().map(|(index, page)| {
                         let label = format!("Стр. {}", page.number);
                         let page_path = page.path.clone();
                         v_flex()
                             .id(("details-page", index))
                             .items_center()
-                            .p_1()
+                            .p(cell_padding)
+                            .w_full()
+                            .min_w_0()
                             .rounded_sm()
                             .cursor_pointer()
                             .role(Role::Button)
@@ -987,8 +1024,8 @@ impl Render for DetailsView {
                                         page.thumbnail.clone()
                                     }
                                     .as_deref(),
-                                    scaled_px(thumbnail_size, cx),
-                                    scaled_px(thumbnail_height, cx),
+                                    thumbnail_width,
+                                    thumbnail_width * 1.4,
                                     cx,
                                 ),
                             )
@@ -1020,7 +1057,15 @@ impl Render for DetailsView {
                         v_flex()
                             .gap_1()
                             .child(div().text_sm().child("Страницы:"))
-                            .child(h_flex().flex_wrap().gap_2().children(pages)),
+                            .child(
+                                div()
+                                    .w_full()
+                                    .grid()
+                                    .grid_cols(columns as u16)
+                                    .items_start()
+                                    .gap(gap)
+                                    .children(pages),
+                            ),
                     );
                 }
             }
@@ -1062,7 +1107,22 @@ impl Render for DetailsView {
 
 #[cfg(test)]
 mod tests {
-    use super::{DetailsView, ExportProgress};
+    use super::{DetailsView, ExportProgress, publication_time};
+
+    #[test]
+    fn publication_time_uses_local_date_and_offset() {
+        let east = chrono::FixedOffset::east_opt(3 * 3600).unwrap();
+        let west = chrono::FixedOffset::west_opt(3 * 3600 + 30 * 60).unwrap();
+        assert_eq!(
+            publication_time(1_709_251_199, &east).as_deref(),
+            Some("2024-03-01 02:59:59 (UTC+03:00)")
+        );
+        assert_eq!(
+            publication_time(1_709_251_200, &west).as_deref(),
+            Some("2024-02-29 20:30:00 (UTC-03:30)")
+        );
+        assert_eq!(publication_time(i64::MAX, &chrono::Local), None);
+    }
 
     /// Надпись кнопки экспорта CBZ (этап 9a): состояния — не запускалось,
     /// выполняется (прогресс), завершено, завершено с пропущенными, ошибка.

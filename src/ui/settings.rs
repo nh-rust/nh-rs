@@ -367,6 +367,7 @@ impl Render for SettingsView {
             .child(div().text_sm().child("Тема оформления:"))
             .child(
                 h_flex()
+                    .w_full()
                     .gap_2()
                     .flex_wrap()
                     .child(self.theme_button(ThemeSetting::Dark, cx))
@@ -375,7 +376,7 @@ impl Render for SettingsView {
             .when_some(self.theme_notice, |el, notice| el.child(notice.render(cx)))
             .child(div().text_sm().mt_2().child("Масштаб интерфейса:"))
             .child(
-                h_flex().gap_2().flex_wrap().children(
+                h_flex().w_full().gap_2().flex_wrap().children(
                     UiScale::ALL
                         .into_iter()
                         .map(|scale| self.scale_button(scale, cx)),
@@ -446,6 +447,7 @@ impl Render for SettingsView {
             )
             .child(
                 h_flex()
+                    .w_full()
                     .gap_1()
                     .flex_wrap()
                     .children(PageOp::ALL.into_iter().map(|op| {
@@ -459,9 +461,8 @@ impl Render for SettingsView {
                             }))
                     }))
                     .child(
-                        div()
-                            .w(scaled_px(146., cx))
-                            .child(input_behavior::blur_on_outside(
+                        div().w(scaled_px(146., cx)).max_w_full().child(
+                            input_behavior::blur_on_outside(
                                 self.pages_input
                                     .as_ref()
                                     .expect("pages initialized")
@@ -469,7 +470,8 @@ impl Render for SettingsView {
                                 Input::new(self.pages_input.as_ref().expect("pages initialized"))
                                     .cleanable(true),
                                 cx,
-                            )),
+                            ),
+                        ),
                     ),
             )
             .when(self.pages_invalid, |el| {
@@ -531,6 +533,7 @@ impl Render for SettingsView {
             .child(div().text_lg().mt_2().child("Хранилище"))
             .child(
                 h_flex()
+                    .w_full()
                     .gap_2()
                     .flex_wrap()
                     .child(
@@ -571,6 +574,7 @@ impl Render for SettingsView {
             })
             .child(
                 h_flex()
+                    .w_full()
                     .gap_2()
                     .flex_wrap()
                     .child(

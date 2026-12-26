@@ -10,8 +10,7 @@
 //!
 //! Запись атомарная (временный файл + rename, как `settings.toml`); битый или
 //! недоступный файл считается пустым списком с `tracing::warn` — приложение
-//! не должно падать из-за хранилища. Время — unix-секунды
-//! ([`SystemTime`], без зависимости chrono).
+//! не должно падать из-за хранилища. Время — unix-секунды ([`SystemTime`]).
 //!
 //! Секреты здесь не хранятся (это несекретные данные: id, название, числа).
 
@@ -173,6 +172,23 @@ pub fn load_bookmarks_in(dir: &Path) -> Vec<BookmarkEntry> {
 /// Записывает закладки в `dir` атомарно.
 pub fn save_bookmarks_in(dir: &Path, entries: &[BookmarkEntry]) -> std::io::Result<()> {
     save_entries(dir, BOOKMARKS_FILE, entries)
+}
+
+/// Объединяет импортированные закладки с локальными, сохраняя порядок
+/// импортированного списка впереди и исключая совпадения по ID.
+pub fn import_bookmarks_in(dir: &Path, incoming: Vec<BookmarkEntry>) -> std::io::Result<usize> {
+    let mut existing = load_bookmarks_in(dir);
+    let mut ids: std::collections::HashSet<_> = existing.iter().map(|entry| entry.id).collect();
+    let mut imported = Vec::new();
+    for entry in incoming {
+        if ids.insert(entry.id) {
+            imported.push(entry);
+        }
+    }
+    let count = imported.len();
+    imported.append(&mut existing);
+    save_bookmarks_in(dir, &imported)?;
+    Ok(count)
 }
 
 /// Переключает закладку: добавляет (свежую в начало списка) или удаляет по id.
@@ -374,6 +390,36 @@ pub fn save_followed_in(dir: &Path, entries: &[FollowedEntry]) -> std::io::Resul
     save_entries(dir, FOLLOWED_FILE, entries)
 }
 
+/// Объединяет импортированные подписки с локальными по ID тега.
+pub fn import_followed_in(dir: &Path, incoming: Vec<FollowedEntry>) -> std::io::Result<usize> {
+    let mut existing = load_followed_in(dir);
+    let mut ids: std::collections::HashSet<_> = existing.iter().map(|entry| entry.tag_id).collect();
+    let mut imported = Vec::new();
+    for entry in incoming {
+        if ids.insert(entry.tag_id) {
+            imported.push(entry);
+        }
+    }
+    let count = imported.len();
+    imported.append(&mut existing);
+    save_followed_in(dir, &imported)?;
+    Ok(count)
+}
+
+/// Импортирует подписки в основное локальное хранилище.
+pub fn import_followed(entries: Vec<FollowedEntry>) -> std::io::Result<usize> {
+    let dirs = Settings::project_dirs()
+        .ok_or_else(|| std::io::Error::other("каталог данных недоступен"))?;
+    import_followed_in(dirs.data_dir(), entries)
+}
+
+/// Импортирует закладки в основное локальное хранилище.
+pub fn import_bookmarks(entries: Vec<BookmarkEntry>) -> std::io::Result<usize> {
+    let dirs = Settings::project_dirs()
+        .ok_or_else(|| std::io::Error::other("каталог данных недоступен"))?;
+    import_bookmarks_in(dirs.data_dir(), entries)
+}
+
 /// Переключает отслеживание тега: добавляет (свежий в начало списка) или
 /// удаляет по `tag_id`.
 ///
@@ -470,14 +516,14 @@ pub fn load_followed() -> Vec<FollowedEntry> {
 // ---------------------------------------------------------------------------
 
 /// Форматирует unix-время как `ГГГГ-ММ-ДД` (UTC) — для списков избранного и
-/// истории. Полноценной даты-библиотеки в зависимостях нет (§4: без chrono).
+/// истории.
 pub fn format_unix_date(secs: u64) -> String {
     let (year, month, day) = civil_from_days((secs / 86_400) as i64);
     format!("{year:04}-{month:02}-{day:02}")
 }
 
 /// Гражданская дата из числа дней с эпохи Unix (алгоритм Howard Hinnant's
-/// `civil_from_days`; диапазон дат — любой положительный, переполнения нет).
+/// `civil_from_days`; принимает также дни до эпохи Unix).
 fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
@@ -552,6 +598,38 @@ mod tests {
         assert_eq!(entries[0].id, 7);
 
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn bookmark_import_merges_and_deduplicates() {
+        let dir = test_dir("bookmark-import");
+        toggle_bookmark_in(&dir, 10, "Existing", 5, None, vec![]).unwrap();
+        let incoming = vec![
+            BookmarkEntry {
+                id: 11,
+                title: "Imported".into(),
+                num_pages: 6,
+                added_at: 1,
+                thumbnail: None,
+                artists: vec![],
+            },
+            BookmarkEntry {
+                id: 10,
+                title: "Duplicate".into(),
+                num_pages: 1,
+                added_at: 2,
+                thumbnail: None,
+                artists: vec![],
+            },
+        ];
+        assert_eq!(import_bookmarks_in(&dir, incoming).unwrap(), 1);
+        let saved = load_bookmarks_in(&dir);
+        assert_eq!(
+            saved.iter().map(|entry| entry.id).collect::<Vec<_>>(),
+            vec![11, 10]
+        );
+        assert_eq!(saved[1].title, "Existing");
+        std::fs::remove_dir_all(dir).ok();
     }
 
     /// История: лимит [`HISTORY_LIMIT`], свежие сверху, дедупликация по id.
@@ -664,6 +742,38 @@ mod tests {
         assert_eq!(entries[0].tag_id, 20);
 
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn followed_import_merges_and_deduplicates() {
+        let dir = test_dir("followed-import");
+        toggle_followed_in(&dir, 10, "artist", "Existing").unwrap();
+        let incoming = vec![
+            FollowedEntry {
+                tag_id: 11,
+                tag_type: "group".into(),
+                name: "Imported".into(),
+                filters: None,
+                snapshot: WorkSnapshot::default(),
+                added_at: 2,
+            },
+            FollowedEntry {
+                tag_id: 10,
+                tag_type: "artist".into(),
+                name: "Duplicate".into(),
+                filters: None,
+                snapshot: WorkSnapshot::default(),
+                added_at: 3,
+            },
+        ];
+        assert_eq!(import_followed_in(&dir, incoming).unwrap(), 1);
+        let saved = load_followed_in(&dir);
+        assert_eq!(
+            saved.iter().map(|entry| entry.tag_id).collect::<Vec<_>>(),
+            vec![11, 10]
+        );
+        assert_eq!(saved[1].name, "Existing");
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

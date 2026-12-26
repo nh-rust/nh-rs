@@ -5,14 +5,32 @@ use crate::{AppView, Screen, store::HistoryEntry};
 
 use gpui::prelude::*;
 use gpui::*;
+use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{Icon, Sizable, h_flex, v_flex};
 
+struct SidebarMode(bool);
+
+impl Global for SidebarMode {}
+
+pub(super) fn set_sidebar_compact(compact: bool, cx: &mut App) {
+    cx.set_global(SidebarMode(compact));
+    cx.refresh_windows();
+}
+
+fn compact_sidebar(width: Pixels, cx: &App) -> bool {
+    cx.try_global::<SidebarMode>()
+        .map(|mode| mode.0)
+        .unwrap_or(width < scaled_px(1000., cx))
+}
+
 fn bar_width(width: Pixels, cx: &App) -> Pixels {
-    if width < scaled_px(1000., cx) {
+    if compact_sidebar(width, cx) {
         scaled_px(68., cx)
     } else {
-        (width * 0.17).clamp(scaled_px(212., cx), scaled_px(250., cx))
+        (width * 0.17)
+            .clamp(scaled_px(212., cx), scaled_px(250., cx))
+            .min(width * 0.42)
     }
 }
 
@@ -20,6 +38,19 @@ fn bar_width(width: Pixels, cx: &App) -> Pixels {
 pub(super) fn content_width(window: &Window, cx: &App) -> Pixels {
     let width = window.viewport_size().width;
     (width - bar_width(width, cx)).max(px(1.))
+}
+
+/// Вычисляет число колонок и ширину ячейки с учётом всех промежутков.
+pub(super) fn grid_geometry(
+    width: Pixels,
+    gap: Pixels,
+    target: Pixels,
+    max_columns: usize,
+) -> (usize, Pixels) {
+    let width = width.max(px(1.));
+    let columns = (((width + gap) / (target + gap)) as usize).clamp(1, max_columns);
+    let cell = ((width - gap * (columns - 1) as f32) / columns as f32).max(px(1.));
+    (columns, cell)
 }
 
 macro_rules! glyph {
@@ -47,6 +78,8 @@ glyph!(
     "M10 2h4l1 3 3-1 3 4-2 2v4l2 2-3 4-3-1-1 3h-4l-1-3-3 1-3-4 2-2v-4L3 8l3-4 3 1zM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0"
 );
 glyph!(BOOK, "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14");
+glyph!(COLLAPSE, "M15 4v16M10 9l-4 3 4 3");
+glyph!(EXPAND, "M9 4v16m5-11 4 3-4 3");
 const BRAND:&[u8]=br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36"><path d="M2 9L8 6V30L2 33ZM10 5L16 2V26L10 29ZM20 2L26 5V29L20 26ZM28 6L34 9V33L28 30Z"/></svg>"#;
 pub(super) const FILLED:&[u8]=br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path d="M12 21 3.6 12.5C-2 6 6 0 12 6.5 18 0 26 6 20.4 12.5Z"/></svg>"#;
 
@@ -92,7 +125,7 @@ impl AppView {
     pub(crate) fn sidebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = current_palette(cx);
         let width = bar_width(window.viewport_size().width, cx);
-        let compact = width == scaled_px(68., cx);
+        let compact = compact_sidebar(window.viewport_size().width, cx);
         let selected = if self.screen == Screen::Details {
             self.details_origin
         } else {
@@ -139,17 +172,17 @@ impl AppView {
         };
         let logo = h_flex()
             .id("app-home")
+            .debug_selector(|| "sidebar-logo".into())
             .role(Role::Button)
             .aria_label("На главную")
             .cursor_pointer()
             .tab_index(0)
-            .tooltip(|window, cx| Tooltip::new("На главную").build(window, cx))
+            .tooltip(move |window, cx| Tooltip::new("На главную").build(window, cx))
             .gap_2()
             .h(rems(3.5))
-            .flex_shrink_0()
-            .mb_4()
-            .when(compact, |e| e.justify_center())
-            .when(!compact, |e| e.px_3())
+            .min_w_0()
+            .when(compact, |e| e.w_full().justify_center())
+            .when(!compact, |e| e.flex_1())
             .child(
                 icon(BRAND, cx)
                     .with_size(scaled_px(34., cx))
@@ -158,34 +191,56 @@ impl AppView {
             .when(!compact, |e| {
                 e.child(
                     div()
+                        .min_w_0()
+                        .truncate()
                         .text_2xl()
                         .font_weight(FontWeight::BOLD)
                         .child("nh-rs"),
                 )
             })
-            .on_click(cx.listener(|this, _, _, cx| this.go_home(cx)))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.go_home(cx);
+            }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 if matches!(event.keystroke.key.as_str(), "enter" | "space") {
                     this.go_home(cx)
                 }
             }));
-        let mut bar = v_flex()
-            .id("shelf")
-            .w(width)
-            .h_full()
+        let toggle_label = if compact {
+            "Развернуть панель"
+        } else {
+            "Свернуть панель"
+        };
+        let toggle = Button::new("sidebar-collapse")
+            .icon(icon(if compact { EXPAND } else { COLLAPSE }, cx))
+            .ghost()
+            .accessibility_label(toggle_label)
+            .tooltip(toggle_label)
+            .on_click(cx.listener(move |_, _, _, cx| {
+                set_sidebar_compact(!compact, cx);
+            }));
+        let brand = div()
+            .w_full()
             .flex_shrink_0()
-            .bg(p.surface)
-            .border_r_1()
-            .border_color(p.border)
-            .overflow_y_scroll()
-            .px(if compact {
-                scaled_px(10., cx)
-            } else {
-                scaled_px(16., cx)
-            })
-            .py_4()
+            .mb_4()
             .gap_1()
+            .flex()
+            .when(compact, |el| el.flex_col().items_center())
+            .when(!compact, |el| el.items_center().justify_between())
             .child(logo)
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .debug_selector(|| "sidebar-toggle".into())
+                    .child(toggle),
+            );
+        let mut bar = v_flex()
+            .id("shelf-navigation")
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .overflow_y_scroll()
+            .gap_1()
             .child(item(
                 "shelf-library",
                 "Каталог",
@@ -239,7 +294,12 @@ impl AppView {
                 .aria_label(title.clone())
                 .tab_index(0)
                 .cursor_pointer()
-                .tooltip(move |window, cx| Tooltip::new(title.clone()).build(window, cx))
+                .tooltip(move |window, cx| {
+                    Tooltip::new(title.clone())
+                        .max_w(rems(26.))
+                        .whitespace_normal()
+                        .build(window, cx)
+                })
                 .flex_shrink_0()
                 .gap_2()
                 .mb_2()
@@ -295,12 +355,58 @@ impl AppView {
                 }));
             bar = bar.child(resume);
         }
-        bar.child(item(
+        bar = bar.child(item(
             "shelf-settings",
             "Настройки",
             GEAR,
             selected == Screen::Settings,
             Self::open_settings,
-        ))
+        ));
+        v_flex()
+            .w(width)
+            .h_full()
+            .flex_shrink_0()
+            .bg(p.surface)
+            .border_r_1()
+            .border_color(p.border)
+            .px(scaled_px(if compact { 10. } else { 16. }, cx))
+            .py_4()
+            .child(brand)
+            .child(bar)
+    }
+}
+
+#[cfg(all(test, debug_assertions))]
+mod tests {
+    use crate::AppView;
+    use gpui::{AppContext, Context, Entity, IntoElement, Modifiers, Render, Window, px, size};
+
+    struct Content(Entity<AppView>);
+
+    impl Render for Content {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            self.0
+                .update(cx, |view, cx| view.sidebar(window, cx).into_any_element())
+        }
+    }
+
+    #[gpui::test]
+    fn sidebar_toggle_has_its_own_click_area(cx: &mut gpui::TestAppContext) {
+        cx.update(gpui_component::init);
+        let (_, cx) = cx.add_window_view(|_, cx| Content(cx.new(AppView::new)));
+        cx.simulate_resize(size(px(1440.), px(800.)));
+        for compact in [false, true, false] {
+            cx.update(|window, app| {
+                let _ = window.draw(app);
+            });
+            let logo = cx.debug_bounds("sidebar-logo").unwrap();
+            let toggle = cx.debug_bounds("sidebar-toggle").unwrap();
+            if compact {
+                assert!(logo.bottom() <= toggle.top());
+            } else {
+                assert!(logo.right() <= toggle.left());
+            }
+            cx.simulate_click(toggle.center(), Modifiers::none());
+        }
     }
 }

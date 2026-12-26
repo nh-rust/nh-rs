@@ -20,6 +20,8 @@ use crate::api::models::Tag;
 use crate::store::{self, FollowedEntry};
 use crate::ui::theme::current_palette;
 
+const SUBSCRIPTIONS_PER_PAGE: usize = 30;
+
 /// Загружаем только метаданные списка. Не публикуем частичный результат.
 async fn scan(
     api: &ApiHandle,
@@ -52,6 +54,7 @@ async fn scan(
 pub struct FollowedView {
     /// Отслеживаемые теги (свежие сверху — порядок записи).
     entries: Vec<FollowedEntry>,
+    page: usize,
     /// Выбран тег (AppView забирает через `take_tag_selected`).
     tag_selected: Option<Tag>,
     /// Запрошен возврат (AppView забирает через `take_back`).
@@ -75,6 +78,7 @@ impl FollowedView {
     fn with_entries(entries: Vec<FollowedEntry>) -> Self {
         Self {
             entries,
+            page: 0,
             tag_selected: None,
             back: false,
             check: None,
@@ -97,6 +101,15 @@ impl FollowedView {
     pub(crate) fn state(&self) -> (bool, String) {
         (self.check.is_some(), self.status.clone())
     }
+    fn last_page(&self) -> usize {
+        self.entries.len().saturating_sub(1) / SUBSCRIPTIONS_PER_PAGE
+    }
+
+    fn reload_entries(&mut self) {
+        self.entries = store::load_followed();
+        self.page = self.page.min(self.last_page());
+    }
+
     pub(crate) fn take_key_rejected(&mut self) -> bool {
         std::mem::take(&mut self.rejected)
     }
@@ -130,7 +143,7 @@ impl FollowedView {
         }
         match store::toggle_followed(tag.id, &tag.tag_type, &tag.name) {
             Ok(added) => {
-                self.entries = store::load_followed();
+                self.reload_entries();
                 if added {
                     self.refresh(api, Some(tag.id), cx);
                     return;
@@ -183,7 +196,7 @@ impl FollowedView {
                             entry.filters = Some(filters);
                             entry.snapshot.apply(ids);
                             if store::save_followed(&view.entries).is_err() {
-                                view.entries = store::load_followed();
+                                view.reload_entries();
                                 return false;
                             }
                             cx.notify();
@@ -237,7 +250,7 @@ impl FollowedView {
             self.status = "Не удалось удалить подписку".into();
             tracing::warn!(%err, "не удалось снять отслеживание тега");
         }
-        self.entries = store::load_followed();
+        self.reload_entries();
         cx.notify();
     }
 
@@ -266,12 +279,22 @@ impl FollowedView {
 }
 
 impl Render for FollowedView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = current_palette(cx);
+        let padding = super::scale::scaled_px(16., cx);
+        let gap = super::scale::scaled_px(4., cx);
+        let (columns, _) = shelf::grid_geometry(
+            shelf::content_width(window, cx) - padding * 2.,
+            gap,
+            super::scale::scaled_px(240., cx),
+            5,
+        );
 
         let header = h_flex()
-            .p_4()
+            .p(padding)
+            .flex_shrink_0()
             .items_center()
+            .flex_wrap()
             .gap_2()
             .child(
                 Button::new("followed-back")
@@ -295,6 +318,78 @@ impl Render for FollowedView {
                         if let Some(api) = this.api.clone() {
                             this.refresh(api, None, cx);
                         }
+                    })),
+            )
+            .child(
+                Button::new("followed-export")
+                    .label("Экспорт JSON")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let prompt = cx.prompt_for_paths(PathPromptOptions {
+                            files: false,
+                            directories: true,
+                            multiple: false,
+                            prompt: Some("Выбрать папку для экспорта подписок".into()),
+                        });
+                        let entries = this.entries.clone();
+                        cx.spawn(async move |this, cx| {
+                            let result = match prompt.await {
+                                Ok(Ok(Some(paths))) => paths
+                                    .into_iter()
+                                    .next()
+                                    .map(|dir| {
+                                        std::fs::write(
+                                            dir.join("nh-rs-followed.json"),
+                                            serde_json::to_vec_pretty(&entries).unwrap_or_default(),
+                                        )
+                                    })
+                                    .transpose(),
+                                _ => return,
+                            };
+                            let _ = this.update(cx, |view, cx| {
+                                view.status = match result {
+                                    Ok(Some(_)) => "Подписки экспортированы".into(),
+                                    Ok(None) => "Не выбрана папка".into(),
+                                    Err(_) => "Не удалось экспортировать подписки".into(),
+                                };
+                                cx.notify();
+                            });
+                        })
+                        .detach();
+                    })),
+            )
+            .child(
+                Button::new("followed-import")
+                    .label("Импорт JSON")
+                    .on_click(cx.listener(|_this, _, _, cx| {
+                        let prompt = cx.prompt_for_paths(PathPromptOptions {
+                            files: true,
+                            directories: false,
+                            multiple: false,
+                            prompt: Some("Выбрать JSON подписок".into()),
+                        });
+                        cx.spawn(async move |this, cx| {
+                            let path = match prompt.await {
+                                Ok(Ok(Some(paths))) => paths.into_iter().next(),
+                                _ => return,
+                            };
+                            let result = path
+                                .ok_or_else(|| std::io::Error::other("не выбран файл"))
+                                .and_then(std::fs::read)
+                                .and_then(|bytes| {
+                                    serde_json::from_slice::<Vec<FollowedEntry>>(&bytes)
+                                        .map_err(std::io::Error::other)
+                                })
+                                .and_then(store::import_followed);
+                            let _ = this.update(cx, |view, cx| {
+                                view.status = match result {
+                                    Ok(count) => format!("Импортировано подписок: {count}"),
+                                    Err(_) => "Не удалось импортировать JSON подписок".into(),
+                                };
+                                view.reload_entries();
+                                cx.notify();
+                            });
+                        })
+                        .detach();
                     })),
             );
 
@@ -324,25 +419,32 @@ impl Render for FollowedView {
             let rows = self
                 .entries
                 .iter()
+                .skip(self.page * SUBSCRIPTIONS_PER_PAGE)
+                .take(SUBSCRIPTIONS_PER_PAGE)
                 .map(|entry| {
                     let tag_id = entry.tag_id;
                     let tag = Self::tag_from_entry(entry);
                     div()
                         .cursor_pointer()
+                        .w_full()
+                        .min_w_0()
                         .id(("followed-row", tag_id))
+                        .debug_selector(|| format!("followed-cell-{tag_id}"))
                         .px_2()
                         .py_1()
                         .rounded_sm()
                         .hover(|el| el.bg(palette.elevated))
                         .child(
-                            h_flex()
+                            v_flex()
                                 .items_center()
                                 .gap_2()
                                 .child(
                                     div()
                                         .text_sm()
                                         .min_w_0()
-                                        .truncate()
+                                        .w_full()
+                                        .whitespace_normal()
+                                        .text_center()
                                         .child(entry.name.clone()),
                                 )
                                 .when(!entry.snapshot.unread.is_empty(), |el| {
@@ -363,7 +465,6 @@ impl Render for FollowedView {
                                             .child(entry.snapshot.unread.len().to_string()),
                                     )
                                 })
-                                .child(div().flex_1())
                                 .child(div().text_xs().text_color(palette.text_secondary).child(
                                     entry.snapshot.works.as_ref().map_or_else(
                                         || "Нужна проверка".into(),
@@ -387,6 +488,13 @@ impl Render for FollowedView {
                                         })),
                                 ),
                         )
+                        .tooltip({
+                            let name = entry.name.clone();
+                            move |window, cx| {
+                                gpui_component::tooltip::Tooltip::new(name.clone())
+                                    .build(window, cx)
+                            }
+                        })
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.tag_selected = Some(tag.clone());
                             cx.notify();
@@ -396,16 +504,63 @@ impl Render for FollowedView {
                 .collect::<Vec<_>>();
             div()
                 .flex_1()
+                .min_h_0()
                 .overflow_y_scrollbar()
-                .flex()
-                .flex_col()
-                .gap_0()
-                .p_4()
-                .children(rows)
+                .id(("followed-grid-scroll", self.page))
+                .child(
+                    div()
+                        .w_full()
+                        .p(padding)
+                        .debug_selector(|| "followed-grid".into())
+                        .grid()
+                        .grid_cols(columns as u16)
+                        .items_start()
+                        .gap(gap)
+                        .children(rows),
+                )
                 .into_any_element()
         };
 
-        v_flex().size_full().child(header).child(note).child(body)
+        let last_page = self.last_page();
+        v_flex()
+            .size_full()
+            .child(header)
+            .child(note)
+            .child(body)
+            .when(last_page > 0, |view| {
+                view.child(
+                    h_flex()
+                        .p(padding)
+                        .gap_2()
+                        .flex_shrink_0()
+                        .justify_center()
+                        .child(
+                            Button::new("followed-prev-page")
+                                .label("‹")
+                                .accessibility_label("Предыдущая страница подписок")
+                                .disabled(self.page == 0)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.page = this.page.saturating_sub(1);
+                                    cx.notify();
+                                })),
+                        )
+                        .child(div().text_sm().child(format!(
+                            "Стр. {} / {}",
+                            self.page + 1,
+                            last_page + 1
+                        )))
+                        .child(
+                            Button::new("followed-next-page")
+                                .label("›")
+                                .accessibility_label("Следующая страница подписок")
+                                .disabled(self.page == last_page)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.page = (this.page + 1).min(this.last_page());
+                                    cx.notify();
+                                })),
+                        ),
+                )
+            })
     }
 }
 
@@ -416,6 +571,75 @@ mod tests {
     use super::FollowedView;
     use crate::store::FollowedEntry;
     use gpui::AppContext;
+
+    #[cfg(debug_assertions)]
+    #[gpui::test]
+    async fn subscriptions_keep_thirty_entries_when_grid_reflows(cx: &mut gpui::TestAppContext) {
+        use gpui::{ParentElement, Render, Styled, div, px, size};
+
+        struct Content(gpui::Entity<FollowedView>);
+        impl Render for Content {
+            fn render(
+                &mut self,
+                window: &mut gpui::Window,
+                cx: &mut gpui::Context<Self>,
+            ) -> impl gpui::IntoElement {
+                div()
+                    .h_full()
+                    .w(crate::ui::shelf::content_width(window, cx))
+                    .child(self.0.clone())
+            }
+        }
+
+        cx.update(gpui_component::init);
+        let (content, cx) = cx.add_window_view(|_, cx| {
+            let entries = (1..=31)
+                .map(|tag_id| FollowedEntry {
+                    tag_id,
+                    tag_type: "artist".into(),
+                    name: format!("Author {tag_id}"),
+                    added_at: 0,
+                    filters: None,
+                    snapshot: Default::default(),
+                })
+                .collect();
+            Content(cx.new(|_| FollowedView::with_entries(entries)))
+        });
+        cx.simulate_resize(size(px(1920.), px(1400.)));
+        cx.update(|window, app| {
+            let _ = window.draw(app);
+        });
+        let grid = cx.debug_bounds("followed-grid").unwrap();
+        let first = cx.debug_bounds("followed-cell-1").unwrap();
+        let fifth = cx.debug_bounds("followed-cell-5").unwrap();
+        let sixth = cx.debug_bounds("followed-cell-6").unwrap();
+        assert_eq!(first.origin.y, fifth.origin.y);
+        assert!((fifth.right() - (grid.right() - px(16.))).abs() <= px(1.));
+        assert_eq!(first.origin.x, sixth.origin.x);
+        assert!(sixth.origin.y > first.origin.y);
+        assert!(cx.debug_bounds("followed-cell-30").is_some());
+        assert!(cx.debug_bounds("followed-cell-31").is_none());
+
+        cx.simulate_resize(size(px(560.), px(1400.)));
+        cx.update(|window, app| {
+            let _ = window.draw(app);
+        });
+        let first = cx.debug_bounds("followed-cell-1").unwrap();
+        let second = cx.debug_bounds("followed-cell-2").unwrap();
+        assert_eq!(first.origin.x, second.origin.x);
+        assert!(first.origin.y < second.origin.y);
+
+        cx.update(|window, app| {
+            let followed = content.read(app).0.clone();
+            followed.update(app, |view, cx| {
+                view.page = view.last_page();
+                cx.notify();
+            });
+            let _ = window.draw(app);
+        });
+        assert!(cx.debug_bounds("followed-cell-31").is_some());
+        assert!(cx.debug_bounds("followed-cell-1").is_none());
+    }
 
     /// Флаги `tag_selected`/`back` забираются один раз (паттерн §6.2).
     #[gpui::test]

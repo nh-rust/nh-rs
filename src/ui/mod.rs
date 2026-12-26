@@ -5,6 +5,7 @@
 //! палитра тем (§9).
 
 mod artists;
+mod components;
 pub(crate) mod confirm;
 pub mod details;
 pub mod followed;

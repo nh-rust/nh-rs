@@ -1,6 +1,6 @@
 [package]
 name = "nh-rs"
-version = "1.2.0"
+version = "1.3.0"
 edition = "2024"
 description = "Desktop manga browser for the nhentai API, built with Rust and GPUI"
 license = "MIT"
@@ -24,6 +24,7 @@ strip = true
 [dependencies]
 anyhow = "1.0.105"
 async-compat = "0.2.7"
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 directories = "6.0.0"
 fast_image_resize = "6.2.0"
 gpui = "=0.3.0"

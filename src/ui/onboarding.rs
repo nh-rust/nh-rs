@@ -320,11 +320,13 @@ impl Render for OnboardingView {
         let palette = current_palette(cx);
 
         let mut view = div()
-            .size_full()
+            .w_full()
+            .min_h_full()
             .flex()
             .flex_col()
             .items_center()
             .justify_center()
+            .p_4()
             .gap_4()
             .child(div().text_lg().child("nh-rs — Onboarding"))
             .child(div().text_sm().child("Введите API-ключ для входа"));
@@ -444,11 +446,13 @@ impl StorageChoiceView {
 impl Render for StorageChoiceView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
-            .size_full()
+            .w_full()
+            .min_h_full()
             .flex()
             .flex_col()
             .items_center()
             .justify_center()
+            .p_4()
             .gap_4()
             .child(div().text_lg().child("Хранилище недоступно"))
             .child(

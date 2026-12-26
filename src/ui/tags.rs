@@ -23,10 +23,11 @@ use gpui_component::Disableable as _;
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::{h_flex, v_flex};
+use gpui_component::{Sizable, h_flex, v_flex};
 
 use crate::api::models::{Tag, TagType};
 use crate::api::{ApiError, ApiHandle};
+use crate::settings::{Settings, TagSort};
 use crate::store;
 use crate::ui::input as input_behavior;
 use crate::ui::theme::current_palette;
@@ -72,6 +73,7 @@ pub struct TagsView {
     follow_request: Option<Tag>,
     follow_busy: bool,
     follow_status: String,
+    sort: TagSort,
 }
 
 impl TagsView {
@@ -99,6 +101,11 @@ impl TagsView {
             follow_request: None,
             follow_busy: false,
             follow_status: String::new(),
+            sort: Settings::load()
+                .tag_sorts
+                .get("tag")
+                .copied()
+                .unwrap_or_default(),
         };
         view.refresh_followed();
         view.fetch(cx);
@@ -195,28 +202,44 @@ impl TagsView {
             return;
         }
         self.tag_type = tag_type;
+        self.sort = Settings::load()
+            .tag_sorts
+            .get(tag_type.as_str())
+            .copied()
+            .unwrap_or_default();
         self.page = 1;
+        self.num_pages = 1;
         self.state = TagsState::Loading;
         self.refresh_followed();
         cx.notify();
         self.fetch(cx);
     }
 
-    /// Переключает страницу списка.
+    fn set_sort(&mut self, sort: TagSort, cx: &mut Context<Self>) {
+        self.sort = sort;
+        let mut settings = Settings::load();
+        settings
+            .tag_sorts
+            .insert(self.tag_type.as_str().to_owned(), sort);
+        if let Err(error) = settings.save() {
+            tracing::warn!(%error, "не удалось сохранить сортировку тегов");
+            self.follow_status = "Не удалось сохранить сортировку".into();
+        }
+        cx.notify();
+    }
+
+    /// Стрелки переключают страницы сервиса, поиск по имени не имеет пагинации.
     fn change_page(&mut self, next: bool, cx: &mut Context<Self>) {
-        if next {
-            if self.page >= self.num_pages {
-                return;
-            }
-            self.page += 1;
-        } else if self.page > 1 {
-            self.page -= 1;
-        } else {
+        if !matches!(self.state, TagsState::Loaded(_)) || !self.filter.is_empty() {
             return;
         }
-        self.state = TagsState::Loading;
-        cx.notify();
+        self.page = match next {
+            true if self.page < self.num_pages => self.page + 1,
+            false if self.page > 1 => self.page - 1,
+            _ => return,
+        };
         self.fetch(cx);
+        cx.notify();
     }
 
     /// «Повторить» после ошибки.
@@ -285,12 +308,22 @@ impl Render for TagsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_filter_input(window, cx);
         let palette = current_palette(cx);
+        let width = super::shelf::content_width(window, cx);
+        let padding = super::scale::scaled_px(16., cx);
+        let gap = super::scale::scaled_px(4., cx);
+        let (tag_columns, _) = super::shelf::grid_geometry(
+            width - padding * 2.,
+            gap,
+            super::scale::scaled_px(168., cx),
+            5,
+        );
 
-        let mut view = v_flex().size_full().p_4().gap_3();
+        let mut view = v_flex().size_full().p(padding).gap_3();
 
         // Шапка: «Назад», заголовок, счётчик.
         let mut header = h_flex()
             .items_center()
+            .flex_wrap()
             .gap_2()
             .child(
                 Button::new("tags-back")
@@ -301,7 +334,7 @@ impl Render for TagsView {
                     })),
             )
             .child(div().text_lg().child("Теги"))
-            .child(div().flex_1());
+            .child(div().flex_1().min_w_0());
         if let TagsState::Loaded(tags) = &self.state {
             header = header.child(div().text_sm().child(format!(
                 "Показано {}{}",
@@ -355,6 +388,28 @@ impl Render for TagsView {
             ));
         }
 
+        view = view.child(
+            h_flex()
+                .gap_2()
+                .flex_wrap()
+                .child(
+                    Button::new("tags-sort-alpha")
+                        .label("По алфавиту")
+                        .when(self.sort == TagSort::Alphabetical, |b| b.primary())
+                        .on_click(
+                            cx.listener(|this, _, _, cx| this.set_sort(TagSort::Alphabetical, cx)),
+                        ),
+                )
+                .child(
+                    Button::new("tags-sort-popularity")
+                        .label("По популярности")
+                        .when(self.sort == TagSort::Popularity, |b| b.primary())
+                        .on_click(
+                            cx.listener(|this, _, _, cx| this.set_sort(TagSort::Popularity, cx)),
+                        ),
+                ),
+        );
+
         if !self.follow_status.is_empty()
             && matches!(self.tag_type, TagType::Artist | TagType::Group)
         {
@@ -390,25 +445,57 @@ impl Render for TagsView {
                 }
                 // Отслеживание доступно только для авторов и групп (этап 9b).
                 let followable = matches!(self.tag_type, TagType::Artist | TagType::Group);
-                let rows = tags
-                    .iter()
+                let mut sorted = tags.clone();
+                match self.sort {
+                    TagSort::Alphabetical => {
+                        sorted.sort_by_cached_key(|tag| tag.name.to_lowercase())
+                    }
+                    TagSort::Popularity => sorted.sort_by(|a, b| {
+                        b.count
+                            .cmp(&a.count)
+                            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+                    }),
+                }
+                let rows = sorted
+                    .into_iter()
                     .map(|tag| {
-                        let tag = tag.clone();
-                        let followed = followable && self.followed.contains(&tag.id);
-                        let count_el = div()
-                            .text_sm()
-                            .text_color(palette.text_secondary)
-                            .child(format!("· {}", tag.count));
-                        let right = if followable {
-                            let tag_for_button = tag.clone();
-                            h_flex()
-                                .gap_2()
-                                .items_center()
-                                .child(count_el)
-                                .child(
+                        h_flex()
+                            .cursor_pointer()
+                            .id(("tag-row", tag.id))
+                            .debug_selector(|| format!("tag-cell-{}", tag.id))
+                            .w_full()
+                            .min_w_0()
+                            .px_2()
+                            .py_1()
+                            .gap_1()
+                            .rounded_sm()
+                            .hover(|el| el.bg(palette.elevated))
+                            .child(
+                                div()
+                                    .debug_selector(|| format!("tag-name-{}", tag.id))
+                                    .text_sm()
+                                    .min_w_0()
+                                    .flex_1()
+                                    .truncate()
+                                    .child(tag.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .flex_shrink_0()
+                                    .when(followable, |el| el.max_w(relative(0.25)).truncate())
+                                    .text_color(palette.text_secondary)
+                                    .child(format!("· {}", tag.count)),
+                            )
+                            .when(followable, |row| {
+                                let tag_for_button = tag.clone();
+                                row.child(
                                     Button::new(("tag-follow", tag.id))
+                                        .flex_shrink_0()
+                                        .debug_selector(|| format!("tag-follow-{}", tag.id))
+                                        .small()
                                         .disabled(self.follow_busy)
-                                        .label(if followed {
+                                        .label(if self.followed.contains(&tag.id) {
                                             "Не следить"
                                         } else {
                                             "Следить"
@@ -420,23 +507,14 @@ impl Render for TagsView {
                                             cx.notify();
                                         })),
                                 )
-                                .into_any_element()
-                        } else {
-                            count_el.into_any_element()
-                        };
-                        div()
-                            .cursor_pointer()
-                            .id(("tag-row", tag.id))
-                            .px_2()
-                            .py_1()
-                            .rounded_sm()
-                            .hover(|el| el.bg(palette.elevated))
-                            .child(
-                                h_flex()
-                                    .justify_between()
-                                    .child(div().text_sm().child(tag.name.clone()))
-                                    .child(right),
-                            )
+                            })
+                            .tooltip({
+                                let name = tag.name.clone();
+                                move |window, cx| {
+                                    gpui_component::tooltip::Tooltip::new(name.clone())
+                                        .build(window, cx)
+                                }
+                            })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.tag_selected = Some(tag.clone());
                                 cx.notify();
@@ -447,11 +525,19 @@ impl Render for TagsView {
                 view = view.child(
                     div()
                         .flex_1()
+                        .min_h_0()
                         .overflow_y_scrollbar()
-                        .flex()
-                        .flex_col()
-                        .gap_0()
-                        .children(rows),
+                        .id(format!("tag-grid-scroll-{}", self.generation))
+                        .child(
+                            div()
+                                .w_full()
+                                .debug_selector(|| "tag-grid".into())
+                                .grid()
+                                .grid_cols(tag_columns as u16)
+                                .items_start()
+                                .gap(gap)
+                                .children(rows),
+                        ),
                 );
             }
         }
@@ -459,20 +545,18 @@ impl Render for TagsView {
         if !self.filter.is_empty() {
             return view;
         }
-        // Пагинация.
-        let (can_prev, can_next, loading) = match &self.state {
-            TagsState::Loading => (false, false, true),
-            TagsState::Err(_) => (false, false, false),
-            TagsState::Loaded(_) => (self.page > 1, self.page < self.num_pages, false),
-        };
+        let loaded = matches!(self.state, TagsState::Loaded(_));
+        let can_prev = loaded && self.page > 1;
+        let can_next = loaded && self.page < self.num_pages;
         view = view.child(
             h_flex()
                 .gap_2()
                 .items_center()
+                .flex_wrap()
                 .child(
                     Button::new("tags-prev-page")
                         .label("‹")
-                        .disabled(loading || !can_prev)
+                        .disabled(!can_prev)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.change_page(false, cx);
                         })),
@@ -485,7 +569,7 @@ impl Render for TagsView {
                 .child(
                     Button::new("tags-next-page")
                         .label("›")
-                        .disabled(loading || !can_next)
+                        .disabled(!can_next)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.change_page(true, cx);
                         })),
@@ -505,6 +589,199 @@ mod tests {
     use crate::api::models::TagType;
     use gpui::AppContext;
     use std::sync::Arc;
+
+    /// Проверяем реальные границы ячеек: промежутки не должны вытеснять
+    /// пятую колонку, а короткая таблица не растягивается по высоте.
+    #[cfg(debug_assertions)]
+    #[gpui::test]
+    async fn tag_grid_fills_width_and_reflows(cx: &mut gpui::TestAppContext) {
+        use crate::settings::UiScale;
+        use gpui::{AppContext, ParentElement, Render, Styled, div, px, size};
+        use gpui_component::Root;
+
+        struct Content(gpui::Entity<TagsView>);
+        impl Render for Content {
+            fn render(
+                &mut self,
+                window: &mut gpui::Window,
+                cx: &mut gpui::Context<Self>,
+            ) -> impl gpui::IntoElement {
+                div().size_full().child(
+                    div()
+                        .h_full()
+                        .w(crate::ui::shelf::content_width(window, cx))
+                        .child(self.0.clone()),
+                )
+            }
+        }
+        cx.update(gpui_component::init);
+        let tags = cx.new(|cx| TagsView::new(Arc::new(MockMangaApi::new()), cx));
+        let content = tags.clone();
+        let (_, cx) = cx.add_window_view(move |window, cx| {
+            let view = cx.new(|_| Content(content));
+            Root::new(view, window, cx)
+        });
+        cx.run_until_parked();
+        cx.update(|_, app| {
+            tags.update(app, |tags, cx| {
+                tags.sort = crate::settings::TagSort::Alphabetical;
+                tags.state = super::TagsState::Loaded(
+                    (1..=8)
+                        .map(|id| crate::api::models::Tag {
+                            id,
+                            tag_type: "language".into(),
+                            name: format!("Language {id}"),
+                            slug: String::new(),
+                            url: String::new(),
+                            count: id,
+                            description: None,
+                        })
+                        .collect(),
+                );
+                cx.notify();
+            });
+        });
+        for (width, compact, scale, columns, last, next) in [
+            (
+                1440.,
+                false,
+                UiScale::Percent100,
+                5,
+                "tag-cell-5",
+                "tag-cell-6",
+            ),
+            (
+                1080.,
+                false,
+                UiScale::Percent100,
+                4,
+                "tag-cell-4",
+                "tag-cell-5",
+            ),
+            (
+                1080.,
+                true,
+                UiScale::Percent100,
+                5,
+                "tag-cell-5",
+                "tag-cell-6",
+            ),
+            (
+                760.,
+                true,
+                UiScale::Percent100,
+                3,
+                "tag-cell-3",
+                "tag-cell-4",
+            ),
+            (
+                560.,
+                true,
+                UiScale::Percent100,
+                2,
+                "tag-cell-2",
+                "tag-cell-3",
+            ),
+            (
+                1440.,
+                true,
+                UiScale::Percent150,
+                5,
+                "tag-cell-5",
+                "tag-cell-6",
+            ),
+            (
+                560.,
+                true,
+                UiScale::Percent150,
+                1,
+                "tag-cell-1",
+                "tag-cell-2",
+            ),
+        ] {
+            cx.simulate_resize(size(px(width), px(800.)));
+            cx.update(|window, app| {
+                crate::ui::shelf::set_sidebar_compact(compact, app);
+                crate::ui::scale::apply(scale, app);
+                let _ = window.draw(app);
+            });
+            let grid = cx.debug_bounds("tag-grid").unwrap();
+            let first = cx.debug_bounds("tag-cell-1").unwrap();
+            let last = cx.debug_bounds(last).unwrap();
+            let next = cx.debug_bounds(next).unwrap();
+            assert_eq!(
+                first.origin.y, last.origin.y,
+                "{columns} columns at {width}"
+            );
+            assert!(
+                (last.origin.x + last.size.width - grid.origin.x - grid.size.width).abs() <= px(1.)
+            );
+            assert!(next.origin.y > first.origin.y && next.origin.y - first.origin.y < px(64.));
+            assert_eq!(next.origin.x, first.origin.x);
+        }
+        cx.update(|window, app| {
+            tags.update(app, |tags, cx| {
+                let super::TagsState::Loaded(items) = &mut tags.state else {
+                    panic!("теги не загружены");
+                };
+                let template = items[0].clone();
+                items.extend((9..=120).map(|id| crate::api::models::Tag {
+                    id,
+                    name: format!("Language {id:03}"),
+                    ..template.clone()
+                }));
+                tags.sort = crate::settings::TagSort::Popularity;
+                cx.notify();
+            });
+            let _ = window.draw(app);
+        });
+        let first = cx.debug_bounds("tag-cell-8").unwrap();
+        let last = cx.debug_bounds("tag-cell-120").unwrap();
+        assert!(last.origin.y > first.origin.y + px(800.));
+        for tag_type in [TagType::Artist, TagType::Group] {
+            cx.simulate_resize(size(px(1430.), px(800.)));
+            cx.update(|window, app| {
+                tags.update(app, |tags, cx| {
+                    tags.tag_type = tag_type;
+                    tags.followed.insert(1);
+                    if let super::TagsState::Loaded(items) = &mut tags.state {
+                        items[0].name = "A very long name that cannot fit in the tag cell".into();
+                        items[0].count = 999_999;
+                    }
+                    cx.notify();
+                });
+                let _ = window.draw(app);
+            });
+            for (cell, name, button) in [
+                ("tag-cell-1", "tag-name-1", "tag-follow-1"),
+                ("tag-cell-2", "tag-name-2", "tag-follow-2"),
+            ] {
+                let cell = cx.debug_bounds(cell).unwrap();
+                let name = cx.debug_bounds(name).unwrap();
+                let button = cx.debug_bounds(button).unwrap();
+                assert!((name.center().y - button.center().y).abs() <= px(1.));
+                assert!(name.size.width > px(0.), "{cell:?} {name:?} {button:?}");
+                assert!(name.right() <= button.left() && button.right() <= cell.right());
+            }
+        }
+    }
+
+    #[gpui::test]
+    async fn tag_arrows_switch_server_pages_directly(cx: &mut gpui::TestAppContext) {
+        cx.update(gpui_component::init);
+        let view = cx.new(|cx| TagsView::new(Arc::new(MockMangaApi::new()), cx));
+        view.update(cx, |view, cx| {
+            view.num_pages = 41;
+            view.page = 4;
+            for (next, page) in [(true, 5), (false, 4)] {
+                view.state = super::TagsState::Loaded(crate::api::mock::mock_tags(TagType::Tag));
+                let generation = view.generation;
+                view.change_page(next, cx);
+                assert_eq!(view.page, page);
+                assert_eq!(view.generation, generation + 1);
+            }
+        });
+    }
 
     /// Экран создаётся с дефолтной вкладкой «Теги» и загрузкой.
     #[gpui::test]
