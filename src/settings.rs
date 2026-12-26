@@ -187,7 +187,7 @@ impl Filters {
 }
 
 /// Настройки приложения. Несекретные поля; сериализуются в TOML.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// Бэкенд хранения API-ключа.
@@ -204,6 +204,8 @@ pub struct Settings {
     /// разворачивается (справа налево). В вертикальной прокрутке направление
     /// не проявляется (см. `docs/USER_GUIDE.md`).
     pub reader_rtl: bool,
+    /// Показывать декоративные UI-анимации.
+    pub animations_enabled: bool,
     /// Компактное отображение каталога, поиска и подборок.
     pub catalog_dense: bool,
     /// Увеличенный вдвое размер миниатюр страниц на экране деталей.
@@ -214,6 +216,25 @@ pub struct Settings {
     pub export_skip_prompt: bool,
     /// Сортировки справочника тегов по каждой вкладке.
     pub tag_sorts: std::collections::BTreeMap<String, TagSort>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            secret_backend: SecretBackend::default(),
+            theme: ThemeSetting::default(),
+            ui_scale: UiScale::default(),
+            filters: Filters::default(),
+            reader_mode: ReaderMode::default(),
+            reader_rtl: false,
+            animations_enabled: true,
+            catalog_dense: false,
+            details_previews_large: false,
+            export_dir: None,
+            export_skip_prompt: false,
+            tag_sorts: std::collections::BTreeMap::new(),
+        }
+    }
 }
 
 /// Способ сортировки тегов в конкретной вкладке.
@@ -316,6 +337,13 @@ impl Settings {
         settings.details_previews_large = large;
         settings.save()
     }
+
+    /// Сохраняет настройку декоративных UI-анимаций.
+    pub fn save_animations_enabled(enabled: bool) -> Result<(), SaveError> {
+        let mut settings = Self::load();
+        settings.animations_enabled = enabled;
+        settings.save()
+    }
 }
 
 /// Атомарная запись файла: временный файл в том же каталоге → `rename`.
@@ -388,6 +416,7 @@ mod tests {
             filters: Filters::default(),
             reader_mode: ReaderMode::default(),
             reader_rtl: false,
+            animations_enabled: true,
             catalog_dense: true,
             details_previews_large: true,
             export_skip_prompt: true,
@@ -415,6 +444,7 @@ mod tests {
         assert_eq!(settings.filters, Filters::default());
         assert_eq!(settings.reader_mode, ReaderMode::Continuous);
         assert!(!settings.reader_rtl);
+        assert!(settings.animations_enabled);
         assert_eq!(settings.ui_scale, UiScale::Percent100);
     }
 
@@ -432,6 +462,17 @@ mod tests {
         let back: Settings = toml::from_str(&text).unwrap();
         assert_eq!(back.reader_mode, ReaderMode::Page);
         assert!(back.reader_rtl);
+    }
+
+    #[test]
+    fn animation_setting_survives_toml_roundtrip() {
+        let settings = Settings {
+            animations_enabled: false,
+            ..Default::default()
+        };
+        let serialized = toml::to_string(&settings).unwrap();
+        let restored: Settings = toml::from_str(&serialized).unwrap();
+        assert!(!restored.animations_enabled);
     }
 
     /// Битое значение режима — ошибка десериализации файла; `Settings::load`

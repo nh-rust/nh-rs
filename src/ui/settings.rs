@@ -92,9 +92,12 @@ pub struct SettingsView {
     /// Сохранены фильтры (этап 7b; AppView забирает через
     /// `take_filters_saved` и обновляет каталог).
     filters_saved: bool,
+    /// Изменено предпочтение анимации (AppView сразу применяет его).
+    animations_changed: Option<bool>,
     /// Уведомление раздела фильтров (например, ошибка записи).
     filters_notice: Option<SaveNotice>,
     theme_notice: Option<SaveNotice>,
+    animations_notice: Option<SaveNotice>,
     /// Поля фильтров (создаются лениво в `render`: нужен `&mut Window`).
     language_input: Option<Entity<InputState>>,
     exclude_input: Option<Entity<InputState>>,
@@ -109,6 +112,8 @@ pub struct SettingsView {
     changelog_open: bool,
     checking: Option<Task<()>>,
     update: Option<crate::updates::Update>,
+    installing: Option<Task<()>>,
+    install_result: Option<Result<(), String>>,
 }
 
 impl SettingsView {
@@ -134,8 +139,10 @@ impl SettingsView {
             logout: false,
             back: false,
             filters_saved: false,
+            animations_changed: None,
             filters_notice: None,
             theme_notice: None,
+            animations_notice: None,
             language_input: None,
             exclude_input: None,
             sort_input: None,
@@ -149,6 +156,8 @@ impl SettingsView {
             changelog_open: false,
             checking: None,
             update: None,
+            installing: None,
+            install_result: None,
         }
     }
 
@@ -181,6 +190,11 @@ impl SettingsView {
     /// пресет из `settings.toml` и обновить каталог.
     pub fn take_filters_saved(&mut self) -> bool {
         std::mem::take(&mut self.filters_saved)
+    }
+
+    /// Забирает новое предпочтение анимации для применения в корневом окне.
+    pub fn take_animations_changed(&mut self) -> Option<bool> {
+        self.animations_changed.take()
     }
 
     /// Создаёт поля фильтров при первом render (нужен `&mut Window`);
@@ -383,6 +397,22 @@ impl Render for SettingsView {
                 ),
             )
             .when_some(self.scale_notice, |el, notice| el.child(notice.render(cx)))
+            .child(div().text_sm().mt_2().child("Анимации интерфейса:"))
+            .child(
+                Checkbox::new("settings-animations")
+                    .label("Плавные переходы между экранами и в боковой панели")
+                    .checked(!cx.reduce_motion())
+                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                        this.animations_changed = Some(*checked);
+                        let notice =
+                            SaveNotice::from_result(Settings::save_animations_enabled(*checked));
+                        this.animations_notice = Some(notice);
+                        cx.notify();
+                    })),
+            )
+            .when_some(self.animations_notice, |el, notice| {
+                el.child(notice.render(cx))
+            })
             // Фильтры (этап 7b): пресет в settings.toml, «на все действия».
             .child(div().text_sm().child("Фильтры каталога:"))
             .child(div().text_sm().text_color(palette.text_secondary).child(

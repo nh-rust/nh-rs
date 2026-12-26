@@ -49,11 +49,40 @@ pub type TagListFuture =
 /// Общий handle API для UI: `Arc<dyn MangaApi>` (реальный клиент или мок).
 pub type ApiHandle = Arc<dyn MangaApi>;
 
+/// Результат операции аккаунта на исполнителе GPUI.
+pub(crate) type AccountFuture<T> =
+    async_compat::Compat<Pin<Box<dyn Future<Output = Result<T, ApiError>> + Send>>>;
+
 /// Трейт доступа к API манги (§5 `AGENTS.md`).
 ///
 /// Реализации: [`client::NhentaiClient`] (реальный сервис, этап 4) и
 /// [`mock::MockMangaApi`] (тестовые данные). UI зависит только от трейта.
 pub trait MangaApi: Send + Sync {
+    /// Возвращает страницу избранного аккаунта.
+    fn favorites(&self, key: &SecretString, page: u32) -> GalleryListFuture;
+
+    /// Читает состояние (None) или устанавливает его (Some).
+    fn favorite(
+        &self,
+        key: &SecretString,
+        id: u64,
+        set: Option<bool>,
+    ) -> AccountFuture<models::Favorite>;
+
+    /// Возвращает страницу комментариев к работе.
+    fn comments(
+        &self,
+        key: &SecretString,
+        id: u64,
+        page: u32,
+    ) -> AccountFuture<Pagination<models::Comment>>;
+
+    /// Читает публичные поля своего профиля или профиля автора комментария.
+    fn profile(
+        &self,
+        key: &SecretString,
+        user: Option<(u64, &str)>,
+    ) -> AccountFuture<models::PublicProfile>;
     /// Проверяет ключ: `GET /user` с `Authorization: Key <key>`.
     ///
     /// `Ok(true)` — ключ принят, `Ok(false)` — ключ не принят в мок-режиме.

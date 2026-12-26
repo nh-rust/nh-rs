@@ -42,6 +42,7 @@ pub struct MockMangaApi {
     /// Инъекция «ключ не принят»: контент-эндпоинты возвращают
     /// [`ApiError::Unauthorized`] — ленивая валидация ключа (этап 6, §6).
     unauthorized: Arc<Mutex<bool>>,
+    favorites: Arc<Mutex<Vec<u64>>>,
 }
 
 impl MockMangaApi {
@@ -82,6 +83,83 @@ impl MockMangaApi {
 }
 
 impl MangaApi for MockMangaApi {
+    fn favorites(&self, _: &SecretString, page: u32) -> GalleryListFuture {
+        let favorites = self.favorites.lock().unwrap();
+        let total = favorites.len();
+        let result = favorites
+            .iter()
+            .rev()
+            .skip(page.saturating_sub(1) as usize * 25)
+            .take(25)
+            .filter_map(|id| {
+                mock_galleries()
+                    .into_iter()
+                    .find(|gallery| gallery.id == *id)
+            })
+            .collect();
+        async_compat::Compat::new(Box::pin(async move {
+            Ok(Pagination {
+                result,
+                num_pages: Some(total.div_ceil(25) as u32),
+                per_page: Some(25),
+                total: Some(total as u64),
+            })
+        }))
+    }
+
+    fn favorite(
+        &self,
+        _: &SecretString,
+        id: u64,
+        set: Option<bool>,
+    ) -> super::AccountFuture<super::models::Favorite> {
+        let favorites = self.favorites.clone();
+        async_compat::Compat::new(Box::pin(async move {
+            let mut favorites = favorites.lock().unwrap();
+            match set {
+                Some(true) if !favorites.contains(&id) => favorites.push(id),
+                Some(false) => favorites.retain(|saved| *saved != id),
+                _ => (),
+            }
+            Ok(super::models::Favorite {
+                favorited: favorites.contains(&id),
+            })
+        }))
+    }
+
+    fn comments(
+        &self,
+        _: &SecretString,
+        _: u64,
+        page: u32,
+    ) -> super::AccountFuture<Pagination<super::models::Comment>> {
+        async_compat::Compat::new(Box::pin(async move {
+            Ok(Pagination {
+                result: if page == 1 {
+                    vec![super::models::Comment {
+                        poster: mock_profile(2),
+                        body: "Пример комментария к тестовой работе.".into(),
+                        post_date: 1_700_000_000,
+                    }]
+                } else {
+                    vec![]
+                },
+                num_pages: Some(1),
+                per_page: Some(20),
+                total: Some(1),
+            })
+        }))
+    }
+
+    fn profile(
+        &self,
+        _: &SecretString,
+        user: Option<(u64, &str)>,
+    ) -> super::AccountFuture<super::models::PublicProfile> {
+        let profile = mock_profile(user.map_or(1, |(id, _)| id));
+        async_compat::Compat::new(Box::pin(async move { Ok(profile) }))
+    }
+
     fn validate_key(&self, key: &SecretString) -> ValidateKeyFuture {
         let key = key.clone();
         async_compat::Compat::new(Box::pin(
@@ -301,6 +379,17 @@ impl MangaApi for MockMangaApi {
                 total: Some(total),
             })
         }))
+    }
+}
+
+fn mock_profile(id: u64) -> super::models::PublicProfile {
+    super::models::PublicProfile {
+        id,
+        username: format!("Тестовый пользователь {id}"),
+        slug: format!("tester-{id}"),
+        avatar_url: String::new(),
+        about: "Тестовый профиль.".into(),
+        favorite_tags: "demo".into(),
     }
 }
 

@@ -13,6 +13,7 @@ pub(crate) mod input;
 pub mod library;
 pub mod onboarding;
 mod previews;
+pub(crate) mod profile;
 pub mod reader;
 pub mod saved;
 pub(crate) mod scale;

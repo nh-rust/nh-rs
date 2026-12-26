@@ -12,8 +12,15 @@ try {
     $Base = ".\dist\nh-rs-$Version-windows-x64"
     Copy-Item .\target\release\nh-rs.exe "$Base.exe" -Force
     if ($Zip) {
-        Compress-Archive -Path .\target\release\nh-rs.exe, .\LICENSE, .\README.md `
-            -DestinationPath "$Base.zip" -Force
+        $Stage = Join-Path (Resolve-Path .\dist) ([guid]::NewGuid().ToString())
+        New-Item -ItemType Directory $Stage | Out-Null
+        try {
+            Copy-Item .\target\release\nh-rs.exe, .\LICENSE, .\README.md $Stage
+            [IO.File]::WriteAllText((Join-Path $Stage 'nh-rs-portable.txt'), "nh-rs portable v1`n")
+            Compress-Archive -Path "$Stage\*" -DestinationPath "$Base.zip" -Force
+        } finally {
+            Remove-Item -LiteralPath $Stage -Recurse -Force
+        }
     }
     if ($Nsis) {
         $MakeNSIS = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"

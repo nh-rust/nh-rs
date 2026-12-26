@@ -13,9 +13,10 @@ use crate::ui::scale::scaled_px;
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::button::Button;
-use gpui_component::{h_flex, v_flex};
+use gpui_component::{Disableable as _, h_flex, v_flex};
+use secrecy::SecretString;
 
-use crate::api::{ApiError, ApiHandle, Tag};
+use crate::api::{ApiError, ApiHandle, GalleryListItem, Pagination, Tag};
 use crate::images::ImageLoaderHandle;
 use crate::offline::Downloads;
 use crate::store::{self, BookmarkEntry, HistoryEntry};
@@ -29,8 +30,10 @@ const GRID_COLUMNS: usize = 10;
 /// Режим экрана: список закладок или история чтения.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SavedMode {
-    /// Избранное (закладки).
+    /// Локальные закладки.
     Bookmarks,
+    /// Избранное аккаунта nhentai.
+    Favorites,
     /// История чтения.
     History,
     /// Полные локальные копии.
@@ -41,7 +44,8 @@ impl SavedMode {
     /// Заголовок экрана.
     pub fn title(self) -> &'static str {
         match self {
-            Self::Bookmarks => "Избранное",
+            Self::Bookmarks => "Закладки",
+            Self::Favorites => "Избранное nhentai",
             Self::History => "История",
             Self::Offline => "Оффлайн",
         }
@@ -58,11 +62,21 @@ pub struct SavedView {
     api: ApiHandle,
     artist_lookup: ArtistLookup,
     artist_task: Task<()>,
+    favorites: Option<AccountFavorites>,
     /// Выбрана галерея (AppView забирает через `take_open`).
     open: Option<u64>,
     tag_clicked: Option<crate::api::Tag>,
     /// Запрошен возврат (AppView забирает через `take_back`).
     back: bool,
+}
+
+struct AccountFavorites {
+    key: SecretString,
+    page: u32,
+    requested: u32,
+    result: Option<Pagination<GalleryListItem>>,
+    error: Option<String>,
+    task: Option<Task<()>>,
 }
 
 impl SavedView {
@@ -85,12 +99,58 @@ impl SavedView {
             api,
             artist_lookup: ArtistLookup::default(),
             artist_task: Task::ready(()),
+            favorites: None,
             open: None,
             tag_clicked: None,
             back: false,
         };
         view.fetch_missing_artists(cx);
         view
+    }
+
+    /// Загружает список галерей текущего аккаунта.
+    pub(crate) fn connect_account(&mut self, key: SecretString, cx: &mut Context<Self>) {
+        self.favorites = Some(AccountFavorites {
+            key,
+            page: 1,
+            requested: 1,
+            result: None,
+            error: None,
+            task: None,
+        });
+        self.load_favorites(1, cx);
+    }
+
+    fn load_favorites(&mut self, page: u32, cx: &mut Context<Self>) {
+        let Some(state) = &mut self.favorites else {
+            return;
+        };
+        state.requested = page;
+        state.error = None;
+        let request = self.api.favorites(&state.key, page);
+        state.task = Some(cx.spawn(async move |this, cx| {
+            let result = request.await;
+            let _ = this.update(cx, |view, cx| {
+                let Some(state) = &mut view.favorites else {
+                    return;
+                };
+                state.task = None;
+                match result {
+                    Ok(result) => {
+                        let last = result.num_pages.unwrap_or(page).max(1);
+                        if page > last {
+                            view.load_favorites(last, cx);
+                            return;
+                        }
+                        state.page = page;
+                        state.result = Some(result);
+                    }
+                    Err(error) => state.error = Some(error.user_message()),
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
     }
 
     /// Забирает выбранную галерею (AppView: открыть Details).
@@ -117,7 +177,7 @@ impl SavedView {
         let has_card = match self.mode {
             SavedMode::Bookmarks => self.bookmarks.iter().any(|entry| entry.id == id),
             SavedMode::History => self.history.iter().any(|entry| entry.id == id),
-            SavedMode::Offline => false,
+            SavedMode::Offline | SavedMode::Favorites => false,
         };
         if has_card && self.artist_lookup.remember(id, authors) {
             cx.notify();
@@ -125,6 +185,10 @@ impl SavedView {
     }
     /// Обновляет данные после возврата из деталей.
     pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
+        if let Some(state) = &self.favorites {
+            self.load_favorites(state.page, cx);
+            return;
+        }
         self.bookmarks = store::load_bookmarks();
         self.history = store::load_history();
         self.fetch_missing_artists(cx);
@@ -133,7 +197,7 @@ impl SavedView {
 
     fn fetch_missing_artists(&mut self, cx: &mut Context<Self>) {
         let entries: Vec<_> = match self.mode {
-            SavedMode::Offline => return,
+            SavedMode::Offline | SavedMode::Favorites => return,
             SavedMode::Bookmarks => self
                 .bookmarks
                 .iter()
@@ -286,10 +350,60 @@ impl Render for SavedView {
                     })),
             )
         });
-        let body = self.render_grid(super::shelf::content_width(window, cx), palette, cx);
+        let width = super::shelf::content_width(window, cx);
+        let body = self.render_grid(width, palette, cx);
+        let account_controls = self.favorites.as_ref().map(|state| {
+            let page = state.page;
+            let requested = state.requested;
+            let pages = state
+                .result
+                .as_ref()
+                .and_then(|result| result.num_pages)
+                .unwrap_or(page)
+                .max(1);
+            let busy = state.task.is_some();
+            h_flex()
+                .px_4()
+                .pb_2()
+                .gap_2()
+                .flex_wrap()
+                .child(
+                    Button::new("favorites-prev")
+                        .label("←")
+                        .disabled(busy || page <= 1)
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.load_favorites(page.saturating_sub(1).max(1), cx)
+                        })),
+                )
+                .child(format!("{page} / {pages}"))
+                .child(
+                    Button::new("favorites-next")
+                        .label("→")
+                        .disabled(busy || page >= pages)
+                        .on_click(
+                            cx.listener(move |view, _, _, cx| view.load_favorites(page + 1, cx)),
+                        ),
+                )
+                .child(
+                    Button::new("favorites-refresh")
+                        .label(if busy {
+                            "Загрузка…"
+                        } else {
+                            "Обновить"
+                        })
+                        .disabled(busy)
+                        .on_click(
+                            cx.listener(move |view, _, _, cx| view.load_favorites(requested, cx)),
+                        ),
+                )
+                .when_some(state.error.clone(), |row, error| {
+                    row.child(div().text_sm().text_color(palette.error).child(error))
+                })
+        });
         v_flex()
             .size_full()
             .child(header.flex_shrink_0())
+            .children(account_controls)
             .when_some(
                 self.artist_lookup.error().map(ApiError::user_message),
                 |view, message| {
@@ -338,7 +452,7 @@ impl SavedView {
                 .map(|(id, title, thumb, count, date)| {
                     (
                         *id,
-                        title,
+                        title.as_str(),
                         Some(thumb.as_str()),
                         *count,
                         *date,
@@ -356,7 +470,7 @@ impl SavedView {
                 .map(|e| {
                     (
                         e.id,
-                        &e.title,
+                        e.title.as_str(),
                         e.thumbnail.as_deref(),
                         e.num_pages,
                         e.added_at,
@@ -371,12 +485,29 @@ impl SavedView {
                 .map(|e| {
                     (
                         e.id,
-                        &e.title,
+                        e.title.as_str(),
                         e.thumbnail.as_deref(),
                         e.num_pages,
                         e.updated_at,
                         Some(e.last_page),
                         authors(e.id, &e.artists),
+                    )
+                })
+                .collect(),
+            SavedMode::Favorites => self
+                .favorites
+                .iter()
+                .filter_map(|state| state.result.as_ref())
+                .flat_map(|page| &page.result)
+                .map(|gallery| {
+                    (
+                        gallery.id,
+                        gallery.display_title(),
+                        gallery.thumbnail.as_deref(),
+                        gallery.num_pages,
+                        0,
+                        None,
+                        Vec::new(),
                     )
                 })
                 .collect(),
@@ -388,8 +519,14 @@ impl SavedView {
                     "Здесь появятся работы, скачанные кнопкой «Скачать для оффлайн»."
                 }
                 SavedMode::Bookmarks => {
-                    "Нажмите сердечко на обложке, чтобы добавить работу в избранное."
+                    "Нажмите сердечко на обложке, чтобы добавить работу в закладки."
                 }
+                SavedMode::Favorites => match &self.favorites {
+                    None => "Войдите с API-ключом, чтобы открыть избранное nhentai.",
+                    Some(state) if state.task.is_some() => "Загрузка…",
+                    Some(state) if state.error.is_some() => "Не удалось загрузить список.",
+                    Some(_) => "Избранное nhentai пока пусто.",
+                },
                 SavedMode::History => {
                     "История чтения пуста. Откройте галерею, чтобы она появилась здесь."
                 }
@@ -419,7 +556,8 @@ impl SavedView {
                 .gap(grid_gap)
                 .children(entries.iter().map(
                     |&(id, title, thumbnail, pages, timestamp, last, ref artists)| {
-                        let date = store::format_unix_date(timestamp);
+                        let date = (self.mode != SavedMode::Favorites)
+                            .then(|| store::format_unix_date(timestamp));
                         let info = last
                             .map_or_else(|| format!("{pages} стр."), |page| format!("Стр. {page}"));
                         div()
@@ -428,7 +566,11 @@ impl SavedView {
                             .group("offline-card")
                             .cursor_pointer()
                             .role(Role::Button)
-                            .aria_label(format!("{title} — {info}, {date}"))
+                            .aria_label(format!(
+                                "{title} — {info}{}",
+                                date.as_ref()
+                                    .map_or_else(String::new, |date| format!(", {date}"))
+                            ))
                             .when_some(last, |e, page| {
                                 e.child(super::shelf::progress(page, pages, cx))
                             })
@@ -448,7 +590,7 @@ impl SavedView {
                                     .px_1()
                                     .py_1()
                                     .text_xs()
-                                    .child(super::components::gallery_title(title.clone()))
+                                    .child(super::components::gallery_title(title.to_owned()))
                                     .when(!artists.is_empty(), |row| {
                                         row.child(super::artists::links(
                                             artists.clone(),
@@ -463,12 +605,12 @@ impl SavedView {
                                             .text_color(palette.text_secondary)
                                             .child(info),
                                     )
-                                    .child(
+                                    .children(date.map(|date| {
                                         div()
                                             .truncate()
                                             .text_color(palette.text_secondary)
-                                            .child(date),
-                                    ),
+                                            .child(date)
+                                    })),
                             )
                             .when(self.mode == SavedMode::Offline, |el| {
                                 el.child(

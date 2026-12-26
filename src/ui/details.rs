@@ -28,6 +28,8 @@
 //! [`CbzBuilder`] в выбранную папку). Прогресс и
 //! результат — на кнопке; ошибки отдельных страниц пропускаются.
 
+mod account;
+
 use crate::offline::{self, Downloads};
 use crate::ui::scale::scaled_px;
 
@@ -79,6 +81,7 @@ enum DetailsState {
 /// Экран Details: карточка галереи.
 pub struct DetailsView {
     api: ApiHandle,
+    account: Option<Entity<account::GalleryAccount>>,
     previews: Previews,
     /// Общий загрузчик изображений (этап 8b: оффлайн-скачивание прогоняет
     /// страницы через него — оседают в дисковом кэше).
@@ -159,6 +162,7 @@ impl DetailsView {
         cx.observe(&downloads, |_, _, cx| cx.notify()).detach();
         let view = Self {
             api: api.clone(),
+            account: None,
             previews: Previews::new(loader.clone(), cx),
             loader,
             id,
@@ -187,6 +191,20 @@ impl DetailsView {
         };
         view.fetch(cx);
         view
+    }
+
+    /// Подключает аккаунтную часть отдельно от локального чтения и закладок.
+    pub(crate) fn connect_account(&mut self, key: secrecy::SecretString, cx: &mut Context<Self>) {
+        let account = cx.new(|cx| account::GalleryAccount::new(self.api.clone(), key, self.id, cx));
+        cx.observe(&account, |_, _, cx| cx.notify()).detach();
+        self.account = Some(account);
+    }
+
+    /// Перечитывает состояние, когда детали восстанавливаются из истории навигации.
+    pub(crate) fn refresh_account(&self, cx: &mut Context<Self>) {
+        if let Some(account) = &self.account {
+            account.update(cx, |view, cx| view.refresh_favorite(cx));
+        }
     }
 
     /// Запрос с полки: открыть ридер, когда детали станут доступны.
@@ -746,14 +764,17 @@ impl Render for DetailsView {
                 let actions = actions.child(
                     Button::new("details-bookmark")
                         .label(if bookmarked {
-                            "★ В избранном"
+                            "★ В локальных закладках"
                         } else {
-                            "☆ В избранное"
+                            "☆ В локальные закладки"
                         })
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.toggle_bookmark(bookmark_title.clone(), bookmark_pages, cx);
                         })),
                 );
+                let actions = actions.when_some(self.account.clone(), |row, account| {
+                    row.child(account.read(cx).favorite_button(&account, cx))
+                });
                 let preview_size_label = if self.previews_large {
                     "Уменьшить превью страниц"
                 } else {
@@ -1071,6 +1092,13 @@ impl Render for DetailsView {
             }
         }
 
+        if let Some(account) = self
+            .account
+            .clone()
+            .filter(|_| self.loaded_gallery().is_some())
+        {
+            view = view.child(account);
+        }
         let overlay = self.preview_overlay(window, cx);
         v_flex()
             .size_full()

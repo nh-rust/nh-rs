@@ -155,36 +155,37 @@ pub fn init_components(cx: &mut App) {
 /// Устанавливает палитру в глобаль (вызывается при старте и при смене темы).
 pub fn set_palette(palette: Palette, cx: &mut App) {
     cx.set_global(palette);
-    let theme = gpui_component::Theme::global_mut(cx);
-    theme.radius = gpui::px(9.);
-    let c = &mut theme.colors;
-    c.background = palette.background;
-    c.foreground = palette.text;
-    c.muted = palette.surface;
-    c.muted_foreground = palette.text_secondary;
-    c.border = palette.border;
-    c.input = palette.border;
-    c.primary = palette.accent;
-    c.primary_hover = palette.accent_hover;
-    c.primary_active = palette.accent;
-    c.primary_foreground = Palette::light().background;
-    c.link = palette.accent;
-    c.link_hover = palette.accent_hover;
-    c.link_active = palette.accent;
-    c.ring = palette.accent_hover;
-    c.caret = palette.accent;
-    c.accent = palette.accent_muted;
-    c.accent_foreground = palette.text;
-    c.secondary = palette.surface;
-    c.secondary_foreground = palette.text;
-    c.secondary_hover = palette.elevated;
-    c.secondary_active = palette.accent_muted;
-    c.popover = palette.elevated;
-    c.popover_foreground = palette.text;
-    c.danger = palette.error;
-    c.success = palette.success;
-    c.scrollbar_thumb = palette.border;
-    c.scrollbar_thumb_hover = palette.text_secondary;
+    gpui_component::Theme::update(cx, |theme| {
+        theme.radius = gpui::px(9.);
+        let c = &mut theme.colors;
+        c.background = palette.background;
+        c.foreground = palette.text;
+        c.muted = palette.surface;
+        c.muted_foreground = palette.text_secondary;
+        c.border = palette.border;
+        c.input = palette.border;
+        c.primary = palette.accent;
+        c.primary_hover = palette.accent_hover;
+        c.primary_active = palette.accent;
+        c.primary_foreground = Palette::light().background;
+        c.link = palette.accent;
+        c.link_hover = palette.accent_hover;
+        c.link_active = palette.accent;
+        c.ring = palette.accent_hover;
+        c.caret = palette.accent;
+        c.accent = palette.accent_muted;
+        c.accent_foreground = palette.text;
+        c.secondary = palette.surface;
+        c.secondary_foreground = palette.text;
+        c.secondary_hover = palette.elevated;
+        c.secondary_active = palette.accent_muted;
+        c.popover = palette.elevated;
+        c.popover_foreground = palette.text;
+        c.danger = palette.error;
+        c.success = palette.success;
+        c.scrollbar_thumb = palette.border;
+        c.scrollbar_thumb_hover = palette.text_secondary;
+    });
 }
 
 #[cfg(test)]
@@ -274,6 +275,7 @@ fn shelf_theme_follows_both_palette_changes(cx: &mut gpui::TestAppContext) {
             let c = &theme.colors;
             assert_eq!(current_palette(cx), p);
             assert_eq!(c.primary, p.accent);
+            assert_eq!(theme.tokens.primary, p.accent.into());
             assert_eq!(c.foreground, p.text);
             assert_eq!(c.background, p.background);
             assert_eq!(c.ring, p.accent_hover);

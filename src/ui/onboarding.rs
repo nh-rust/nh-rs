@@ -86,6 +86,7 @@ pub struct OnboardingView {
     busy: bool,
     /// Последний результат для отображения.
     outcome: Option<OnboardingOutcome>,
+    saved_key: Option<SecretString>,
 }
 
 impl OnboardingView {
@@ -111,12 +112,18 @@ impl OnboardingView {
             passphrase_confirm: None,
             busy: false,
             outcome: None,
+            saved_key: None,
         }
     }
 
     /// Последний результат (для корневого вида: переход к выбору хранилища).
     pub fn outcome(&self) -> Option<&OnboardingOutcome> {
         self.outcome.as_ref()
+    }
+
+    /// Передаёт проверенный ключ текущей сессии приложению.
+    pub(crate) fn take_saved_key(&mut self) -> Option<SecretString> {
+        self.saved_key.take()
     }
 
     /// Создаёт поля ввода при первом render (нужен `&mut Window`).
@@ -257,6 +264,13 @@ impl OnboardingView {
                 Ok(()) => {
                     this.update(cx, |view, cx| {
                         view.busy = false;
+                        view.key_input = None;
+                        #[cfg(target_os = "linux")]
+                        {
+                            view.passphrase_input = None;
+                            view.passphrase_confirm = None;
+                        }
+                        view.saved_key = Some(key);
                         view.outcome = Some(OnboardingOutcome::KeySaved);
                         cx.notify();
                     })

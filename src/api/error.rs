@@ -29,6 +29,20 @@ pub enum ApiError {
 }
 
 impl ApiError {
+    /// Не доверяем тексту ошибки авторизованного API: сервер может вернуть заголовок целиком.
+    pub(super) fn redact_server_details(self) -> Self {
+        let redacted = || "подробности скрыты".to_owned();
+        match self {
+            Self::Unauthorized(_) => Self::Unauthorized(redacted()),
+            Self::Http { status, .. } => Self::Http {
+                status,
+                message: redacted(),
+            },
+            Self::BadResponse(_) => Self::BadResponse(redacted()),
+            error => error,
+        }
+    }
+
     /// Классифицирует HTTP-ответ по статусу (§2.1).
     pub fn from_response(status: reqwest::StatusCode, body: &str) -> Self {
         match status.as_u16() {

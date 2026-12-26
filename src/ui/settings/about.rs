@@ -7,7 +7,7 @@ use gpui_component::{Disableable as _, Icon, IconName, h_flex, v_flex};
 
 use super::SettingsView;
 use crate::ui::theme::current_palette;
-use crate::updates::{self, Update, VERSION};
+use crate::updates::{self, InstallPlan, Update, VERSION};
 
 const TELEGRAM: &str = "https://t.me/uly_lehanef";
 const TELEGRAM_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path d="M2 10.5 20.6 3Q23 2 22.5 4.6L19.6 20Q19.3 22 17.4 20.8L11 16.1Q10 15.4 11.2 14.3L18 7.6Q18.8 6.7 17.6 7.4L8 13.6Q7 14.2 5.8 13.8L2 12.5Q-.4 11.7 2 10.5Z"/></svg>"#;
@@ -25,10 +25,14 @@ fn notes() -> impl Iterator<Item = &'static str> {
 
 impl SettingsView {
     fn check_version(&mut self, cx: &mut Context<Self>) {
-        if self.checking.is_some() {
+        if self.checking.is_some()
+            || self.installing.is_some()
+            || matches!(self.install_result, Some(Ok(())))
+        {
             return;
         }
         self.update = None;
+        self.install_result = None;
         let request = cx
             .background_executor()
             .spawn(async_compat::Compat::new(updates::check()));
@@ -43,11 +47,32 @@ impl SettingsView {
         cx.notify();
     }
 
-    fn update_notice(result: &Update, cx: &App) -> Div {
+    fn install_update(&mut self, plan: InstallPlan, cx: &mut Context<Self>) {
+        if self.installing.is_some() || matches!(self.install_result, Some(Ok(()))) {
+            return;
+        }
+        self.install_result = None;
+        let work = cx
+            .background_executor()
+            .spawn(async_compat::Compat::new(updates::install(plan)));
+        self.installing = Some(cx.spawn(async move |this, cx| {
+            let result = work.await.map_err(|error| error.to_string());
+            let _ = this.update(cx, |view, cx| {
+                view.installing = None;
+                view.install_result = Some(result);
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    fn update_notice(&self, result: &Update, cx: &mut Context<Self>) -> Div {
         let palette = current_palette(cx);
         let (text, color) = match result {
             Update::Current => ("Обновлений нет.".to_owned(), palette.success),
-            Update::Available(version) => (format!("Доступна версия {version}."), palette.success),
+            Update::Available { version, .. } => {
+                (format!("Доступна версия {version}."), palette.success)
+            }
             Update::NotFound => (
                 "Публичный релиз на GitHub не найден.".to_owned(),
                 palette.text_secondary,
@@ -70,7 +95,7 @@ impl SettingsView {
             .flex_wrap()
             .gap_2()
             .child(div().min_w_0().text_sm().text_color(color).child(text))
-            .when(matches!(result, Update::Available(_)), |row| {
+            .when(matches!(result, Update::Available { .. }), |row| {
                 row.child(
                     Button::new("open-release")
                         .link()
@@ -81,6 +106,30 @@ impl SettingsView {
                         }),
                 )
             })
+            .when_some(
+                match result {
+                    Update::Available { install, .. } => install.clone(),
+                    _ => None,
+                },
+                |row, plan| {
+                    let installing = self.installing.is_some();
+                    let installed = matches!(self.install_result, Some(Ok(())));
+                    row.child(
+                        Button::new("install-update")
+                            .primary()
+                            .label(if installing {
+                                "Загрузка и установка…"
+                            } else {
+                                "Установить обновление"
+                            })
+                            .loading(installing)
+                            .disabled(installing || installed)
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                view.install_update(*plan.clone(), cx)
+                            })),
+                    )
+                },
+            )
     }
 
     fn changelog(&self, cx: &mut Context<Self>) -> Div {
@@ -147,7 +196,9 @@ impl SettingsView {
         let check = Button::new("check-version")
             .icon(IconName::RefreshCw)
             .loading(busy)
-            .disabled(busy)
+            .disabled(
+                busy || self.installing.is_some() || matches!(self.install_result, Some(Ok(()))),
+            )
             .label(if busy {
                 "Проверяем…"
             } else {
@@ -175,7 +226,14 @@ impl SettingsView {
             .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("О приложении"))
             .child(h_flex().w_full().flex_wrap().gap_2().justify_between()
                 .child(version).child(check))
-            .when_some(self.update.as_ref(), |el, result| el.child(Self::update_notice(result, cx)))
+            .when_some(self.update.as_ref(), |el, result| el.child(self.update_notice(result, cx)))
+            .when_some(self.install_result.as_ref(), |el, result| {
+                let (text, color) = match result {
+                    Ok(()) => ("Обновление установлено. Закройте и снова запустите nh-rs.".to_owned(), palette.success),
+                    Err(error) => (error.clone(), palette.error),
+                };
+                el.child(div().text_sm().text_color(color).child(text))
+            })
             .child(div().w_full().text_sm().whitespace_normal().text_color(palette.text_secondary)
                 .child("Неофициальный клиент nhentai для поиска и чтения манги на Linux и Windows."))
             .child(links)

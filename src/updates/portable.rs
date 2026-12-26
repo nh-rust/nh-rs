@@ -1,0 +1,460 @@
+//! Обновление упакованных portable-сборок через GitHub Releases.
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Seek, Write};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use anyhow::{Context as _, Result, ensure};
+use reqwest::Url;
+use semver::Version;
+use serde::Deserialize;
+use sha2::{Digest as _, Sha256};
+use tempfile::NamedTempFile;
+
+const MAX_BYTES: u64 = 256 * 1024 * 1024;
+const MARKER: &str = "nh-rs-portable.txt";
+const MARKER_CONTENTS: &[u8] = b"nh-rs portable v1\n";
+#[cfg(windows)]
+const BACKUP: &str = ".nh-rs-update-previous.exe";
+
+#[derive(Deserialize)]
+pub(super) struct Asset {
+    name: String,
+    browser_download_url: String,
+    size: u64,
+    digest: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Format {
+    LinuxZip,
+    WindowsZip,
+    AppImage,
+}
+
+impl Format {
+    fn suffix(self) -> &'static str {
+        match self {
+            Self::LinuxZip => "-linux-x86_64.zip",
+            Self::WindowsZip => "-windows-x64.zip",
+            Self::AppImage => "-x86_64.AppImage",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct InstallPlan {
+    target: PathBuf,
+    metadata: (u64, SystemTime),
+    format: Format,
+    url: Url,
+    size: u64,
+    digest: [u8; 32],
+    zip_member: Option<String>,
+}
+
+fn marked_portable(target: &Path) -> bool {
+    let Some(parent) = target.parent() else {
+        return false;
+    };
+    let marker = parent.join(MARKER);
+    let Ok(meta) = marker.symlink_metadata() else {
+        return false;
+    };
+    meta.is_file()
+        && meta.len() == MARKER_CONTENTS.len() as u64
+        && fs::read(marker).is_ok_and(|contents| contents == MARKER_CONTENTS)
+}
+
+fn current_target() -> Option<(Format, PathBuf)> {
+    if !cfg!(target_arch = "x86_64") {
+        return None;
+    }
+    let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
+    #[cfg(target_os = "linux")]
+    {
+        if Path::new("/.flatpak-info").exists() {
+            return None;
+        }
+        if let (Some(image), Some(app_dir)) =
+            (std::env::var_os("APPIMAGE"), std::env::var_os("APPDIR"))
+        {
+            let app_dir = PathBuf::from(app_dir).canonicalize().ok()?;
+            let image = PathBuf::from(image);
+            if !app_dir.is_absolute()
+                || !exe.starts_with(&app_dir)
+                || !image.is_absolute()
+                || !image.symlink_metadata().ok()?.is_file()
+            {
+                return None;
+            }
+            let image = image.canonicalize().ok()?;
+            check_binary(&mut File::open(&image).ok()?, Format::AppImage).ok()?;
+            return Some((Format::AppImage, image));
+        }
+        (exe.file_name()? == "nh-rs" && marked_portable(&exe)).then_some((Format::LinuxZip, exe))
+    }
+    #[cfg(windows)]
+    {
+        let folder = exe.parent()?;
+        (exe.file_name()? == "nh-rs.exe"
+            && !folder.join("Uninstall.exe").exists()
+            && marked_portable(&exe))
+        .then_some((Format::WindowsZip, exe))
+    }
+}
+
+fn stamp(path: &Path) -> io::Result<(u64, SystemTime)> {
+    let meta = path.symlink_metadata()?;
+    if !meta.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "expected a regular file",
+        ));
+    }
+    Ok((meta.len(), meta.modified()?))
+}
+
+impl InstallPlan {
+    pub(super) fn detect(version: &Version, tag: &str, assets: Vec<Asset>) -> Option<Self> {
+        let (format, target) = current_target()?;
+        Self::from_assets(version, tag, assets, format, target)
+    }
+
+    fn from_assets(
+        version: &Version,
+        tag: &str,
+        assets: Vec<Asset>,
+        format: Format,
+        target: PathBuf,
+    ) -> Option<Self> {
+        let name = format!("nh-rs-{version}{}", format.suffix());
+        let asset = assets.into_iter().find(|asset| asset.name == name)?;
+        let expected_url = format!(
+            "{}/releases/download/{tag}/{name}",
+            env!("CARGO_PKG_REPOSITORY")
+        );
+        if asset.browser_download_url != expected_url || !(1..=MAX_BYTES).contains(&asset.size) {
+            return None;
+        }
+        let digest = asset.digest.as_deref()?.strip_prefix("sha256:")?;
+        if digest.len() != 64 || !digest.is_ascii() {
+            return None;
+        }
+        let mut bytes = [0; 32];
+        for (index, byte) in bytes.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&digest[index * 2..index * 2 + 2], 16).ok()?;
+        }
+        let zip_member = match format {
+            Format::LinuxZip => Some(format!("nh-rs-{version}-linux-x86_64/nh-rs")),
+            Format::WindowsZip => Some("nh-rs.exe".into()),
+            Format::AppImage => None,
+        };
+        Some(Self {
+            metadata: stamp(&target).ok()?,
+            target,
+            format,
+            url: Url::parse(&expected_url).ok()?,
+            size: asset.size,
+            digest: bytes,
+            zip_member,
+        })
+    }
+}
+
+fn release_host(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && matches!(
+            url.host_str(),
+            Some(
+                "github.com"
+                    | "release-assets.githubusercontent.com"
+                    | "objects.githubusercontent.com"
+            )
+        )
+}
+
+/// Загружает проверенный файл, подменяет исполняемый файл и оставляет перезапуск пользователю.
+pub(crate) async fn install(plan: InstallPlan) -> Result<()> {
+    let parent = plan
+        .target
+        .parent()
+        .context("Не найден каталог установки.")?;
+    let mut downloaded =
+        NamedTempFile::new_in(parent).context("Нет доступа к каталогу установки.")?;
+    let client = reqwest::Client::builder()
+        .user_agent(concat!("nh-rs/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(12))
+        .timeout(Duration::from_secs(300))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() < 5 && release_host(attempt.url()) {
+                attempt.follow()
+            } else {
+                attempt.error("unexpected release redirect")
+            }
+        }))
+        .build()?;
+    let mut response = client
+        .get(plan.url.clone())
+        .send()
+        .await
+        .context("Не удалось загрузить файл обновления.")?
+        .error_for_status()
+        .context("GitHub не выдал файл обновления.")?;
+    let mut digest = Sha256::new();
+    let mut received = 0;
+    while let Some(chunk) = response.chunk().await.context("Загрузка прервалась.")?
+    {
+        received += chunk.len() as u64;
+        ensure!(
+            received <= plan.size,
+            "Размер файла не совпадает с размером в релизе."
+        );
+        digest.update(&chunk);
+        downloaded
+            .write_all(&chunk)
+            .context("Не удалось записать файл обновления.")?;
+    }
+    verify(received, digest, &plan)?;
+    install_verified(downloaded, &plan)
+}
+
+fn install_verified(downloaded: NamedTempFile, plan: &InstallPlan) -> Result<()> {
+    if let Some(member) = &plan.zip_member {
+        let parent = plan
+            .target
+            .parent()
+            .context("Не найден каталог установки.")?;
+        let mut zip =
+            zip::ZipArchive::new(downloaded.reopen()?).context("Некорректный ZIP-архив.")?;
+        let mut entry = zip
+            .by_name(member)
+            .context("В ZIP нет исполняемого файла nh-rs.")?;
+        ensure!(
+            entry.is_file() && !entry.is_symlink() && entry.size() <= MAX_BYTES,
+            "Некорректный исполняемый файл в ZIP."
+        );
+        let mut staged = NamedTempFile::new_in(parent)?;
+        let copied = io::copy(&mut (&mut entry).take(MAX_BYTES + 1), &mut staged)?;
+        ensure!(
+            copied == entry.size(),
+            "Неверный размер исполняемого файла в ZIP."
+        );
+        commit(staged, plan)
+    } else {
+        commit(downloaded, plan)
+    }
+}
+
+fn verify(received: u64, digest: Sha256, plan: &InstallPlan) -> Result<()> {
+    let digest: [u8; 32] = digest.finalize().into();
+    ensure!(
+        received == plan.size && digest == plan.digest,
+        "Проверка SHA-256 или размера файла не пройдена."
+    );
+    Ok(())
+}
+
+fn check_binary(file: &mut File, format: Format) -> Result<()> {
+    file.rewind()?;
+    let mut header = [0; 12];
+    file.read_exact(&mut header)?;
+    let valid = match format {
+        Format::LinuxZip => header.starts_with(b"\x7fELF"),
+        Format::AppImage => header.starts_with(b"\x7fELF") && &header[8..11] == b"AI\x02",
+        Format::WindowsZip => header.starts_with(b"MZ"),
+    };
+    ensure!(
+        valid,
+        "Формат исполняемого файла не совпадает с форматом установки."
+    );
+    Ok(())
+}
+
+fn commit(mut file: NamedTempFile, plan: &InstallPlan) -> Result<()> {
+    check_binary(file.as_file_mut(), plan.format)?;
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(plan.target.with_file_name(".nh-rs-update.lock"))?;
+    lock.try_lock()
+        .context("В этом каталоге уже устанавливается обновление.")?;
+    ensure!(
+        stamp(&plan.target)? == plan.metadata,
+        "Файл установки изменился. Проверьте обновления заново."
+    );
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&plan.target)?.permissions().mode() & 0o777;
+        file.as_file()
+            .set_permissions(fs::Permissions::from_mode(mode))?;
+    }
+    file.as_file().sync_all()?;
+    replace(file, &plan.target).context("Не удалось заменить файл установки.")
+}
+
+#[cfg(target_os = "linux")]
+fn replace(file: NamedTempFile, target: &Path) -> Result<()> {
+    file.persist(target)?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn replace(file: NamedTempFile, target: &Path) -> Result<()> {
+    let backup = target.with_file_name(BACKUP);
+    ensure!(
+        !backup.exists(),
+        "Предыдущее обновление ещё не завершено. Перезапустите приложение."
+    );
+    fs::rename(target, &backup)?;
+    if let Err(error) = file.persist_noclobber(target) {
+        fs::rename(&backup, target).with_context(|| {
+            format!(
+                "Восстановите файл {} из резервной копии {}.",
+                target.display(),
+                backup.display()
+            )
+        })?;
+        return Err(error.into());
+    }
+    Ok(())
+}
+
+/// После запуска новой Windows-сборки старый исполняемый файл больше не нужен.
+#[cfg(windows)]
+pub(crate) fn clean_backup() {
+    if let Some((Format::WindowsZip, target)) = current_target() {
+        let _ = fs::remove_file(target.with_file_name(BACKUP));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zip::write::SimpleFileOptions;
+
+    const ELF: &[u8] = b"\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00 test binary";
+    const IMAGE: &[u8] = b"\x7fELF\x02\x01\x01\x00AI\x02\x00 test AppImage";
+
+    fn asset(format: Format, bytes: &[u8]) -> Asset {
+        let name = format!("nh-rs-2.0.0{}", format.suffix());
+        Asset {
+            browser_download_url: format!(
+                "{}/releases/download/v2.0.0/{name}",
+                env!("CARGO_PKG_REPOSITORY")
+            ),
+            name,
+            size: bytes.len() as u64,
+            digest: Some(format!("sha256:{:x}", Sha256::digest(bytes))),
+        }
+    }
+
+    fn plan(target: &Path, format: Format, asset: Asset) -> Option<InstallPlan> {
+        InstallPlan::from_assets(
+            &Version::new(2, 0, 0),
+            "v2.0.0",
+            vec![asset],
+            format,
+            target.to_owned(),
+        )
+    }
+
+    #[test]
+    fn selects_only_matching_platform_asset_with_github_digest_and_url() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("nh-rs");
+        fs::write(&target, ELF).unwrap();
+        assert!(!marked_portable(&target));
+        fs::write(dir.path().join(MARKER), MARKER_CONTENTS).unwrap();
+        assert!(marked_portable(&target));
+        assert!(plan(&target, Format::LinuxZip, asset(Format::WindowsZip, ELF)).is_none());
+        let mut wrong = asset(Format::LinuxZip, ELF);
+        wrong.browser_download_url = wrong.browser_download_url.replace("nh-rust", "unexpected");
+        assert!(plan(&target, Format::LinuxZip, wrong).is_none());
+        let mut missing = asset(Format::LinuxZip, ELF);
+        missing.digest = None;
+        assert!(plan(&target, Format::LinuxZip, missing).is_none());
+        assert!(plan(&target, Format::LinuxZip, asset(Format::LinuxZip, ELF)).is_some());
+    }
+
+    #[test]
+    fn verifies_appimage_and_rejects_corruption_or_stale_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("nh-rs.AppImage");
+        fs::write(&target, ELF).unwrap();
+        let plan = plan(&target, Format::AppImage, asset(Format::AppImage, IMAGE)).unwrap();
+        assert!(verify(plan.size, Sha256::new_with_prefix(ELF), &plan).is_err());
+        assert!(verify(plan.size - 1, Sha256::new_with_prefix(IMAGE), &plan).is_err());
+        verify(plan.size, Sha256::new_with_prefix(IMAGE), &plan).unwrap();
+
+        let stage = || {
+            let mut image = NamedTempFile::new_in(dir.path()).unwrap();
+            image.write_all(IMAGE).unwrap();
+            image
+        };
+        install_verified(stage(), &plan).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), IMAGE);
+        assert!(install_verified(stage(), &plan).is_err());
+        assert_eq!(fs::read(&target).unwrap(), IMAGE);
+    }
+
+    #[test]
+    fn deflated_zip_updates_only_the_expected_executable() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("nh-rs");
+        fs::write(&target, b"old executable").unwrap();
+        let plan = plan(&target, Format::LinuxZip, asset(Format::LinuxZip, ELF)).unwrap();
+        let mut archive = NamedTempFile::new_in(dir.path()).unwrap();
+        let mut zip = zip::ZipWriter::new(archive.as_file_mut());
+        let options =
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        zip.start_file("../unexpected", options).unwrap();
+        zip.write_all(b"should not be installed").unwrap();
+        zip.start_file(plan.zip_member.as_deref().unwrap(), options)
+            .unwrap();
+        zip.write_all(ELF).unwrap();
+        zip.finish().unwrap();
+        install_verified(archive, &plan).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), ELF);
+        assert!(!dir.path().join("unexpected").exists());
+    }
+
+    #[tokio::test]
+    async fn download_checks_digest_before_replacing_file() {
+        use wiremock::{
+            Mock, MockServer, ResponseTemplate,
+            matchers::{method, path},
+        };
+
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/wrong"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(vec![0; IMAGE.len()]))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/verified"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(IMAGE.to_vec()))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("nh-rs.AppImage");
+        fs::write(&target, ELF).unwrap();
+        let mut plan = plan(&target, Format::AppImage, asset(Format::AppImage, IMAGE)).unwrap();
+        plan.url = Url::parse(&format!("{}/wrong", server.uri())).unwrap();
+        assert!(install(plan.clone()).await.is_err());
+        assert_eq!(fs::read(&target).unwrap(), ELF);
+        plan.url.set_path("/verified");
+        install(plan).await.unwrap();
+        assert_eq!(fs::read(&target).unwrap(), IMAGE);
+    }
+}

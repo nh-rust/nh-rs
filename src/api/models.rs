@@ -20,6 +20,33 @@ pub struct Profile {
     pub username: String,
 }
 
+/// Состояние галереи в избранном аккаунта.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct Favorite {
+    pub(crate) favorited: bool,
+}
+
+/// Общедоступные поля профиля nhentai.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct PublicProfile {
+    pub(crate) id: u64,
+    pub(crate) username: String,
+    pub(crate) slug: String,
+    pub(crate) avatar_url: String,
+    #[serde(default)]
+    pub(crate) about: String,
+    #[serde(default)]
+    pub(crate) favorite_tags: String,
+}
+
+/// Комментарий к галерее.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct Comment {
+    pub(crate) poster: PublicProfile,
+    pub(crate) body: String,
+    pub(crate) post_date: i64,
+}
+
 /// Пагинированный список: конверт `{result, num_pages, per_page, total}`.
 ///
 /// Десериализатор лоялен (§2.2): принимает и конверт-объект, и «голый» массив

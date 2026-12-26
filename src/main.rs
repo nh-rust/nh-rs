@@ -73,6 +73,7 @@ use crate::ui::details::DetailsView;
 use crate::ui::followed::FollowedView;
 use crate::ui::library::LibraryView;
 use crate::ui::onboarding::{OnboardingOutcome, OnboardingView, StorageChoiceView};
+use crate::ui::profile::ProfileView;
 use crate::ui::reader::ReaderView;
 use crate::ui::saved::{SavedMode, SavedView};
 use crate::ui::settings::{SaveNotice, SettingsView};
@@ -83,6 +84,7 @@ use crate::ui::theme::{Palette, set_palette};
 struct AppView {
     /// API-слой (реальный клиент или мок — см. [`build_api`]).
     api: ApiHandle,
+    account_key: Option<secrecy::SecretString>,
     /// Загрузчик изображений ридера: один на приложение (§8: кэш общий).
     loader: ImageLoaderHandle,
     /// Эффективный бэкенд хранения ключа (см. [`effective_backend`]).
@@ -106,12 +108,15 @@ struct AppView {
     reader: Option<Entity<ReaderView>>,
     /// Экран настроек (создаётся по кнопке «Настройки», этап 6).
     settings: Option<Entity<SettingsView>>,
+    profile: Option<Entity<ProfileView>>,
     /// Экран «Теги» (создаётся по кнопке «Теги», этап 7a).
     tags: Option<Entity<TagsView>>,
     /// Экран «Избранное / История» (создаётся по кнопкам Library, этап 8a).
     saved: Option<Entity<SavedView>>,
     /// Экран «Подписки» (создаётся по кнопке Library, этап 9b).
     followed: Option<Entity<FollowedView>>,
+    /// Управляет плавным появлением контента при смене экранов.
+    animations_enabled: bool,
 }
 
 /// Экраны приложения (этапы 2–7).
@@ -131,6 +136,8 @@ enum Screen {
     Reader,
     /// Настройки: тема, смена ключа, выход (этап 6).
     Settings,
+    /// Профиль текущего аккаунта.
+    Profile,
     /// Теги: авторы, группы, теги и т. п. (этап 7a).
     Tags,
     /// Избранное / история чтения (этап 8a, локальное хранилище).
@@ -146,6 +153,7 @@ enum Previous {
     Saved(Entity<SavedView>),
     Tags(Entity<TagsView>),
     Settings(Entity<SettingsView>),
+    Profile(Entity<ProfileView>),
     Followed,
 }
 
@@ -160,6 +168,7 @@ impl AppView {
             Screen::Saved => self.saved.clone().map(Previous::Saved),
             Screen::Tags => self.tags.clone().map(Previous::Tags),
             Screen::Settings => self.settings.clone().map(Previous::Settings),
+            Screen::Profile => self.profile.clone().map(Previous::Profile),
             Screen::Followed => Some(Previous::Followed),
             _ => None,
         }
@@ -206,6 +215,7 @@ impl AppView {
                 });
             }
             Some(Previous::Details(details, origin)) => {
+                details.update(cx, |view, cx| view.refresh_account(cx));
                 self.details = Some(details);
                 self.details_origin = origin;
                 self.screen = Screen::Details;
@@ -222,6 +232,10 @@ impl AppView {
             Some(Previous::Settings(settings)) => {
                 self.settings = Some(settings);
                 self.screen = Screen::Settings;
+            }
+            Some(Previous::Profile(profile)) => {
+                self.profile = Some(profile);
+                self.screen = Screen::Profile;
             }
             Some(Previous::Followed) => self.screen = Screen::Followed,
         }
@@ -248,6 +262,7 @@ impl AppView {
                 });
             }
             Previous::Details(details, origin) => {
+                details.update(cx, |view, cx| view.refresh_account(cx));
                 self.details = Some(details);
                 self.details_origin = origin;
                 self.screen = Screen::Details;
@@ -264,6 +279,10 @@ impl AppView {
             Previous::Settings(settings) => {
                 self.settings = Some(settings);
                 self.screen = Screen::Settings;
+            }
+            Previous::Profile(profile) => {
+                self.profile = Some(profile);
+                self.screen = Screen::Profile;
             }
             Previous::Followed => self.screen = Screen::Followed,
         }
@@ -287,6 +306,7 @@ impl AppView {
         let loader = Arc::new(ImageLoader::new(DEFAULT_MEMORY_LIMIT_BYTES));
         let mut this = Self {
             api,
+            account_key: None,
             shelf: Shelf::new(loader.clone(), cx),
             downloads: cx.new(|cx| offline::Downloads::new(loader.clone(), cx)),
             details_origin: Screen::Library,
@@ -302,9 +322,11 @@ impl AppView {
             details: None,
             reader: None,
             settings: None,
+            profile: None,
             tags: None,
             saved: None,
             followed: None,
+            animations_enabled: settings.animations_enabled,
         };
         cx.observe(&this.downloads, |_, _, cx| cx.notify()).detach();
         // Стартовая проверка (§6 шаг 2): только keyring-бэкенд опрашивает
@@ -331,7 +353,8 @@ impl AppView {
             let result = task.await;
             this.update(cx, |this, cx| {
                 match result {
-                    Ok(Some(_)) => {
+                    Ok(Some(key)) => {
+                        this.account_key = Some(key);
                         // Ключ есть — сразу каталог; валидация ленивая (§6):
                         // 401/403 с контент-экрана вернёт на Onboarding.
                         this.screen = Screen::Library;
@@ -351,12 +374,18 @@ impl AppView {
 
     fn on_onboarding_notify(
         this: &mut AppView,
-        _entity: Entity<OnboardingView>,
+        entity: Entity<OnboardingView>,
         cx: &mut Context<AppView>,
     ) {
-        match this.onboarding.read(cx).outcome() {
+        if this.onboarding != entity || this.screen != Screen::Onboarding {
+            return;
+        }
+        match entity.read(cx).outcome() {
             Some(OnboardingOutcome::StorageUnavailable) => this.screen = Screen::StorageChoice,
-            Some(OnboardingOutcome::KeySaved) => this.screen = Screen::Library,
+            Some(OnboardingOutcome::KeySaved) => {
+                this.account_key = entity.update(cx, |view, _| view.take_saved_key());
+                this.screen = Screen::Library;
+            }
             _ => return,
         }
         cx.notify();
@@ -402,6 +431,10 @@ impl AppView {
     /// валидация, «Выйти», смена ключа). Наблюдатель старого экрана отвязался
     /// вместе с сущностью; подписываемся на новый.
     fn reset_to_onboarding(&mut self, notice: Option<String>, cx: &mut Context<Self>) {
+        self.account_key = None;
+        self.saved = None;
+        self.settings = None;
+        self.profile = None;
         self.details = None;
         self.library = None;
         self.tags = None;
@@ -425,13 +458,17 @@ impl AppView {
             self.details_origin = self.screen;
         }
         let details = cx.new(|cx| {
-            DetailsView::new(
+            let mut details = DetailsView::new(
                 self.api.clone(),
                 self.loader.clone(),
                 self.downloads.clone(),
                 id,
                 cx,
-            )
+            );
+            if let Some(key) = &self.account_key {
+                details.connect_account(key.clone(), cx);
+            }
+            details
         });
         // «Назад» на экране деталей → notify → возвращаемся в Library.
         cx.observe(&details, Self::on_details_notify).detach();
@@ -591,6 +628,20 @@ impl AppView {
         cx.notify();
     }
 
+    fn open_profile(&mut self, cx: &mut Context<Self>) {
+        if self.screen == Screen::Profile {
+            return;
+        }
+        let Some(key) = self.account_key.clone() else {
+            return;
+        };
+        self.remember();
+        self.details = None;
+        self.profile = Some(cx.new(|cx| ProfileView::own(self.api.clone(), key, cx)));
+        self.screen = Screen::Profile;
+        cx.notify();
+    }
+
     /// Открывает экран «Теги» (этап 7a): авторы, группы, теги и т. п.
     fn open_tags(&mut self, cx: &mut Context<Self>) {
         if self.screen == Screen::Tags {
@@ -620,13 +671,19 @@ impl AppView {
         self.remember();
         self.details = None;
         let saved = cx.new(|cx| {
-            SavedView::new(
+            let mut view = SavedView::new(
                 mode,
                 self.api.clone(),
                 self.loader.clone(),
                 self.downloads.clone(),
                 cx,
-            )
+            );
+            if mode == SavedMode::Favorites
+                && let Some(key) = &self.account_key
+            {
+                view.connect_account(key.clone(), cx);
+            }
+            view
         });
         cx.observe(&saved, Self::on_saved_notify).detach();
         self.saved = Some(saved);
@@ -763,6 +820,12 @@ impl AppView {
             cx.notify();
             return;
         }
+        if let Some(enabled) = entity.update(cx, |view, _| view.take_animations_changed()) {
+            this.animations_enabled = enabled;
+            cx.set_reduce_motion(!enabled);
+            cx.notify();
+            return;
+        }
         if entity.update(cx, |view, _| view.take_change_key()) {
             // Смена ключа (§6): повтор Onboarding; сохранение перезапишет
             // запись в хранилище.
@@ -873,6 +936,7 @@ impl AppView {
         self.library = None;
         self.details = None;
         self.settings = None;
+        self.profile = None;
         self.tags = None;
         self.saved = None;
         self.screen = Screen::Library;
@@ -1007,6 +1071,13 @@ impl Render for AppView {
                 Screen::Settings => div()
                     .size_full()
                     .child(self.settings.clone().expect("settings set")),
+                Screen::Profile => div().size_full().child(
+                    div()
+                        .id("app-profile-scroll")
+                        .size_full()
+                        .overflow_y_scroll()
+                        .child(self.profile.clone().expect("profile set")),
+                ),
                 Screen::Tags => div()
                     .size_full()
                     .child(self.tags.clone().expect("tags set")),
@@ -1017,6 +1088,30 @@ impl Render for AppView {
                     .size_full()
                     .child(self.followed.clone().expect("followed set")),
             };
+        let transition_name = match self.screen {
+            Screen::Boot => "boot",
+            Screen::Onboarding => "onboarding",
+            Screen::StorageChoice => "storage-choice",
+            Screen::Library => "library",
+            Screen::Details => "details",
+            Screen::Reader => "reader",
+            Screen::Settings => "settings",
+            Screen::Profile => "profile",
+            Screen::Tags => "tags",
+            Screen::Saved => "saved",
+            Screen::Followed => "followed",
+        };
+        let content = if self.animations_enabled {
+            content
+                .with_animation(
+                    format!("app-screen-transition-{transition_name}"),
+                    Animation::new(std::time::Duration::from_millis(180)),
+                    |element, progress| element.opacity(progress),
+                )
+                .into_any_element()
+        } else {
+            content.into_any_element()
+        };
         let palette = ui::theme::current_palette(cx);
         let reader = self.screen == Screen::Reader;
         let position = match self.screen {
@@ -1039,6 +1134,7 @@ impl Render for AppView {
                 .map(|view| view.read(cx).window_title())
                 .unwrap_or_else(|| "Ридер".to_string()),
             Screen::Settings => "Настройки".to_string(),
+            Screen::Profile => "Профиль".to_string(),
             Screen::Tags => self
                 .tags
                 .as_ref()
@@ -1105,6 +1201,9 @@ impl Render for AppView {
 }
 
 fn main() {
+    #[cfg(windows)]
+    updates::clean_backup();
+
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()),
@@ -1120,6 +1219,7 @@ fn main() {
             // `Theme::change` просто применит режим.
             let settings = Settings::load();
             gpui_component::Theme::change(theme_mode(settings.theme), None, cx);
+            cx.set_reduce_motion(!settings.animations_enabled);
             set_palette(Palette::for_setting(settings.theme), cx);
             ui::scale::apply(settings.ui_scale, cx);
             let mut initial = size(px(1340.), px(860.));

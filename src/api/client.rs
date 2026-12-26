@@ -101,6 +101,38 @@ pub struct NhentaiClient {
 }
 
 impl NhentaiClient {
+    fn account_json<T: DeserializeOwned + Send + 'static>(
+        &self,
+        key: &SecretString,
+        method: reqwest::Method,
+        route: &str,
+        query: Vec<(&'static str, u32)>,
+    ) -> super::AccountFuture<T> {
+        let http = self.http.clone();
+        let limiter = self.limiter.clone();
+        let url = format!("{}{route}", self.base_url);
+        let key = key.clone();
+        async_compat::Compat::new(Box::pin(async move {
+            let header = Self::key_header(key)?;
+            let response = Self::send(&limiter, || {
+                http.request(method.clone(), &url)
+                    .header(reqwest::header::AUTHORIZATION, header.clone())
+                    .query(&query)
+            })
+            .await
+            .map_err(ApiError::redact_server_details)?;
+            Self::json(response).await
+        }))
+    }
+
+    fn key_header(key: SecretString) -> Result<http::HeaderValue, ApiError> {
+        let value = zeroize::Zeroizing::new(AuthenticatedClient::new(key).auth_header_value());
+        let mut header = http::HeaderValue::from_str(&value)
+            .map_err(|err| ApiError::BadResponse(err.to_string()))?;
+        header.set_sensitive(true);
+        Ok(header)
+    }
+
     /// Создаёт клиент с базовым URL из `NH_RS_API_BASE_URL` или дефолтным.
     pub fn new() -> Self {
         let base_url =
@@ -117,6 +149,13 @@ impl NhentaiClient {
     pub fn with_base_url_and_timeout(base_url: &str, timeout: std::time::Duration) -> Self {
         Self {
             http: reqwest::Client::builder()
+                .user_agent(concat!(
+                    "nh-rs/",
+                    env!("CARGO_PKG_VERSION"),
+                    " (",
+                    env!("CARGO_PKG_REPOSITORY"),
+                    ")"
+                ))
                 .timeout(timeout)
                 .build()
                 .expect("не удалось построить HTTP-клиент"),
@@ -131,7 +170,17 @@ impl NhentaiClient {
     /// Создаёт клиент с настраиваемым rate limit (тесты бакета).
     pub fn with_rate_limit(base_url: &str, capacity: f64, period_secs: f64) -> Self {
         Self {
-            http: reqwest::Client::new(),
+            http: reqwest::Client::builder()
+                .user_agent(concat!(
+                    "nh-rs/",
+                    env!("CARGO_PKG_VERSION"),
+                    " (",
+                    env!("CARGO_PKG_REPOSITORY"),
+                    ")"
+                ))
+                .timeout(std::time::Duration::from_secs(20))
+                .build()
+                .expect("не удалось построить HTTP-клиент"),
             base_url: base_url.to_string(),
             limiter: Arc::new(Mutex::new(TokenBucket::new(capacity, period_secs))),
         }
@@ -210,6 +259,58 @@ impl Default for NhentaiClient {
 }
 
 impl MangaApi for NhentaiClient {
+    fn favorites(&self, key: &SecretString, page: u32) -> GalleryListFuture {
+        self.account_json(key, reqwest::Method::GET, "favorites", vec![("page", page)])
+    }
+
+    fn favorite(
+        &self,
+        key: &SecretString,
+        id: u64,
+        set: Option<bool>,
+    ) -> super::AccountFuture<super::models::Favorite> {
+        let method = match set {
+            None => reqwest::Method::GET,
+            Some(true) => reqwest::Method::POST,
+            Some(false) => reqwest::Method::DELETE,
+        };
+        self.account_json(key, method, &format!("galleries/{id}/favorite"), vec![])
+    }
+
+    fn comments(
+        &self,
+        key: &SecretString,
+        id: u64,
+        page: u32,
+    ) -> super::AccountFuture<super::Pagination<super::models::Comment>> {
+        self.account_json(
+            key,
+            reqwest::Method::GET,
+            &format!("galleries/{id}/comments"),
+            vec![("page", page), ("per_page", 20)],
+        )
+    }
+
+    fn profile(
+        &self,
+        key: &SecretString,
+        user: Option<(u64, &str)>,
+    ) -> super::AccountFuture<super::models::PublicProfile> {
+        let route = match user {
+            None => "user".into(),
+            Some((id, slug)) => {
+                let mut url = reqwest::Url::parse("https://nhentai.net/users/").expect("valid URL");
+                url.path_segments_mut()
+                    .expect("hierarchical URL")
+                    .pop_if_empty()
+                    .push(&id.to_string())
+                    .push(slug);
+                url.path().trim_start_matches('/').to_owned()
+            }
+        };
+        self.account_json(key, reqwest::Method::GET, &route, vec![])
+    }
+
     fn validate_key(&self, key: &SecretString) -> ValidateKeyFuture {
         // Копируем данные во фьючерс, чтобы он был 'static (trait-объект
         // `dyn Future + Send` требует 'static по умолчанию).
@@ -222,10 +323,7 @@ impl MangaApi for NhentaiClient {
             // Ключ раскрывается только здесь — в момент построения заголовка (§6).
             // `HeaderValue::set_sensitive(true)` — значение не попадёт в логи
             // reqwest/http (§6 «Запреты»).
-            let mut header =
-                http::HeaderValue::from_str(&AuthenticatedClient::new(key).auth_header_value())
-                    .map_err(|err| ApiError::BadResponse(err.to_string()))?;
-            header.set_sensitive(true);
+            let header = Self::key_header(key)?;
 
             // Билдер строится в замыкании: `RequestBuilder` не `Clone`, а
             // повтор при 429 требует нового билдера (§2.1).
@@ -427,6 +525,107 @@ mod tests {
             "tag_ids": [2937, 17249],
             "blacklisted": false
         })
+    }
+
+    #[tokio::test]
+    async fn favorite_methods_share_account_state_with_paginated_list() {
+        let server = MockServer::start().await;
+        let auth = format!("Key {TEST_KEY}");
+        let client = client_at(&server.uri());
+        let key = test_key();
+        for (request, set, expected) in [
+            ("GET", None, false),
+            ("POST", Some(true), true),
+            ("DELETE", Some(false), false),
+        ] {
+            Mock::given(method(request))
+                .and(path("/galleries/7/favorite"))
+                .and(header("authorization", auth.as_str()))
+                .respond_with(
+                    ResponseTemplate::new(200)
+                        .set_body_json(serde_json::json!({"favorited": expected})),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+            assert_eq!(
+                client.favorite(&key, 7, set).await.unwrap().favorited,
+                expected
+            );
+        }
+        Mock::given(method("GET"))
+            .and(path("/favorites"))
+            .and(query_param("page", "2"))
+            .and(header("authorization", auth.as_str()))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "result": [fixture_item(7)], "num_pages": 3, "per_page": 25, "total": 60
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let page = client.favorites(&key, 2).await.unwrap();
+        assert_eq!(page.num_pages, Some(3));
+        assert_eq!(page.result[0].id, 7);
+    }
+
+    #[tokio::test]
+    async fn account_reads_comments_and_public_profiles() {
+        let server = MockServer::start().await;
+        let auth = format!("Key {TEST_KEY}");
+        let poster = serde_json::json!({"id": 4, "username":"Tester", "slug":"tester", "avatar_url":"/avatar.png"});
+        let mut public = poster.clone();
+        public["about"] = serde_json::json!("Public about");
+        for (route, body) in [("/user", poster.clone()), ("/users/4/tester", public)] {
+            Mock::given(method("GET"))
+                .and(path(route))
+                .and(header("authorization", auth.as_str()))
+                .respond_with(ResponseTemplate::new(200).set_body_json(body))
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+        Mock::given(method("GET"))
+            .and(path("/galleries/9/comments"))
+            .and(header("authorization", auth.as_str()))
+            .and(query_param("page", "2"))
+            .and(query_param("per_page", "20"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "result": [{"id": 1, "gallery_id": 9, "poster": poster, "body": "Comment", "post_date": 1700000000}],
+                "num_pages": 3, "per_page": 20, "total": 47
+            })))
+            .expect(1).mount(&server).await;
+        let client = client_at(&server.uri());
+        let key = test_key();
+        let comments = client.comments(&key, 9, 2).await.unwrap();
+        assert_eq!(comments.num_pages, Some(3));
+        let comment = &comments.result[0];
+        assert_eq!(comment.body, "Comment");
+        let me = client.profile(&key, None).await.unwrap();
+        let author = client
+            .profile(&key, Some((comment.poster.id, &comment.poster.slug)))
+            .await
+            .unwrap();
+        assert_eq!(me.username, author.username);
+        assert_eq!(author.about, "Public about");
+    }
+
+    #[tokio::test]
+    async fn account_errors_do_not_return_the_servers_copy_of_the_key() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/favorites"))
+            .respond_with(
+                ResponseTemplate::new(401).set_body_json(serde_json::json!({"error": TEST_KEY})),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let error = client_at(&server.uri())
+            .favorites(&test_key(), 1)
+            .await
+            .unwrap_err();
+        assert!(matches!(error, ApiError::Unauthorized(_)));
+        assert!(!format!("{error} {error:?}").contains(TEST_KEY));
     }
 
     /// Успех: 200 OK на `GET /user` с заголовком `Authorization: Key <key>`.

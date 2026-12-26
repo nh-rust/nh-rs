@@ -1,4 +1,4 @@
-//! Ручная проверка стабильного выпуска nh-rs через публичный API GitHub.
+//! Проверка стабильного выпуска и установка portable-обновлений.
 
 use std::time::Duration;
 
@@ -6,15 +6,23 @@ use reqwest::StatusCode;
 use semver::Version;
 use serde::Deserialize;
 
+mod portable;
+#[cfg(windows)]
+pub(crate) use portable::clean_backup;
+pub(crate) use portable::{InstallPlan, install};
+
 /// Версия установленной сборки из манифеста Cargo.
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
-const LATEST: &str = "https://api.github.com/repos/skadi-project/nh-rs/releases/latest";
+const LATEST: &str = "https://api.github.com/repos/nh-rust/nh-rs/releases/latest";
 
 /// Результат проверки. Отсутствие публичного релиза не подтверждает актуальность.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Update {
     Current,
-    Available(Version),
+    Available {
+        version: Version,
+        install: Option<Box<InstallPlan>>,
+    },
     NotFound,
     Limited,
     Invalid,
@@ -24,6 +32,8 @@ pub(crate) enum Update {
 #[derive(Deserialize)]
 struct Release {
     tag_name: String,
+    #[serde(default)]
+    assets: Vec<portable::Asset>,
 }
 
 fn compare(current: &str, tag: &str) -> Update {
@@ -32,7 +42,10 @@ fn compare(current: &str, tag: &str) -> Update {
         return Update::Invalid;
     };
     if remote.pre.is_empty() && remote.cmp_precedence(&local).is_gt() {
-        Update::Available(remote)
+        Update::Available {
+            version: remote,
+            install: None,
+        }
     } else {
         Update::Current
     }
@@ -61,7 +74,14 @@ async fn check_at(url: &str) -> Update {
     };
     match response.status() {
         StatusCode::OK => match response.json::<Release>().await {
-            Ok(release) => compare(VERSION, &release.tag_name),
+            Ok(release) => match compare(VERSION, &release.tag_name) {
+                Update::Available { version, .. } => {
+                    let install = InstallPlan::detect(&version, &release.tag_name, release.assets)
+                        .map(Box::new);
+                    Update::Available { version, install }
+                }
+                other => other,
+            },
             Err(_) => Update::Invalid,
         },
         StatusCode::NOT_FOUND => Update::NotFound,
@@ -88,7 +108,10 @@ mod tests {
 
     #[test]
     fn stable_versions_use_numeric_precedence() {
-        assert!(matches!(compare("1.9.0", "v1.10.0"), Update::Available(_)));
+        assert!(matches!(
+            compare("1.9.0", "v1.10.0"),
+            Update::Available { .. }
+        ));
         assert_eq!(compare("1.0.0", "1.0.0+build.5"), Update::Current);
         assert_eq!(compare("1.0.0", "v0.9.9"), Update::Current);
         assert_eq!(compare("1.0.0", "v2.0.0-beta.1"), Update::Current);
@@ -99,7 +122,13 @@ mod tests {
     async fn public_check_distinguishes_release_from_missing_or_failed_response() {
         let server = MockServer::start().await;
         for (code, expected) in [
-            (200, Update::Available(Version::new(99, 0, 0))),
+            (
+                200,
+                Update::Available {
+                    version: Version::new(99, 0, 0),
+                    install: None,
+                },
+            ),
             (404, Update::NotFound),
             (429, Update::Limited),
             (503, Update::Unavailable),

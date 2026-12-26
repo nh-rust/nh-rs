@@ -27,6 +27,7 @@ name = sys.argv[1]
 with TemporaryDirectory(dir='dist') as tmp:
     archive = Path(tmp) / (name + '.zip')
     with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(f'{name}/nh-rs-portable.txt', 'nh-rs portable v1\n')
         for path in map(Path, ['target/release/nh-rs', 'LICENSE', 'README.md']):
             zf.write(path, f'{name}/{path.name}')
     archive.replace(Path('dist') / archive.name)

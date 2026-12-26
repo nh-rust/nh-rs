@@ -748,7 +748,7 @@ impl LibraryView {
             Ok(false) => {
                 self.bookmarks.remove(&id);
             }
-            Err(err) => tracing::warn!(%err,"не удалось изменить избранное"),
+            Err(err) => tracing::warn!(%err,"не удалось изменить закладки"),
         }
         cx.notify();
     }
@@ -884,7 +884,7 @@ impl LibraryView {
                             let label = if saved {
                                 "Убрать из избранного"
                             } else {
-                                "В избранное"
+                                "В закладки"
                             };
                             let heart = h_flex()
                                 .id(("catalog-favorite", id))
@@ -1201,7 +1201,7 @@ impl Render for LibraryView {
                     div()
                         .px(grid_padding)
                         .text_color(palette.error)
-                        .child("Не удалось обновить избранное"),
+                        .child("Не удалось обновить закладки"),
                 )
             });
 
