@@ -1,18 +1,18 @@
 # Ручная сборка nh-rs
 
-Инструкция для **nh-rs 1.1.0**, архитектура **x86-64**. Собирайте Linux-версию на Linux, Windows-версию — на Windows 10/11 x64. Если нужен только запускаемый файл, достаточно раздела [Linux](#linux) или [Windows](#windows).
+Инструкция для **nh-rs 1.2.0**, архитектура **x86-64**. Собирайте Linux-версию на Linux, Windows-версию — на Windows 10/11 x64. Если нужен только запускаемый файл, достаточно раздела [Linux](#linux) или [Windows](#windows).
 
 | ОС | Формат | Что нужно сверх базовой сборки | Результат |
 |---|---|---|---|
-| Linux | [Бинарник](#linux) | — | `dist/nh-rs-1.1.0-linux-x86_64.bin` |
-| Linux | [Portable ZIP](#linux-zip) | Bash, Python 3 | `dist/nh-rs-1.1.0-linux-x86_64.zip` |
-| Linux | [DEB](#deb) | Docker на Arch или нативный Debian/Ubuntu | `dist/nh-rs_1.1.0-1_amd64.deb` |
-| Linux | [AppImage](#appimage) | curl, desktop-file-utils, file, binutils | `dist/nh-rs-1.1.0-x86_64.AppImage` |
-| Linux | [Flatpak](#flatpak) | Flatpak, flatpak-builder, Freedesktop SDK и Rust | `dist/nh-rs-1.1.0-x86_64.flatpak` |
-| Windows | [EXE](#windows) | — | `dist\nh-rs-1.1.0-windows-x64.exe` |
-| Windows | [Portable ZIP](#windows-zip) | PowerShell, `Compress-Archive` | `dist\nh-rs-1.1.0-windows-x64.zip` |
-| Windows | [Установщик EXE](#nsis) | NSIS 3 | `dist\nh-rs-1.1.0-setup-x64.exe` |
-| Windows | [MSI](#msi) | .NET SDK, WiX Toolset | `dist\nh-rs-1.1.0-x64.msi` |
+| Linux | [Бинарник](#linux) | — | `dist/nh-rs-1.2.0-linux-x86_64.bin` |
+| Linux | [Portable ZIP](#linux-zip) | Bash, Python 3 | `dist/nh-rs-1.2.0-linux-x86_64.zip` |
+| Linux | [DEB](#deb) | Docker на Arch или нативный Debian/Ubuntu | `dist/nh-rs_1.2.0-1_amd64.deb` |
+| Linux | [AppImage](#appimage) | curl, desktop-file-utils, file, binutils | `dist/nh-rs-1.2.0-x86_64.AppImage` |
+| Linux | [Flatpak](#flatpak) | Flatpak, flatpak-builder, Freedesktop SDK и Rust | `dist/nh-rs-1.2.0-x86_64.flatpak` |
+| Windows | [EXE](#windows) | — | `dist\nh-rs-1.2.0-windows-x64.exe` |
+| Windows | [Portable ZIP](#windows-zip) | PowerShell, `Compress-Archive` | `dist\nh-rs-1.2.0-windows-x64.zip` |
+| Windows | [Установщик EXE](#nsis) | NSIS 3 | `dist\nh-rs-1.2.0-setup-x64.exe` |
+| Windows | [MSI](#msi) | .NET SDK, WiX Toolset | `dist\nh-rs-1.2.0-x64.msi` |
 
 **Что проверено:** на Arch собраны бинарник, ZIP, AppImage и Flatpak. DEB собран в Docker и установлен через APT в чистом контейнере Debian 13 amd64. `ldd` нашёл все библиотеки. Установщик MSI проверен под Wine. Запуск графического интерфейса в Debian и проверка на настоящей Windows 10/11 не проводились.
 
@@ -95,7 +95,7 @@ VERSION=$(grep -m1 '^version =' Cargo.toml | cut -d '"' -f 2)
 ldd "dist/nh-rs-${VERSION}-linux-x86_64.bin"
 ```
 
-**Запуск:** `./dist/nh-rs-1.1.0-linux-x86_64.bin`. В выводе `ldd` не должно быть `not found`.
+**Запуск:** `./dist/nh-rs-1.2.0-linux-x86_64.bin`. В выводе `ldd` не должно быть `not found`.
 Для окна нужны X11 или Wayland и рабочий графический драйвер с Vulkan. Установите драйвер для своей видеокарты: одного загрузчика Vulkan недостаточно. Для системного хранения ключа нужны сеансовая шина D-Bus и Secret Service (например, GNOME Keyring или KWallet). Для выбора папки экспорта нужен `xdg-desktop-portal` с подходящим для окружения бэкендом. HTTP использует rustls, заголовки OpenSSL приложению не нужны.
 
 ### Ярлык .desktop для запуска из меню приложений
@@ -109,20 +109,19 @@ VERSION=$(grep -m1 '^version =' Cargo.toml | cut -d '"' -f 2)
 SOURCE="dist/nh-rs-${VERSION}-linux-x86_64.bin"
 BIN="$HOME/.local/bin/nh-rs"
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
-ICON="$DATA/icons/hicolor/512x512/apps/nh-rs.png"
+ICON="$DATA/icons/hicolor/512x512/apps/io.github.skadi_project.nh_rs.png"
 APPS="$DATA/applications"
 
 install -Dm755 "$SOURCE" "$BIN"
 install -Dm644 assets/logo.png "$ICON"
 desktop-file-install --dir="$APPS" \
   --set-key=Exec --set-value="\"$BIN\"" \
-  --set-key=Icon --set-value="$ICON" \
-  assets/nh-rs.desktop
-desktop-file-validate "$APPS/nh-rs.desktop"
+  assets/io.github.skadi_project.nh_rs.desktop
+desktop-file-validate "$APPS/io.github.skadi_project.nh_rs.desktop"
 update-desktop-database "$APPS"
 ```
 
-Команды создают `~/.local/share/applications/nh-rs.desktop` (или файл в `$XDG_DATA_HOME/applications`) из [шаблона проекта](assets/nh-rs.desktop). Если проверка прошла без ошибок, найдите **nh-rs** в меню приложений. Ярлык запускает локальную копию без терминала и работает после перемещения папки проекта.
+Команды создают `~/.local/share/applications/io.github.skadi_project.nh_rs.desktop` (или файл в `$XDG_DATA_HOME/applications`) из [шаблона проекта](assets/io.github.skadi_project.nh_rs.desktop). Если проверка прошла без ошибок, найдите **nh-rs** в меню приложений. Ярлык запускает локальную копию без терминала и работает после перемещения папки проекта.
 
 Чтобы запускать **AppImage**, перед копированием замените строку `SOURCE=…` на `SOURCE="dist/nh-rs-${VERSION}-x86_64.AppImage"`. Для обновления закройте приложение и повторите команды с новой версией. Путь ярлыка останется прежним.
 
@@ -270,7 +269,7 @@ rustc -Vv
 «Разработка классических приложений на C++», MSVC v143 для x64/x86 и Windows
 10/11 SDK.
 
-**Запуск:** `& .\dist\nh-rs-1.1.0-windows-x64.exe`. Приложение собрано как
+**Запуск:** `& .\dist\nh-rs-1.2.0-windows-x64.exe`. Приложение собрано как
 графическое: при запуске из Проводника открывается окно `nh-rs` без консоли. Иконка [nh-rs.ico](assets/nh-rs.ico) уже встроена в EXE. Если GPUI не нашёл `fxc.exe`, проверьте установку Windows SDK и перед повторной сборкой укажите путь:
 
 ```powershell
@@ -320,7 +319,7 @@ dotnet tool install wix --version 5.0.2 --tool-path .\target\wix --allow-roll-fo
 Если окно установки исчезает, запустите MSI из PowerShell с журналом:
 
 ```powershell
-$Msi = (Resolve-Path '.\dist\nh-rs-1.1.0-x64.msi').Path
+$Msi = (Resolve-Path '.\dist\nh-rs-1.2.0-x64.msi').Path
 $Log = Join-Path $env:TEMP 'nh-rs-install.log'
 $ArgsMsi = '/i "{0}" /L*v "{1}" /norestart' -f $Msi, $Log
 $Install = Start-Process msiexec.exe -ArgumentList $ArgsMsi -Wait -PassThru

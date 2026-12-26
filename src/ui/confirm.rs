@@ -1,6 +1,8 @@
 //! Подтверждения операций с хранилищем в выбранной теме приложения.
+use crate::ui::scale::scaled_px;
+
 use gpui::prelude::*;
-use gpui::{App, Window, div, px};
+use gpui::{App, Window, div, px, rems};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{WindowExt as _, h_flex};
 
@@ -18,7 +20,8 @@ pub(crate) fn confirm_storage(
     window.open_dialog(cx, move |dialog, window, cx| {
         let palette = current_palette(cx);
         let confirm = confirm.clone();
-        let width = (window.viewport_size().width - px(32.)).clamp(px(1.), px(440.));
+        let width =
+            (window.viewport_size().width - scaled_px(32., cx)).clamp(px(1.), scaled_px(440., cx));
         dialog
             .w(width)
             .p_5()
@@ -34,7 +37,7 @@ pub(crate) fn confirm_storage(
                     .flex_shrink_0()
                     .whitespace_normal()
                     .text_sm()
-                    .line_height(px(21.))
+                    .line_height(rems(1.3125))
                     .text_color(palette.text_secondary)
                     .child(detail.clone()),
             )

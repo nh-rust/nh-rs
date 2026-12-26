@@ -53,6 +53,32 @@ pub enum ReaderMode {
     Page,
 }
 
+/// Масштаб интерфейса приложения.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UiScale {
+    #[default]
+    Percent100,
+    Percent125,
+    Percent150,
+}
+impl UiScale {
+    pub const ALL: [Self; 3] = [Self::Percent100, Self::Percent125, Self::Percent150];
+    pub const fn percent(self) -> u32 {
+        match self {
+            Self::Percent100 => 100,
+            Self::Percent125 => 125,
+            Self::Percent150 => 150,
+        }
+    }
+    pub const fn rem_size(self) -> f32 {
+        16. * self.percent() as f32 / 100.
+    }
+    pub const fn factor(self) -> f32 {
+        self.percent() as f32 / 100.
+    }
+}
+
 /// Пользовательский пресет фильтров (этап 7b, §3 «на все действия»).
 ///
 /// Несекретный: хранится в `settings.toml`. Пока пресет ограничивает выборку
@@ -168,6 +194,8 @@ pub struct Settings {
     pub secret_backend: SecretBackend,
     /// Тема оформления (§9).
     pub theme: ThemeSetting,
+    /// Масштаб интерфейса (100/125/150%).
+    pub ui_scale: UiScale,
     /// Пресет фильтров каталога/поиска (этап 7b).
     pub filters: Filters,
     /// Режим чтения в ридере (этап 8b).
@@ -345,6 +373,7 @@ mod tests {
         let settings = Settings {
             secret_backend: SecretBackend::Session,
             theme: ThemeSetting::Light,
+            ui_scale: UiScale::Percent125,
             filters: Filters::default(),
             reader_mode: ReaderMode::default(),
             reader_rtl: false,
@@ -359,6 +388,7 @@ mod tests {
         let back: Settings = toml::from_str(&text).unwrap();
         assert_eq!(back.secret_backend, SecretBackend::Session);
         assert_eq!(back.theme, ThemeSetting::Light);
+        assert_eq!(back.ui_scale, UiScale::Percent125);
         assert!(back.catalog_dense);
         assert!(back.details_previews_large);
         assert!(back.export_skip_prompt);
@@ -373,6 +403,7 @@ mod tests {
         assert_eq!(settings.filters, Filters::default());
         assert_eq!(settings.reader_mode, ReaderMode::Continuous);
         assert!(!settings.reader_rtl);
+        assert_eq!(settings.ui_scale, UiScale::Percent100);
     }
 
     /// Режимы чтения (этап 8b): переживают TOML roundtrip.

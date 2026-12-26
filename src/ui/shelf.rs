@@ -1,25 +1,25 @@
 //! Навигация «Полки» и общие размеры рабочей области.
 use super::{previews::Previews, saved::SavedMode, theme::current_palette};
+use crate::ui::scale::scaled_px;
 use crate::{AppView, Screen, store::HistoryEntry};
+
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{Icon, Sizable, h_flex, v_flex};
 
-const RAIL: Pixels = px(68.);
-
-fn bar_width(width: Pixels) -> Pixels {
-    if width < px(1000.) {
-        RAIL
+fn bar_width(width: Pixels, cx: &App) -> Pixels {
+    if width < scaled_px(1000., cx) {
+        scaled_px(68., cx)
     } else {
-        (width * 0.17).clamp(px(212.), px(250.))
+        (width * 0.17).clamp(scaled_px(212., cx), scaled_px(250., cx))
     }
 }
 
 /// Ширина контента с учётом свёрнутой или полной панели.
-pub(super) fn content_width(window: &Window) -> Pixels {
+pub(super) fn content_width(window: &Window, cx: &App) -> Pixels {
     let width = window.viewport_size().width;
-    (width - bar_width(width)).max(px(1.))
+    (width - bar_width(width, cx)).max(px(1.))
 }
 
 macro_rules! glyph {
@@ -50,8 +50,8 @@ glyph!(BOOK, "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14");
 const BRAND:&[u8]=br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36"><path d="M2 9L8 6V30L2 33ZM10 5L16 2V26L10 29ZM20 2L26 5V29L20 26ZM28 6L34 9V33L28 30Z"/></svg>"#;
 pub(super) const FILLED:&[u8]=br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path d="M12 21 3.6 12.5C-2 6 6 0 12 6.5 18 0 26 6 20.4 12.5Z"/></svg>"#;
 
-pub(super) fn icon(data: &'static [u8]) -> Icon {
-    Icon::default().data(data).with_size(px(19.))
+pub(super) fn icon(data: &'static [u8], cx: &App) -> Icon {
+    Icon::default().data(data).with_size(scaled_px(19., cx))
 }
 
 /// Миниатюра последнего чтения принадлежит оболочке, а не экрану каталога.
@@ -76,7 +76,7 @@ pub(super) fn progress(page: usize, total: u32, cx: &App) -> Div {
     let p = current_palette(cx);
     div()
         .w_full()
-        .h(px(4.))
+        .h_1()
         .rounded_full()
         .overflow_hidden()
         .bg(p.border)
@@ -91,8 +91,8 @@ pub(super) fn progress(page: usize, total: u32, cx: &App) -> Div {
 impl AppView {
     pub(crate) fn sidebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = current_palette(cx);
-        let width = bar_width(window.viewport_size().width);
-        let compact = width == RAIL;
+        let width = bar_width(window.viewport_size().width, cx);
+        let compact = width == scaled_px(68., cx);
         let selected = if self.screen == Screen::Details {
             self.details_origin
         } else {
@@ -111,7 +111,7 @@ impl AppView {
                 .tab_index(0)
                 .cursor_pointer()
                 .w_full()
-                .h(px(44.))
+                .h_11()
                 .flex_shrink_0()
                 .rounded_lg()
                 .gap_3()
@@ -128,7 +128,7 @@ impl AppView {
                         .text_color(p.text)
                         .font_weight(FontWeight::SEMIBOLD)
                 })
-                .child(icon(glyph).when(active, |i| i.text_color(p.accent_hover)))
+                .child(icon(glyph, cx).when(active, |i| i.text_color(p.accent_hover)))
                 .when(!compact, |e| e.child(label))
                 .on_click(cx.listener(move |this, _, _, cx| action(this, cx)))
                 .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
@@ -145,12 +145,16 @@ impl AppView {
             .tab_index(0)
             .tooltip(|window, cx| Tooltip::new("На главную").build(window, cx))
             .gap_2()
-            .h(px(56.))
+            .h(rems(3.5))
             .flex_shrink_0()
             .mb_4()
             .when(compact, |e| e.justify_center())
             .when(!compact, |e| e.px_3())
-            .child(icon(BRAND).with_size(px(34.)).text_color(p.accent))
+            .child(
+                icon(BRAND, cx)
+                    .with_size(scaled_px(34., cx))
+                    .text_color(p.accent),
+            )
             .when(!compact, |e| {
                 e.child(
                     div()
@@ -174,7 +178,11 @@ impl AppView {
             .border_r_1()
             .border_color(p.border)
             .overflow_y_scroll()
-            .px(if compact { px(10.) } else { px(16.) })
+            .px(if compact {
+                scaled_px(10., cx)
+            } else {
+                scaled_px(16., cx)
+            })
             .py_4()
             .gap_1()
             .child(logo)
@@ -220,7 +228,7 @@ impl AppView {
                 selected == Screen::Tags,
                 Self::open_tags,
             ))
-            .child(div().flex_1().min_h(px(16.)));
+            .child(div().flex_1().min_h_4());
         if let Some(entry) = &self.shelf.recent {
             let id = entry.id;
             let page = entry.last_page;
@@ -243,17 +251,20 @@ impl AppView {
                 .when(compact, |e| e.py_1().justify_center())
                 .when(!compact, |e| e.p_2())
                 .child(if entry.thumbnail.is_some() {
-                    self.shelf
-                        .previews
-                        .render(entry.thumbnail.as_deref(), px(36.), px(52.), cx)
+                    self.shelf.previews.render(
+                        entry.thumbnail.as_deref(),
+                        scaled_px(36., cx),
+                        scaled_px(52., cx),
+                        cx,
+                    )
                 } else {
                     div()
-                        .w(px(36.))
-                        .h(px(52.))
+                        .w_9()
+                        .h(rems(3.25))
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(icon(BOOK).text_color(p.accent))
+                        .child(icon(BOOK, cx).text_color(p.accent))
                 })
                 .when(!compact, |e| {
                     e.child(

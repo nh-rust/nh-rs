@@ -54,15 +54,15 @@ appimage() (
     echo 'Установите desktop-file-utils для проверки ярлыка AppImage.' >&2
     exit 1
   fi
-  desktop-file-validate assets/nh-rs.desktop
+  desktop-file-validate assets/io.github.skadi_project.nh_rs.desktop
   ensure_linuxdeploy "$tools" "$work"
   install -Dm755 target/release/nh-rs "$appdir/usr/bin/nh-rs"
   app_id=io.github.skadi_project.nh_rs
-  install -m644 assets/nh-rs.desktop "$work/$app_id.desktop"
+  install -m644 assets/io.github.skadi_project.nh_rs.desktop "$work/$app_id.desktop"
   # appimagetool looks for the desktop basename with the .appdata.xml suffix.
   install -Dm644 "assets/$app_id.metainfo.xml" "$appdir/usr/share/metainfo/$app_id.appdata.xml"
-  install -Dm644 assets/logo.png "$appdir/usr/share/icons/hicolor/512x512/apps/nh-rs.png"
-  ln -s usr/share/icons/hicolor/512x512/apps/nh-rs.png "$appdir/.DirIcon"
+  install -Dm644 assets/logo.png "$appdir/usr/share/icons/hicolor/512x512/apps/$app_id.png"
+  ln -s "usr/share/icons/hicolor/512x512/apps/$app_id.png" "$appdir/.DirIcon"
   cd "$work"
   linuxdeploy --appimage-extract-and-run --appdir nh-rs --desktop-file "$app_id.desktop" --output appimage
   install -m755 ./*.AppImage "$DIST/nh-rs-${VERSION}-x86_64.AppImage"

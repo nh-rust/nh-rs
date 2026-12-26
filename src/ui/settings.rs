@@ -13,6 +13,8 @@
 
 mod about;
 
+use crate::ui::scale::{self, scaled_px};
+
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -21,8 +23,9 @@ use gpui_component::{h_flex, v_flex};
 
 use crate::offline::Downloads;
 use crate::settings::{
-    Filters, PageFilter, PageOp, SaveError, SecretBackend, Settings, ThemeSetting,
+    Filters, PageFilter, PageOp, SaveError, SecretBackend, Settings, ThemeSetting, UiScale,
 };
+use crate::ui::input as input_behavior;
 use crate::ui::theme::current_palette;
 use gpui_component::Disableable as _;
 use gpui_component::checkbox::Checkbox;
@@ -75,6 +78,7 @@ pub struct SettingsView {
     downloads: Entity<Downloads>,
     /// Текущая тема (для подсветки активного варианта).
     theme: ThemeSetting,
+    scale_notice: Option<SaveNotice>,
     /// Бэкенд хранения ключа (информационная строка).
     backend: SecretBackend,
     /// Выбрана тема (AppView забирает через `take_theme_pick`).
@@ -123,6 +127,7 @@ impl SettingsView {
         Self {
             downloads,
             theme,
+            scale_notice: None,
             backend,
             theme_pick: None,
             change_key: false,
@@ -223,11 +228,14 @@ impl SettingsView {
         .into_iter()
         .flatten()
         {
-            cx.subscribe(input, |this, _, event: &InputEvent, cx| {
+            cx.subscribe_in(input, window, |this, _, event: &InputEvent, window, cx| {
                 if matches!(event, InputEvent::Change) {
                     this.filters_notice = None;
                     this.pages_invalid = false;
                     cx.notify();
+                }
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    window.blur(cx);
                 }
             })
             .detach();
@@ -313,12 +321,31 @@ impl SettingsView {
             cx.notify();
         }))
     }
+
+    fn scale_button(&self, scale: UiScale, cx: &mut Context<Self>) -> Button {
+        let label = format!("{}%", scale.percent());
+        let mut button = Button::new(format!("settings-scale-{}", scale.percent())).label(label);
+        if scale::current(cx) == scale {
+            button = button.primary();
+        }
+        button.on_click(cx.listener(move |this, _, _, cx| {
+            let mut settings = Settings::load();
+            settings.ui_scale = scale;
+            let notice = SaveNotice::from_result(settings.save());
+            // Apply the visual change independently of persistence. A settings
+            // write failure should not make the scale control appear inert.
+            scale::apply(scale, cx);
+            this.scale_notice = Some(notice);
+            cx.notify();
+        }))
+    }
 }
 
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_filter_inputs(window, cx);
         let palette = current_palette(cx);
+        let filter_width = scaled_px(420., cx);
 
         let storage = self.downloads.read(cx);
         let busy = storage.storage_busy();
@@ -341,10 +368,20 @@ impl Render for SettingsView {
             .child(
                 h_flex()
                     .gap_2()
+                    .flex_wrap()
                     .child(self.theme_button(ThemeSetting::Dark, cx))
                     .child(self.theme_button(ThemeSetting::Light, cx)),
             )
             .when_some(self.theme_notice, |el, notice| el.child(notice.render(cx)))
+            .child(div().text_sm().mt_2().child("Масштаб интерфейса:"))
+            .child(
+                h_flex().gap_2().flex_wrap().children(
+                    UiScale::ALL
+                        .into_iter()
+                        .map(|scale| self.scale_button(scale, cx)),
+                ),
+            )
+            .when_some(self.scale_notice, |el, notice| el.child(notice.render(cx)))
             // Фильтры (этап 7b): пресет в settings.toml, «на все действия».
             .child(div().text_sm().child("Фильтры каталога:"))
             .child(div().text_sm().text_color(palette.text_secondary).child(
@@ -352,25 +389,55 @@ impl Render for SettingsView {
                          к поиску и спискам по тегу.",
             ))
             .child(
-                div().w(px(420.)).child(Input::new(
-                    self.language_input
-                        .as_ref()
-                        .expect("поля фильтров созданы в ensure_filter_inputs"),
-                )),
+                div()
+                    .w(filter_width)
+                    .max_w_full()
+                    .child(input_behavior::blur_on_outside(
+                        self.language_input
+                            .as_ref()
+                            .expect("поля фильтров созданы в ensure_filter_inputs")
+                            .clone(),
+                        Input::new(
+                            self.language_input
+                                .as_ref()
+                                .expect("поля фильтров созданы в ensure_filter_inputs"),
+                        ),
+                        cx,
+                    )),
             )
             .child(
-                div().w(px(420.)).child(Input::new(
-                    self.exclude_input
-                        .as_ref()
-                        .expect("поля фильтров созданы в ensure_filter_inputs"),
-                )),
+                div()
+                    .w(filter_width)
+                    .max_w_full()
+                    .child(input_behavior::blur_on_outside(
+                        self.exclude_input
+                            .as_ref()
+                            .expect("поля фильтров созданы в ensure_filter_inputs")
+                            .clone(),
+                        Input::new(
+                            self.exclude_input
+                                .as_ref()
+                                .expect("поля фильтров созданы в ensure_filter_inputs"),
+                        ),
+                        cx,
+                    )),
             )
             .child(
-                div().w(px(420.)).child(Input::new(
-                    self.sort_input
-                        .as_ref()
-                        .expect("поля фильтров созданы в ensure_filter_inputs"),
-                )),
+                div()
+                    .w(filter_width)
+                    .max_w_full()
+                    .child(input_behavior::blur_on_outside(
+                        self.sort_input
+                            .as_ref()
+                            .expect("поля фильтров созданы в ensure_filter_inputs")
+                            .clone(),
+                        Input::new(
+                            self.sort_input
+                                .as_ref()
+                                .expect("поля фильтров созданы в ensure_filter_inputs"),
+                        ),
+                        cx,
+                    )),
             )
             .child(
                 div()
@@ -392,10 +459,17 @@ impl Render for SettingsView {
                             }))
                     }))
                     .child(
-                        div().w(px(146.)).child(
-                            Input::new(self.pages_input.as_ref().expect("pages initialized"))
-                                .cleanable(true),
-                        ),
+                        div()
+                            .w(scaled_px(146., cx))
+                            .child(input_behavior::blur_on_outside(
+                                self.pages_input
+                                    .as_ref()
+                                    .expect("pages initialized")
+                                    .clone(),
+                                Input::new(self.pages_input.as_ref().expect("pages initialized"))
+                                    .cleanable(true),
+                                cx,
+                            )),
                     ),
             )
             .when(self.pages_invalid, |el| {
@@ -458,6 +532,7 @@ impl Render for SettingsView {
             .child(
                 h_flex()
                     .gap_2()
+                    .flex_wrap()
                     .child(
                         Button::new("settings-clear-cache")
                             .label("Очистить кэш")
@@ -497,6 +572,7 @@ impl Render for SettingsView {
             .child(
                 h_flex()
                     .gap_2()
+                    .flex_wrap()
                     .child(
                         Button::new("settings-change-key")
                             .label("Сменить ключ")

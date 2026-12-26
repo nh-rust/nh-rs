@@ -47,6 +47,7 @@
 use std::sync::Arc;
 
 use crate::ui::shelf::Shelf;
+
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::Root;
@@ -98,6 +99,7 @@ struct AppView {
     /// создаётся через [`LibraryView::tagged`] и сбрасывается.
     pending_tag: Option<(Tag, Option<settings::Filters>)>,
     history: Vec<Previous>,
+    forward: Vec<Previous>,
     /// Экран деталей (создаётся при открытии галереи).
     details: Option<Entity<DetailsView>>,
     /// Экран ридера (создаётся при открытии «Читать», этап 5).
@@ -148,8 +150,8 @@ enum Previous {
 }
 
 impl AppView {
-    fn remember(&mut self) {
-        let previous = match self.screen {
+    fn current_previous(&self) -> Option<Previous> {
+        match self.screen {
             Screen::Library => self.library.clone().map(Previous::Catalog),
             Screen::Details => self
                 .details
@@ -160,15 +162,34 @@ impl AppView {
             Screen::Settings => self.settings.clone().map(Previous::Settings),
             Screen::Followed => Some(Previous::Followed),
             _ => None,
-        };
+        }
+    }
+    fn remember(&mut self) {
+        let previous = self.current_previous();
         if let Some(previous) = previous {
             if self.history.len() >= 16 {
                 self.history.remove(0);
             }
             self.history.push(previous);
         }
+        self.forward.clear();
     }
     fn back(&mut self, cx: &mut Context<Self>) {
+        if self.screen == Screen::Reader {
+            self.close_reader(cx);
+            self.screen = Screen::Details;
+            cx.notify();
+            return;
+        }
+        if matches!(
+            self.screen,
+            Screen::Boot | Screen::Onboarding | Screen::StorageChoice
+        ) {
+            return;
+        }
+        if let Some(current) = self.current_previous() {
+            self.forward.push(current);
+        }
         self.details = None;
         match self.history.pop() {
             None => {
@@ -208,6 +229,48 @@ impl AppView {
         cx.notify();
     }
 
+    fn go_forward(&mut self, cx: &mut Context<Self>) {
+        let Some(next) = self.forward.pop() else {
+            return;
+        };
+        if let Some(current) = self.current_previous() {
+            self.history.push(current);
+        }
+        self.details = None;
+        match next {
+            Previous::Catalog(library) => {
+                self.library = Some(library.clone());
+                self.screen = Screen::Library;
+                library.update(cx, |view, cx| {
+                    view.set_back_enabled(true);
+                    view.sync_bookmarks(cx);
+                    view.restore_filters(cx);
+                });
+            }
+            Previous::Details(details, origin) => {
+                self.details = Some(details);
+                self.details_origin = origin;
+                self.screen = Screen::Details;
+            }
+            Previous::Saved(saved) => {
+                saved.update(cx, |v, cx| v.refresh(cx));
+                self.saved = Some(saved);
+                self.screen = Screen::Saved;
+            }
+            Previous::Tags(tags) => {
+                self.tags = Some(tags);
+                self.screen = Screen::Tags;
+                self.sync_followed(cx);
+            }
+            Previous::Settings(settings) => {
+                self.settings = Some(settings);
+                self.screen = Screen::Settings;
+            }
+            Previous::Followed => self.screen = Screen::Followed,
+        }
+        cx.notify();
+    }
+
     fn new(cx: &mut Context<Self>) -> Self {
         let settings = Settings::load();
         let api = build_api();
@@ -235,6 +298,7 @@ impl AppView {
             library: None,
             pending_tag: None,
             history: Vec::new(),
+            forward: Vec::new(),
             details: None,
             reader: None,
             settings: None,
@@ -242,6 +306,7 @@ impl AppView {
             saved: None,
             followed: None,
         };
+        cx.observe(&this.downloads, |_, _, cx| cx.notify()).detach();
         // Стартовая проверка (§6 шаг 2): только keyring-бэкенд опрашивает
         // хранилище (блокирующий D-Bus / Credential Manager →
         // `background_executor`). Session и PassphraseFile — сразу
@@ -341,6 +406,7 @@ impl AppView {
         self.library = None;
         self.tags = None;
         self.history.clear();
+        self.forward.clear();
         self.followed = None;
         self.pending_tag = None;
         self.onboarding =
@@ -439,6 +505,9 @@ impl AppView {
                 tracing::warn!("«Читать» без загруженной галереи — пропущено");
             }
         }
+        // Details owns the CBZ progress indicator; propagate updates to the
+        // root so navigation and shared observers stay in sync.
+        cx.notify();
     }
 
     /// Сервер отклонил ключ (401/403, ленивая валидация §6): удалить ключ
@@ -706,6 +775,7 @@ impl AppView {
         let notice = SaveNotice::from_result(settings.save());
         gpui_component::Theme::change(theme_mode(setting), None, cx);
         set_palette(Palette::for_setting(setting), cx);
+        ui::scale::refresh_theme(cx);
         cx.notify();
         notice
     }
@@ -746,8 +816,10 @@ impl AppView {
         if entity.update(cx, |view, _| view.take_back()) {
             this.close_reader(cx);
             this.screen = Screen::Details;
-            cx.notify();
         }
+        // Reader page changes must refresh the system window title as well as
+        // the reader body (the title includes the current page position).
+        cx.notify();
     }
 
     fn close_reader(&mut self, cx: &mut Context<Self>) {
@@ -771,6 +843,7 @@ impl AppView {
     fn go_home(&mut self, cx: &mut Context<Self>) {
         self.close_reader(cx);
         self.history.clear();
+        self.forward.clear();
         self.pending_tag = None;
         self.library = None;
         self.details = None;
@@ -897,7 +970,59 @@ impl Render for AppView {
         };
         let palette = ui::theme::current_palette(cx);
         let reader = self.screen == Screen::Reader;
+        let position = match self.screen {
+            Screen::Boot => "Проверка хранилища".to_string(),
+            Screen::Onboarding => "Первый запуск".to_string(),
+            Screen::StorageChoice => "Хранилище ключа".to_string(),
+            Screen::Library => self
+                .library
+                .as_ref()
+                .map(|view| view.read(cx).window_title(cx))
+                .unwrap_or_else(|| "Каталог".to_string()),
+            Screen::Details => self
+                .details
+                .as_ref()
+                .map(|view| view.read(cx).window_title())
+                .unwrap_or_else(|| "Страница работы".to_string()),
+            Screen::Reader => self
+                .reader
+                .as_ref()
+                .map(|view| view.read(cx).window_title())
+                .unwrap_or_else(|| "Ридер".to_string()),
+            Screen::Settings => "Настройки".to_string(),
+            Screen::Tags => self
+                .tags
+                .as_ref()
+                .map(|view| view.read(cx).window_title())
+                .unwrap_or_else(|| "Теги".to_string()),
+            Screen::Saved => self
+                .saved
+                .as_ref()
+                .map(|view| view.read(cx).mode().title().to_string())
+                .unwrap_or_else(|| "Библиотека".to_string()),
+            Screen::Followed => "Подписки".to_string(),
+        };
+        let download_progress = self.downloads.read(cx).progress();
+        let title = download_progress.map_or_else(
+            || format!("nh-rs · {position}"),
+            |(done, total)| format!("nh-rs · {position} · скачивание {done}/{total}"),
+        );
+        window.set_window_title(&title);
         div()
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Back),
+                cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.back(cx);
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Forward),
+                cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.go_forward(cx);
+                }),
+            )
             .flex()
             .size_full()
             .bg(palette.background)
@@ -947,6 +1072,7 @@ fn main() {
             let settings = Settings::load();
             gpui_component::Theme::change(theme_mode(settings.theme), None, cx);
             set_palette(Palette::for_setting(settings.theme), cx);
+            ui::scale::apply(settings.ui_scale, cx);
             let mut initial = size(px(1340.), px(860.));
             if let Some(display) = cx.primary_display() {
                 let available = display.bounds().size;
@@ -959,6 +1085,10 @@ fn main() {
                         title: Some(env!("CARGO_PKG_NAME").into()),
                         ..Default::default()
                     }),
+                    app_id: Some("io.github.skadi_project.nh_rs".into()),
+                    icon: image::load_from_memory(include_bytes!("../assets/logo.png"))
+                        .ok()
+                        .map(|icon| Arc::new(icon.to_rgba8())),
                     window_bounds: Some(WindowBounds::centered(None, initial, cx)),
                     window_min_size: Some(size(px(560.), px(480.))),
                     ..Default::default()

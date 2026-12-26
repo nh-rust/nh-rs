@@ -20,8 +20,7 @@
       "install -Dm644 LICENSE /app/share/licenses/nh-rs/LICENSE",
       "install -Dm644 assets/io.github.skadi_project.nh_rs.metainfo.xml /app/share/metainfo/io.github.skadi_project.nh_rs.metainfo.xml",
       "install -Dm644 assets/logo.png /app/share/icons/hicolor/512x512/apps/io.github.skadi_project.nh_rs.png",
-      "install -Dm644 assets/nh-rs.desktop /app/share/applications/io.github.skadi_project.nh_rs.desktop",
-      "sed -i 's/^Icon=nh-rs$/Icon=io.github.skadi_project.nh_rs/' /app/share/applications/io.github.skadi_project.nh_rs.desktop"
+      "install -Dm644 assets/io.github.skadi_project.nh_rs.desktop /app/share/applications/io.github.skadi_project.nh_rs.desktop"
     ],
     "sources": [{"type": "dir", "path": "source"}]
   }]

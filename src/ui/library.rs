@@ -19,6 +19,8 @@
 //!
 use std::time::Duration;
 
+use crate::ui::scale::scaled_px;
+
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::Disableable as _;
@@ -31,6 +33,7 @@ use crate::api::{ApiError, ApiHandle};
 use crate::images::ImageLoaderHandle;
 use crate::settings::{Filters, Settings};
 use crate::store;
+use crate::ui::input as input_behavior;
 use crate::ui::previews::Previews;
 use crate::ui::shelf::{self, icon};
 use crate::ui::theme::current_palette;
@@ -40,11 +43,22 @@ use std::collections::{HashMap, HashSet};
 
 const CATALOG_COLUMNS: usize = 5;
 const CATALOG_PAGE_SIZE: u32 = 25;
-const GRID_PADDING: Pixels = px(24.);
-const GRID_GAP: Pixels = px(18.);
 
 /// Дебаунс поиска (мс): запрос отправляется после паузы в наборе текста.
 const SEARCH_DEBOUNCE: Duration = Duration::from_secs(1);
+
+/// Валидный номер страницы для явного перехода; некорректный ввод и текущая
+/// страница не запускают новый запрос.
+fn requested_page(value: &str, current: u32, pages: u32, loading: bool) -> Option<u32> {
+    let requested = value.trim().parse::<u32>().ok()?;
+    (!loading && requested > 0 && requested <= pages && requested != current).then_some(requested)
+}
+
+/// Требуется ли синхронизировать поле с каталогом. При той же странице
+/// сохраняем пользовательский черновик между кадрами.
+fn page_input_needs_sync(last_synced_page: u32, page: u32) -> bool {
+    last_synced_page != page
+}
 
 /// План следующего запроса делегата (этап 7b: фильтры-пресет).
 ///
@@ -395,6 +409,10 @@ impl GalleryDelegate {
 pub struct LibraryView {
     catalog: Entity<GalleryDelegate>,
     search_input: Entity<InputState>,
+    page_input: Entity<InputState>,
+    /// Последняя страница, записанная в поле. Не перезаписываем черновик
+    /// пользователя при обычной перерисовке экрана.
+    page_input_page: u32,
     request_task: Task<()>,
     grid_scroll: ScrollHandle,
     open_gallery: Option<u64>,
@@ -434,6 +452,17 @@ impl PageOrder {
 }
 
 impl LibraryView {
+    pub(crate) fn window_title(&self, cx: &App) -> String {
+        let delegate = self.catalog.read(cx);
+        if !delegate.query().is_empty() {
+            "Поиск".to_string()
+        } else if let Some(tag) = delegate.tag() {
+            format!("Тег: {}", tag.name)
+        } else {
+            "Каталог".to_string()
+        }
+    }
+
     /// Создаёт экран каталога и запускает загрузку первой страницы.
     ///
     /// Полю поиска нужен `&mut Window`. Пресет фильтров (этап 7b) читается из
@@ -485,17 +514,37 @@ impl LibraryView {
         });
         let search_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Поиск по названию или тегам"));
-        cx.subscribe_in(&search_input, window, |this, _, event, _, cx| match event {
-            InputEvent::Change => this.submit_search(false, cx),
-            InputEvent::PressEnter { .. } => this.submit_search(true, cx),
-            _ => {}
+        let page_input = cx.new(|cx| InputState::new(window, cx).placeholder("Стр."));
+        cx.subscribe_in(&page_input, window, |this, _, event, window, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.submit_page(cx);
+                // После подтверждения поле больше не остаётся сфокусированным:
+                // рамка и мигающий курсор должны показываться только во время
+                // ввода номера страницы.
+                window.blur(cx);
+            }
         })
+        .detach();
+        cx.subscribe_in(
+            &search_input,
+            window,
+            |this, _, event, window, cx| match event {
+                InputEvent::Change => this.submit_search(false, cx),
+                InputEvent::PressEnter { .. } => {
+                    this.submit_search(true, cx);
+                    window.blur(cx);
+                }
+                _ => {}
+            },
+        )
         .detach();
         cx.observe(&catalog, |_, _, cx| cx.notify()).detach();
         let request_task = catalog.update(cx, |delegate, cx| delegate.fetch(false, cx));
         Self {
             catalog,
             search_input,
+            page_input,
+            page_input_page: 0,
             request_task,
             grid_scroll: ScrollHandle::new(),
             open_gallery: None,
@@ -618,6 +667,36 @@ impl LibraryView {
         }
     }
 
+    fn submit_page(&mut self, cx: &mut Context<Self>) {
+        let value = self.page_input.read(cx).value();
+        let task = self.catalog.update(cx, |delegate, cx| {
+            let requested = requested_page(
+                &value,
+                delegate.page,
+                delegate.pages_count(),
+                delegate.loading,
+            )?;
+            delegate.page = requested;
+            Some(delegate.fetch(false, cx))
+        });
+        if let Some(task) = task {
+            self.request_task = task;
+            self.grid_scroll.set_offset(point(px(0.), px(0.)));
+        }
+    }
+
+    fn sync_page_input(&mut self, window: &mut Window, cx: &mut Context<Self>, page: u32) {
+        if !page_input_needs_sync(self.page_input_page, page) {
+            return;
+        }
+        let value = page.to_string();
+        if self.page_input.read(cx).value() != value {
+            self.page_input
+                .update(cx, |input, cx| input.set_value(value, window, cx));
+        }
+        self.page_input_page = page;
+    }
+
     /// Повторяет последний запрос после ошибки.
     fn retry(&mut self, cx: &mut Context<Self>) {
         self.request_task = self
@@ -648,13 +727,16 @@ impl LibraryView {
 
     fn render_grid(&self, width: Pixels, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = current_palette(cx);
+        let grid_padding = scaled_px(24., cx);
+        let grid_gap = scaled_px(18., cx);
+        let target_width = scaled_px(if self.dense { 100. } else { 150. }, cx);
         let columns = (if self.dense { 7 } else { CATALOG_COLUMNS })
-            .min((f32::from(width) / if self.dense { 100. } else { 150. }) as usize)
+            .min((width / target_width) as usize)
             .max(3);
-        let card_width = ((width - GRID_PADDING * 2. - GRID_GAP * (columns - 1) as f32)
+        let card_width = ((width - grid_padding * 2. - grid_gap * (columns - 1) as f32)
             / columns as f32)
             .max(px(1.));
-        let cover_height = (card_width * 1.4).clamp(px(72.), px(380.));
+        let cover_height = (card_width * 1.4).clamp(scaled_px(72., cx), scaled_px(380., cx));
         let mut cards = {
             let catalog = self.catalog.read(cx);
             let previews = catalog
@@ -688,7 +770,7 @@ impl LibraryView {
         .map(|items| {
             h_flex()
                 .items_start()
-                .gap(GRID_GAP)
+                .gap(grid_gap)
                 .children(
                     items
                         .into_iter()
@@ -704,7 +786,7 @@ impl LibraryView {
                                 .absolute()
                                 .top_2()
                                 .right_2()
-                                .size(px(30.))
+                                .size(rems(1.875))
                                 .justify_center()
                                 .rounded_full()
                                 .bg(palette.surface)
@@ -720,8 +802,8 @@ impl LibraryView {
                                 .hover(|e| e.bg(palette.elevated).text_color(palette.accent_hover))
                                 .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
                                 .child(
-                                    icon(if saved { shelf::FILLED } else { shelf::HEART })
-                                        .with_size(px(16.)),
+                                    icon(if saved { shelf::FILLED } else { shelf::HEART }, cx)
+                                        .with_size(scaled_px(16., cx)),
                                 )
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.stop_propagation();
@@ -798,7 +880,7 @@ impl LibraryView {
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.grid_scroll)
-            .child(v_flex().p(GRID_PADDING).gap(GRID_GAP).children(rows))
+            .child(v_flex().p(grid_padding).gap(grid_gap).children(rows))
     }
 }
 
@@ -807,6 +889,7 @@ impl Render for LibraryView {
         // Всё читаем в локальные значения: цепочка билдера с временными
         // заимствованиями и `cx.listener` конфликтует по заимствованию.
         let palette = current_palette(cx);
+        let grid_padding = scaled_px(24., cx);
         let (shown, total, page, pages, loading, can_prev, can_next, error, title) = {
             let delegate = self.catalog.read(cx);
             // Заголовок: поиск перекрывает режим тега (этап 7a); активный
@@ -832,15 +915,16 @@ impl Render for LibraryView {
                 title,
             )
         };
-        let width = shelf::content_width(window);
-        let compact = width < px(780.);
+        let width = shelf::content_width(window, cx);
+        self.sync_page_input(window, cx, page);
+        let compact = width < scaled_px(780., cx);
         let count = total.map_or_else(|| shown.to_string(), |n| format!("{shown} из {n}"));
         let mut header = v_flex()
             .size_full()
             .bg(palette.background)
             .child(
                 h_flex()
-                    .px(GRID_PADDING)
+                    .px(grid_padding)
                     .pt_5()
                     .gap_2()
                     .flex_shrink_0()
@@ -859,17 +943,22 @@ impl Render for LibraryView {
                             })),
                     )
                     .child(
-                        div().flex_1().min_w_0().child(
-                            Input::new(&self.search_input)
-                                .prefix(IconName::Search)
-                                .cleanable(true)
-                                .large(),
-                        ),
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(input_behavior::blur_on_outside(
+                                self.search_input.clone(),
+                                Input::new(&self.search_input)
+                                    .prefix(IconName::Search)
+                                    .cleanable(true)
+                                    .large(),
+                                cx,
+                            )),
                     ),
             )
             .child(
                 h_flex()
-                    .px(GRID_PADDING)
+                    .px(grid_padding)
                     .pt_4()
                     .gap_2()
                     .flex_shrink_0()
@@ -896,7 +985,7 @@ impl Render for LibraryView {
                     })
                     .child(
                         Button::new("library-sort")
-                            .icon(icon(shelf::SORT))
+                            .icon(icon(shelf::SORT, cx))
                             .tooltip(format!("Сортировка страницы: {}", self.order.label()))
                             .when(!compact, |b| b.label(self.order.label()))
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -907,11 +996,14 @@ impl Render for LibraryView {
                     )
                     .child(
                         Button::new("library-density")
-                            .icon(icon(if self.dense {
-                                shelf::GRID
-                            } else {
-                                shelf::COMPACT
-                            }))
+                            .icon(icon(
+                                if self.dense {
+                                    shelf::GRID
+                                } else {
+                                    shelf::COMPACT
+                                },
+                                cx,
+                            ))
                             .tooltip(if self.dense {
                                 "Крупные обложки"
                             } else {
@@ -949,7 +1041,7 @@ impl Render for LibraryView {
             .when(self.bookmark_error, |e| {
                 e.child(
                     div()
-                        .px(GRID_PADDING)
+                        .px(grid_padding)
                         .text_color(palette.error)
                         .child("Не удалось обновить избранное"),
                 )
@@ -972,25 +1064,61 @@ impl Render for LibraryView {
             );
         }
 
-        header.child(
-            div()
-                .flex_1()
-                .min_h_0()
-                .overflow_hidden()
-                .child(if loading {
-                    div().px_4().text_sm().child("Загрузка…").into_any_element()
-                } else if failed {
-                    div().into_any_element()
-                } else if shown == 0 {
-                    div()
-                        .px_4()
-                        .text_sm()
-                        .child("Галереи не найдены")
-                        .into_any_element()
-                } else {
-                    self.render_grid(width, cx).into_any_element()
-                }),
-        )
+        header
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .child(if loading {
+                        div().px_4().text_sm().child("Загрузка…").into_any_element()
+                    } else if failed {
+                        div().into_any_element()
+                    } else if shown == 0 {
+                        div()
+                            .px_4()
+                            .text_sm()
+                            .child("Галереи не найдены")
+                            .into_any_element()
+                    } else {
+                        self.render_grid(width, cx).into_any_element()
+                    }),
+            )
+            .child(
+                h_flex()
+                    .justify_center()
+                    .gap_2()
+                    .px(grid_padding)
+                    .py_3()
+                    .flex_shrink_0()
+                    .border_t_1()
+                    .border_color(palette.border)
+                    .child(
+                        Button::new("library-bottom-prev-page")
+                            .label("‹")
+                            .disabled(loading || !can_prev)
+                            .on_click(cx.listener(|this, _, _, cx| this.change_page(false, cx))),
+                    )
+                    .child(div().id("library-bottom-page-input").w(rems(5.625)).child(
+                        input_behavior::blur_on_outside(
+                            self.page_input.clone(),
+                            Input::new(&self.page_input).text_center().cleanable(false),
+                            cx,
+                        ),
+                    ))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(palette.text_secondary)
+                            .child(format!("из {pages}")),
+                    )
+                    .child(
+                        Button::new("library-bottom-next-page")
+                            .label("›")
+                            .disabled(loading || !can_next)
+                            .on_click(cx.listener(|this, _, _, cx| this.change_page(true, cx))),
+                    ),
+            )
     }
 }
 
@@ -1244,6 +1372,27 @@ mod tests {
             }
         );
     }
+
+    /// Поле пагинации принимает только существующую другую страницу и ждёт
+    /// завершения загрузки; Enter по текущей странице не создаёт запрос.
+    #[test]
+    fn requested_page_validates_input_and_loading_state() {
+        assert_eq!(super::requested_page(" 3 ", 1, 5, false), Some(3));
+        assert_eq!(super::requested_page("1", 1, 5, false), None);
+        assert_eq!(super::requested_page("0", 1, 5, false), None);
+        assert_eq!(super::requested_page("6", 1, 5, false), None);
+        assert_eq!(super::requested_page("page", 1, 5, false), None);
+        assert_eq!(super::requested_page("3", 1, 5, true), None);
+    }
+
+    /// Обычная перерисовка не заменяет редактируемый номер текущей страницей.
+    #[test]
+    fn page_input_only_syncs_when_catalog_page_changes() {
+        assert!(super::page_input_needs_sync(0, 1));
+        assert!(!super::page_input_needs_sync(1, 1));
+        assert!(super::page_input_needs_sync(1, 2));
+    }
+
     #[tokio::test]
     async fn catalog_artist_links_match_details_and_preserve_filter_scope() {
         let api: crate::api::ApiHandle = Arc::new(MockMangaApi::new());

@@ -28,6 +28,7 @@ use secrecy::SecretString;
 use crate::api::{ApiError, ApiHandle};
 use crate::secrets::{self, SecretStore, SecretsError, SessionStore};
 use crate::settings::SecretBackend;
+use crate::ui::input as input_behavior;
 use crate::ui::theme::current_palette;
 
 /// Результат попытки onboarding (для отображения и реакции корневого вида).
@@ -121,15 +122,17 @@ impl OnboardingView {
     /// Создаёт поля ввода при первом render (нужен `&mut Window`).
     fn ensure_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.key_input.is_none() {
-            self.key_input = Some(cx.new(|cx| {
+            let input = cx.new(|cx| {
                 InputState::new(window, cx)
                     .masked(true)
                     .placeholder("API key")
-            }));
+            });
+            input_behavior::blur_on_enter(&input, window, cx);
+            self.key_input = Some(input);
         }
         #[cfg(target_os = "linux")]
         if self.passphrase_input.is_none() && self.backend == SecretBackend::PassphraseFile {
-            self.passphrase_input = Some(cx.new(|cx| {
+            let input = cx.new(|cx| {
                 InputState::new(window, cx)
                     .masked(true)
                     .placeholder(format!(
@@ -137,12 +140,16 @@ impl OnboardingView {
                         secrets::passphrase_file::MIN_PASSPHRASE_LEN,
                         secrets::passphrase_file::RECOMMENDED_PASSPHRASE_LEN
                     ))
-            }));
-            self.passphrase_confirm = Some(cx.new(|cx| {
+            });
+            input_behavior::blur_on_enter(&input, window, cx);
+            self.passphrase_input = Some(input);
+            let confirm = cx.new(|cx| {
                 InputState::new(window, cx)
                     .masked(true)
                     .placeholder("Повторите парольную фразу")
-            }));
+            });
+            input_behavior::blur_on_enter(&confirm, window, cx);
+            self.passphrase_confirm = Some(confirm);
         }
     }
 
@@ -326,13 +333,16 @@ impl Render for OnboardingView {
             view = view.child(
                 div()
                     .text_sm()
-                    .w(px(360.))
+                    .w(rems(22.5))
+                    .max_w_full()
                     .text_color(palette.text_secondary)
                     .child(notice.clone()),
             );
         }
         if let Some(entity) = &self.key_input {
-            view = view.child(div().w(px(320.)).child(Input::new(entity)));
+            view = view.child(div().w(rems(20.)).max_w_full().child(
+                input_behavior::blur_on_outside(entity.clone(), Input::new(entity), cx),
+            ));
         }
         #[cfg(target_os = "linux")]
         {
@@ -341,14 +351,18 @@ impl Render for OnboardingView {
                     .child(
                         div()
                             .text_sm()
-                            .w(px(360.))
+                            .w(rems(22.5)).max_w_full()
                             .child("Защита файла целиком зависит от стойкости вашего пароля. Восстановить фразу нельзя."),
                     );
                 if let Some(entity) = &self.passphrase_input {
-                    view = view.child(div().w(px(320.)).child(Input::new(entity)));
+                    view = view.child(div().w(rems(20.)).max_w_full().child(
+                        input_behavior::blur_on_outside(entity.clone(), Input::new(entity), cx),
+                    ));
                 }
                 if let Some(entity) = &self.passphrase_confirm {
-                    view = view.child(div().w(px(320.)).child(Input::new(entity)));
+                    view = view.child(div().w(rems(20.)).max_w_full().child(
+                        input_behavior::blur_on_outside(entity.clone(), Input::new(entity), cx),
+                    ));
                 }
                 view = view.child(
                     Button::new("onboarding-forgot")
@@ -440,7 +454,7 @@ impl Render for StorageChoiceView {
             .child(
                 div()
                     .text_sm()
-                    .w(px(360.))
+                    .w(rems(22.5)).max_w_full()
                     .child("Не найдено системное хранилище паролей. Запустите gnome-keyring или KWallet либо выберите другой вариант."),
             )
             .child(

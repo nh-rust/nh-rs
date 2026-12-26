@@ -10,7 +10,7 @@
 ![GPUI](https://img.shields.io/badge/GUI-GPUI-5B8DEF?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-lightgrey?style=for-the-badge)
 ![API](https://img.shields.io/badge/API-nhentai%20v2-ED2553?style=for-the-badge)
-[![Version](https://img.shields.io/badge/Version-v1.1.0-success?style=for-the-badge)](https://github.com/nh-rust/nh-rs/releases/latest)
+[![Version](https://img.shields.io/badge/Version-v1.2.0-success?style=for-the-badge)](https://github.com/nh-rust/nh-rs/releases/latest)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 ![Audience](https://img.shields.io/badge/Service%20content-18%2B-critical?style=for-the-badge)
 
@@ -33,6 +33,9 @@
 - **Настройки:** тёмная и светлая темы, управление ключом, раздельная очистка кэша и офлайн-копий.
 - **Безопасность:** API-ключ хранится в системном keyring (в Linux есть запасной вариант с зашифрованным файлом).
 - **Обновления:** проверка новых версий через GitHub Releases и встроенный журнал изменений.
+- **Навигация:** боковые клавиши мыши возвращают вперёд и назад, а каталог имеет пагинацию
+  сверху и снизу с переходом по введённому номеру страницы.
+- **Масштаб:** 100%, 125% или 150% для текста, элементов управления и сетки каталога.
 
 ## 📦 Установка
 
@@ -42,7 +45,7 @@
 
 ## 🚀 Статус проекта
 
-Текущая стабильная версия — **1.1.0**. Проект поддерживается: исправляются ошибки и добавляются улучшения.
+Текущая стабильная версия — **1.2.0**. Проект поддерживается: исправляются ошибки и добавляются улучшения.
 
 - [Что нового](CHANGELOG.md)
 - [Сообщить о проблеме](https://github.com/nh-rust/nh-rs/issues)

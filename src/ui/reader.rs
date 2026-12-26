@@ -95,6 +95,14 @@ pub struct ReaderView {
 }
 
 impl ReaderView {
+    pub(crate) fn window_title(&self) -> String {
+        format!(
+            "Страница {} из {}",
+            self.current_page,
+            self.gallery.pages.len()
+        )
+    }
+
     /// Создаёт экран для загруженной галереи.
     ///
     /// `loader` — общий загрузчик изображений (AppView создаёт один на
@@ -360,6 +368,7 @@ impl Render for ReaderView {
             .py_2()
             .gap_2()
             .items_center()
+            .flex_wrap()
             .child(
                 Button::new("reader-back")
                     .label("← Назад")
@@ -371,12 +380,13 @@ impl Render for ReaderView {
             .child(div().text_sm().child(format!("Стр. {current} / {total}")))
             .child(
                 div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
                     .text_sm()
                     .text_color(palette.text_secondary)
                     .child(self.gallery.display_title().to_string()),
             )
-            // Прокладка: переключатели режимов прижаты к правому краю.
-            .child(div().flex_1())
             // Режим чтения (этап 8b): применяется сразу и сохраняется.
             .child(
                 Button::new("reader-mode")
@@ -667,7 +677,7 @@ fn placeholder_height(page: &PageInfo, viewport_width: Pixels) -> Pixels {
         return FALLBACK_PAGE_HEIGHT;
     }
     let ratio = page.height as f32 / page.width as f32;
-    px(f32::from(viewport_width) * ratio).max(px(1.))
+    (viewport_width * ratio).max(px(1.))
 }
 
 #[cfg(test)]

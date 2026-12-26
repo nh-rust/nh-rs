@@ -28,6 +28,7 @@ use gpui_component::{h_flex, v_flex};
 use crate::api::models::{Tag, TagType};
 use crate::api::{ApiError, ApiHandle};
 use crate::store;
+use crate::ui::input as input_behavior;
 use crate::ui::theme::current_palette;
 
 /// Состояние списка тегов.
@@ -74,6 +75,10 @@ pub struct TagsView {
 }
 
 impl TagsView {
+    pub(crate) fn window_title(&self) -> String {
+        self.tag_type.label_ru().to_string()
+    }
+
     /// Создаёт экран и запускает загрузку первой страницы тегов.
     pub fn new(api: ApiHandle, cx: &mut Context<Self>) -> Self {
         let mut view = Self {
@@ -248,22 +253,29 @@ impl TagsView {
         }
         let input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Начало имени · до 50 совпадений"));
-        cx.subscribe_in(&input, window, |this, input, event: &InputEvent, _, cx| {
-            let debounce = match event {
-                InputEvent::Change => true,
-                InputEvent::PressEnter { .. } => false,
-                _ => return,
-            };
-            let query = input.read(cx).value().trim().to_string();
-            if debounce && this.filter == query {
-                return;
-            }
-            this.filter = query;
-            this.page = 1;
-            this.num_pages = 1;
-            this.run_query(debounce, cx);
-            cx.notify();
-        })
+        cx.subscribe_in(
+            &input,
+            window,
+            |this, input, event: &InputEvent, window, cx| {
+                let debounce = match event {
+                    InputEvent::Change => true,
+                    InputEvent::PressEnter { .. } => false,
+                    _ => return,
+                };
+                let query = input.read(cx).value().trim().to_string();
+                if debounce && this.filter == query {
+                    return;
+                }
+                this.filter = query;
+                this.page = 1;
+                this.num_pages = 1;
+                this.run_query(debounce, cx);
+                cx.notify();
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    window.blur(cx);
+                }
+            },
+        )
         .detach();
         self.filter_input = Some(input);
     }
@@ -334,7 +346,13 @@ impl Render for TagsView {
 
         // Поиск по всему справочнику выбранного типа.
         if let Some(input) = &self.filter_input {
-            view = view.child(div().w(px(320.)).child(Input::new(input).cleanable(true)));
+            view = view.child(div().w(rems(20.)).max_w_full().child(
+                input_behavior::blur_on_outside(
+                    input.clone(),
+                    Input::new(input).cleanable(true),
+                    cx,
+                ),
+            ));
         }
 
         if !self.follow_status.is_empty()

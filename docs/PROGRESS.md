@@ -1,7 +1,7 @@
 # Прогресс
 
-**Текущая версия:** 1.1.0 · этапы 0–10 завершены
-**Обновлено:** 2026-12-25
+**Текущая версия:** 1.2.0 · этапы 0–10 завершены
+**Обновлено:** 2026-12-26
 
 | Этап | Название                      | Статус | Тег                               | Дата       |
 | ---- | ----------------------------- | ------ | --------------------------------- | ---------- |
@@ -137,7 +137,7 @@
 
 ### Этап 10 — Релиз (2026-12-21)
 
-- **Сделано:** релиз-профиль Cargo (`lto = "thin"`, `codegen-units = 1`, `strip = true` — бинарник 74 МБ → 45 МБ); метаданные пакета deb в `Cargo.toml` (`[package.metadata.deb]`: maintainer, copyright, extended-description, assets — бинарник + desktop-файл + иконка); иконка `assets/logo.png` (ImageMagick, 512×512, палитра §9) и `assets/nh-rs.desktop`; `packaging/windows/nh-rs.nsis` (NSIS-скрипт установщика: $LOCALAPPDATA\Programs, ярлыки, запись удаления) и `packaging/make-zip.sh` (portable-zip через python3, без внешней утилиты `zip`); `.gitignore`: `/dist/`, `*.AppImage`, `*-setup-x64.exe`.
+- **Сделано:** релиз-профиль Cargo (`lto = "thin"`, `codegen-units = 1`, `strip = true` — бинарник 74 МБ → 45 МБ); метаданные пакета deb в `Cargo.toml` (`[package.metadata.deb]`: maintainer, copyright, extended-description, assets — бинарник + desktop-файл + иконка); иконка `assets/logo.png` (ImageMagick, 512×512, палитра §9) и desktop-файл `assets/io.github.skadi_project.nh_rs.desktop`; `packaging/windows/nh-rs.nsis` (NSIS-скрипт установщика: $LOCALAPPDATA\Programs, ярлыки, запись удаления) и `packaging/make-zip.sh` (portable-zip через python3, без внешней утилиты `zip`); `.gitignore`: `/dist/`, `*.AppImage`, `*-setup-x64.exe`.
 
 Артефакты собраны и проверены:
   - `cargo build --release` ✅ (6m 46s) + smoke в mock-режиме ✅;
@@ -223,6 +223,27 @@
 - **Отклонения от плана:** нет.
 - **Проблемы и блокеры:** визуальная проверка удержания мыши и полноразмерного оверлея на живом GUI не выполнена в этой сессии.
 - **Следующие шаги:** ручная проверка на Linux и Windows, затем выпускные артефакты 1.1.0.
+
+### Версия 1.2.0 (2026-12-26)
+
+- **Сделано:** боковые кнопки мыши подключены к back/forward истории AppView;
+  в нижней части каталога добавлена центральная пагинация с вводом номера;
+  настройки получили масштаб 100/125/150%; после обратной связи масштаб
+  перенесён в тему GPUI, чтобы текст, поля и кнопки менялись вместе с сеткой;
+  суммарный прогресс офлайн-скачиваний. После обратной связи внутренняя строка
+  статуса оболочки удалена; app ID, desktop-файл и имя Linux-иконки приведены
+  к общему значению. Добавлена общая обработка фокуса однострочных полей:
+  курсор и обводка скрываются после Enter или клика снаружи.
+- **Документация:** обновлены `README.md`, `BUILD.md`, `docs/USER_GUIDE.md`,
+  `docs/ARCHITECTURE.md`, `docs/DEVELOPMENT.md`, `CHANGELOG.md`, план,
+  прогресс, AppStream и NSIS-версия.
+- **Проверки:** `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`,
+  `cargo test` (144 теста), `cargo build` и `cargo doc --no-deps` с `-D warnings` прошли
+  на Linux. В Wayland с `MockMangaApi` проверены 100/125/150% в настройках,
+  изменение сетки каталога и сохранение масштаба при смене темы и перезапуске.
+  Windows не проверено.
+- **Отклонения от плана:** нет.
+- **Проблемы и блокеры:** боковые кнопки и нижняя пагинация не проверены в живом GUI.
 
 ### Ручная сборка
 

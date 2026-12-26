@@ -8,6 +8,8 @@
 //!
 //! Флаги `open`/`back` забирает AppView (паттерн §6.2: notify → take).
 
+use crate::ui::scale::scaled_px;
+
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::button::Button;
@@ -21,8 +23,6 @@ use crate::ui::previews::Previews;
 use crate::ui::theme::{Palette, current_palette};
 
 const GRID_COLUMNS: usize = 10;
-const GRID_PADDING: Pixels = px(16.);
-const GRID_GAP: Pixels = px(8.);
 
 /// Режим экрана: список закладок или история чтения.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,7 +157,7 @@ impl Render for SavedView {
                 e.child(div().text_color(palette.error).child("Ошибка удаления"))
             })
         });
-        let body = self.render_grid(super::shelf::content_width(window), palette, cx);
+        let body = self.render_grid(super::shelf::content_width(window, cx), palette, cx);
         v_flex()
             .size_full()
             .child(header.flex_shrink_0())
@@ -264,15 +264,19 @@ impl SavedView {
                 .child(hint)
                 .into_any_element();
         }
-        let columns = GRID_COLUMNS.min((f32::from(width) / 96.) as usize).max(3);
-        let width = ((width - GRID_PADDING * 2. - GRID_GAP * (columns - 1) as f32)
+        let grid_padding = scaled_px(16., cx);
+        let grid_gap = scaled_px(8., cx);
+        let columns = GRID_COLUMNS
+            .min((width / scaled_px(96., cx)) as usize)
+            .max(3);
+        let width = ((width - grid_padding * 2. - grid_gap * (columns - 1) as f32)
             / columns as f32)
             .max(px(1.));
-        let height = (width * 1.4).clamp(px(52.), px(240.));
+        let height = (width * 1.4).clamp(scaled_px(52., cx), scaled_px(240., cx));
         let rows = entries.chunks(columns).map(|entries| {
             h_flex()
                 .items_start()
-                .gap(GRID_GAP)
+                .gap(grid_gap)
                 .children(entries.iter().map(
                     |&(id, title, thumbnail, pages, timestamp, last, ref artists)| {
                         let date = store::format_unix_date(timestamp);
@@ -364,7 +368,7 @@ impl SavedView {
                                         .absolute()
                                         .right_1()
                                         .top_1()
-                                        .size(px(26.))
+                                        .size(rems(1.625))
                                         .justify_center()
                                         .rounded_full()
                                         .bg(palette.surface)
@@ -378,7 +382,7 @@ impl SavedView {
                                             )
                                             .build(window, cx)
                                         })
-                                        .child(super::shelf::icon(super::shelf::FILLED))
+                                        .child(super::shelf::icon(super::shelf::FILLED, cx))
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             cx.stop_propagation();
                                             this.remove_bookmark(id, cx)
@@ -419,7 +423,7 @@ impl SavedView {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .child(v_flex().p(GRID_PADDING).gap(GRID_GAP).children(rows))
+            .child(v_flex().p(grid_padding).gap(grid_gap).children(rows))
             .into_any_element()
     }
 

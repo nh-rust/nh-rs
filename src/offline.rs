@@ -195,6 +195,7 @@ pub(crate) struct Downloads {
     loader: ImageLoaderHandle,
     pub entries: Vec<CopyInfo>,
     pub running: HashMap<u64, usize>,
+    running_total: HashMap<u64, usize>,
     pub failed: HashSet<u64>,
     pub deleting: HashSet<u64>,
     pub delete_error: Option<u64>,
@@ -225,6 +226,7 @@ impl Downloads {
             loader,
             entries: Vec::new(),
             running: HashMap::new(),
+            running_total: HashMap::new(),
             failed: HashSet::new(),
             deleting: HashSet::new(),
             delete_error: None,
@@ -254,6 +256,7 @@ impl Downloads {
             return;
         };
         self.running.insert(id, 0);
+        self.running_total.insert(id, gallery.pages.len());
         self.failed.remove(&id);
         cx.notify();
         let loader = self.loader.clone();
@@ -293,6 +296,7 @@ impl Downloads {
             drop(ticker);
             let _ = this.update(cx, |d, cx| {
                 d.running.remove(&id);
+                d.running_total.remove(&id);
                 match result {
                     Ok(info) => {
                         d.entries.insert(0, info);
@@ -337,6 +341,16 @@ impl Downloads {
     /// Блокировка очистки до завершения загрузок и других операций с файлами.
     pub(crate) fn storage_busy(&self) -> bool {
         self.loading || self.clearing || !self.running.is_empty() || !self.deleting.is_empty()
+    }
+
+    /// Общий прогресс фоновых загрузок для верхней панели приложения.
+    pub(crate) fn progress(&self) -> Option<(usize, usize)> {
+        if self.running.is_empty() {
+            return None;
+        }
+        let done = self.running.values().sum();
+        let total = self.running_total.values().sum::<usize>().max(1);
+        Some((done, total))
     }
 
     /// Подтверждение и результат принадлежат общей библиотеке: переход между

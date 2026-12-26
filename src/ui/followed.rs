@@ -357,7 +357,7 @@ impl Render for FollowedView {
                                             .text_sm()
                                             .text_color(palette.text)
                                             .child(
-                                                shelf::icon(shelf::BELL)
+                                                shelf::icon(shelf::BELL, cx)
                                                     .text_color(palette.accent_hover),
                                             )
                                             .child(entry.snapshot.unread.len().to_string()),

@@ -9,7 +9,7 @@
 //! или реальный клиент; контента реального сервиса нет (README, раздел 16
 //! `AGENTS.md`).
 //!
-//! В версии 1.1.0 обложка отображается вдвое крупнее. Размер превью страниц
+//! В версии 1.2.0 обложка отображается вдвое крупнее. Размер превью страниц
 //! переключается и сохраняется в `settings.toml`; удержание ЛКМ на превью одну
 //! полсекунды открывает полноразмерный оверлей до отпускания кнопки.
 //!
@@ -29,6 +29,8 @@
 //! результат — на кнопке; ошибки отдельных страниц пропускаются.
 
 use crate::offline::{self, Downloads};
+use crate::ui::scale::scaled_px;
+
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::Disableable as _;
@@ -125,6 +127,22 @@ pub struct DetailsView {
 }
 
 impl DetailsView {
+    pub(crate) fn window_title(&self) -> String {
+        match &self.state {
+            DetailsState::Loaded(gallery) => gallery.display_title().to_string(),
+            DetailsState::Loading => "Загрузка работы".to_string(),
+            DetailsState::Err(_) => "Ошибка загрузки работы".to_string(),
+        }
+    }
+
+    /// Прогресс текущего экспорта для верхней строки приложения.
+    pub(crate) fn download_progress(&self) -> Option<(usize, usize)> {
+        self.export
+            .as_ref()
+            .filter(|progress| progress.running)
+            .map(|progress| (progress.done, progress.total))
+    }
+
     /// Создаёт экран и запускает загрузку деталей галереи с указанным ID.
     ///
     /// `loader` — общий загрузчик изображений приложения (AppView создаёт
@@ -561,10 +579,7 @@ impl DetailsView {
         let palette = current_palette(cx);
         let mut overlay = div()
             .absolute()
-            .top(px(0.))
-            .left(px(0.))
-            .right(px(0.))
-            .bottom(px(0.))
+            .inset_0()
             .flex()
             .items_center()
             .justify_center()
@@ -638,21 +653,22 @@ impl Render for DetailsView {
                 view = view.child(
                     h_flex()
                         .items_start()
+                        .flex_wrap()
                         .gap_4()
                         .child(
                             self.previews.render(
                                 local_cover
                                     .as_deref()
                                     .or_else(|| cover.map(|image| image.path.as_str())),
-                                px(272.),
-                                px(384.),
+                                scaled_px(272., cx),
+                                scaled_px(384., cx),
                                 cx,
                             ),
                         )
                         .child(
                             v_flex()
                                 .flex_1()
-                                .min_w_0()
+                                .min_w(rems(10.))
                                 .gap_2()
                                 .child(
                                     div()
@@ -971,8 +987,8 @@ impl Render for DetailsView {
                                         page.thumbnail.clone()
                                     }
                                     .as_deref(),
-                                    px(thumbnail_size),
-                                    px(thumbnail_height),
+                                    scaled_px(thumbnail_size, cx),
+                                    scaled_px(thumbnail_height, cx),
                                     cx,
                                 ),
                             )

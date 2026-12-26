@@ -113,7 +113,7 @@ impl SettingsView {
                         .min_w_0()
                         .text_sm()
                         .whitespace_normal()
-                        .line_height(px(21.));
+                        .line_height(rems(1.3125));
                     if let Some(section) = line.strip_prefix("### ") {
                         row.mt_1().font_weight(FontWeight::SEMIBOLD).child(section)
                     } else {
@@ -170,7 +170,7 @@ impl SettingsView {
                     .label("Telegram")
                     .on_click(|_, _, cx| cx.open_url(TELEGRAM)),
             );
-        v_flex().mt_2().mb_2().w_full().max_w(px(680.)).min_w_0().flex_shrink_0()
+        v_flex().mt_2().mb_2().w_full().max_w(rems(42.5)).min_w_0().flex_shrink_0()
             .p_4().gap_3().rounded_lg().bg(palette.surface).border_1().border_color(palette.border)
             .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("О приложении"))
             .child(h_flex().w_full().flex_wrap().gap_2().justify_between()

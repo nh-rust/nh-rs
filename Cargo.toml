@@ -1,6 +1,6 @@
 [package]
 name = "nh-rs"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2024"
 description = "Desktop manga browser for the nhentai API, built with Rust and GPUI"
 license = "MIT"
@@ -74,6 +74,6 @@ section = "utils"
 priority = "optional"
 assets = [
   ["target/release/nh-rs", "usr/bin/nh-rs", "755"],
-  ["assets/nh-rs.desktop", "usr/share/applications/nh-rs.desktop", "644"],
-  ["assets/logo.png", "usr/share/icons/hicolor/512x512/apps/nh-rs.png", "644"],
+  ["assets/io.github.skadi_project.nh_rs.desktop", "usr/share/applications/io.github.skadi_project.nh_rs.desktop", "644"],
+  ["assets/logo.png", "usr/share/icons/hicolor/512x512/apps/io.github.skadi_project.nh_rs.png", "644"],
 ]
