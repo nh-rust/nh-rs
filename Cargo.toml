@@ -6,6 +6,14 @@ description = "Desktop manga browser for the nhentai API, built with Rust and GP
 license = "MIT"
 repository = "https://github.com/nh-rust/nh-rs"
 
+# Оставляем строки исходников в backtrace приложения, не генерируя
+# отладочную информацию для всего дерева зависимостей GPUI.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = 0
+
 # Релиз-профиль (§10 `AGENTS.md`): тонкий LTO, один codegen-unit,
 # отладочные символы урезаются (strip) — меньше бинарник и артефакты.
 [profile.release]
@@ -22,7 +30,7 @@ gpui = "=0.3.0"
 gpui-component = "=1.0.0"
 gpui-kit-assets = "=1.0.0"
 http = "1.6.0"
-image = { version = "0.25.10", features = ["jpeg", "png", "webp"] }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 moka = { version = "0.12.16", features = ["sync"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 secrecy = "0.10.3"
