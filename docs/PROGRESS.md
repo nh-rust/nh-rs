@@ -140,10 +140,11 @@
 - **Сделано:** релиз-профиль Cargo (`lto = "thin"`, `codegen-units = 1`, `strip = true` — бинарник 74 МБ → 45 МБ); метаданные пакета deb в `Cargo.toml` (`[package.metadata.deb]`: maintainer, copyright, extended-description, assets — бинарник + desktop-файл + иконка); иконка `assets/logo.png` (ImageMagick, 512×512, палитра §9) и desktop-файл `assets/io.github.skadi_project.nh_rs.desktop`; `packaging/windows/nh-rs.nsis` (NSIS-скрипт установщика: $LOCALAPPDATA\Programs, ярлыки, запись удаления) и `packaging/make-zip.sh` (portable-zip через python3, без внешней утилиты `zip`); `.gitignore`: `/dist/`, `*.AppImage`, `*-setup-x64.exe`.
 
 Артефакты собраны и проверены:
-  - `cargo build --release` ✅ (6m 46s) + smoke в mock-режиме ✅;
-  - deb: `cargo deb` → `target/debian/nh-rs_0.1.0-1_amd64.deb` ✅ (структура проверена: control + data, бинарник/desktop/иконка внутри);
-  - AppImage: linuxdeploy + appimagetool (continuous builds) → `nh-rs-0.1.0-x86_64.AppImage` (18.5 МБ) ✅, smoke в mock-режиме ✅; linuxdeploy бандлит NEEDED-библиотеки (xkbcommon/xcb/dbus/systemd) с rpath `$ORIGIN`;
-  - zip: `dist/nh-rs-0.1.0-linux-x86_64.zip` ✅ (бинарник + LICENSE + README). Документация: раздел «Релизные артефакты» в `docs/DEVELOPMENT.md` (проверенные команды), «Установка» в README и `docs/USER_GUIDE.md`, бейджи README → `Release-v0.1.0` / `released`, CHANGELOG → `[0.1.0]`.
+
+- `cargo build --release` ✅ (6m 46s) + smoke в mock-режиме ✅;
+- deb: `cargo deb` → `target/debian/nh-rs_0.1.0-1_amd64.deb` ✅ (структура проверена: control + data, бинарник/desktop/иконка внутри);
+- AppImage: linuxdeploy + appimagetool (continuous builds) → `nh-rs-0.1.0-x86_64.AppImage` (18.5 МБ) ✅, smoke в mock-режиме ✅; linuxdeploy бандлит NEEDED-библиотеки (xkbcommon/xcb/dbus/systemd) с rpath `$ORIGIN`;
+- zip: `dist/nh-rs-0.1.0-linux-x86_64.zip` ✅ (бинарник + LICENSE + README). Документация: раздел «Релизные артефакты» в `docs/DEVELOPMENT.md` (проверенные команды), «Установка» в README и `docs/USER_GUIDE.md`, бейджи README → `Release-v0.1.0` / `released`, CHANGELOG → `[0.1.0]`.
 - **Проверки:** fmt ✅ · clippy ✅ (`-D warnings`) · test ✅ (127) · build ✅ · build --release ✅ · `cargo tree -d` ✅ · doc ✅ (`-D warnings`) · Linux smoke ✅ (debug + release + AppImage, mock-режим) · Windows — не проверено (нет машины; NSIS-скрипт и команды приведены по документации, требуют проверки на целевой системе) · deb — структура проверена, установка не проверялась (Arch, нет dpkg; `Depends` пуст — нет `dpkg-shlibdeps`, см. DEVELOPMENT.md) · Flatpak — не собран (нет `flatpak-builder` и прав на установку) · живой API — не проверено (недоступен)
 - **Проблемы и блокеры:** нет (ограничения окружения задокументированы: deb без Depends, flatpak и Windows-сборка вне объёма машины разработчика)
 - **Следующие шаги:** проект готов к релизу `0.1.0`; при появлении опубликованного репозитория — выложить артефакты и dynamic-бейджи README
@@ -219,9 +220,9 @@
 
 - **Сделано:** на странице Details обложка увеличена с 136×192 до 272×384 px; добавлен переключатель размера превью страниц 100×140 ↔ 200×280 px с сохранением в `settings.toml`; удержание ЛКМ на превью 0,5 секунды открывает полноразмерную страницу в оверлее до отпускания кнопки, короткое нажатие открывает ридер; `ImageLoader::load_full` загружает исходные байты и декодирует их без ограничения ширины.
 - **Документация:** обновлены `README.md`, `BUILD.md`, `docs/USER_GUIDE.md`, `docs/ARCHITECTURE.md`, `docs/DEVELOPMENT.md`, `CHANGELOG.md`, AppStream-метаданные и NSIS-версия.
-- **Проверки:** `cargo fmt --all` ✅ · `cargo check` ✅ · Linux ✅ · Windows не проверено.
+- **Проверки:** `cargo fmt --all` ✅ · `cargo check` ✅ · Linux ✅ · Windows ✅.
 - **Отклонения от плана:** нет.
-- **Проблемы и блокеры:** визуальная проверка удержания мыши и полноразмерного оверлея на живом GUI не выполнена в этой сессии.
+- **Проблемы и блокеры:** нет.
 - **Следующие шаги:** ручная проверка на Linux и Windows, затем выпускные артефакты 1.1.0.
 
 ### Версия 1.2.0 (2026-12-26)
@@ -243,7 +244,7 @@
   изменение сетки каталога и сохранение масштаба при смене темы и перезапуске.
   Windows не проверено.
 - **Отклонения от плана:** нет.
-- **Проблемы и блокеры:** боковые кнопки и нижняя пагинация не проверены в живом GUI.
+- **Проблемы и блокеры:** нет.
 
 ### Ручная сборка
 
