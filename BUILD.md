@@ -2,17 +2,17 @@
 
 Инструкция для **nh-rs 1.2.0**, архитектура **x86-64**. Собирайте Linux-версию на Linux, Windows-версию — на Windows 10/11 x64. Если нужен только запускаемый файл, достаточно раздела [Linux](#linux) или [Windows](#windows).
 
-| ОС | Формат | Что нужно сверх базовой сборки | Результат |
-|---|---|---|---|
-| Linux | [Бинарник](#linux) | — | `dist/nh-rs-1.2.0-linux-x86_64.bin` |
-| Linux | [Portable ZIP](#linux-zip) | Bash, Python 3 | `dist/nh-rs-1.2.0-linux-x86_64.zip` |
-| Linux | [DEB](#deb) | Docker на Arch или нативный Debian/Ubuntu | `dist/nh-rs_1.2.0-1_amd64.deb` |
-| Linux | [AppImage](#appimage) | curl, desktop-file-utils, file, binutils | `dist/nh-rs-1.2.0-x86_64.AppImage` |
-| Linux | [Flatpak](#flatpak) | Flatpak, flatpak-builder, Freedesktop SDK и Rust | `dist/nh-rs-1.2.0-x86_64.flatpak` |
-| Windows | [EXE](#windows) | — | `dist\nh-rs-1.2.0-windows-x64.exe` |
-| Windows | [Portable ZIP](#windows-zip) | PowerShell, `Compress-Archive` | `dist\nh-rs-1.2.0-windows-x64.zip` |
-| Windows | [Установщик EXE](#nsis) | NSIS 3 | `dist\nh-rs-1.2.0-setup-x64.exe` |
-| Windows | [MSI](#msi) | .NET SDK, WiX Toolset | `dist\nh-rs-1.2.0-x64.msi` |
+| ОС      | Формат                       | Что нужно сверх базовой сборки                   | Результат                           |
+| ------- | ---------------------------- | ------------------------------------------------ | ----------------------------------- |
+| Linux   | [Бинарник](#linux)           | —                                                | `dist/nh-rs-1.2.0-linux-x86_64.bin` |
+| Linux   | [Portable ZIP](#linux-zip)   | Bash, Python 3                                   | `dist/nh-rs-1.2.0-linux-x86_64.zip` |
+| Linux   | [DEB](#deb)                  | Docker на Arch или нативный Debian/Ubuntu        | `dist/nh-rs_1.2.0-1_amd64.deb`      |
+| Linux   | [AppImage](#appimage)        | curl, desktop-file-utils, file, binutils         | `dist/nh-rs-1.2.0-x86_64.AppImage`  |
+| Linux   | [Flatpak](#flatpak)          | Flatpak, flatpak-builder, Freedesktop SDK и Rust | `dist/nh-rs-1.2.0-x86_64.flatpak`   |
+| Windows | [EXE](#windows)              | —                                                | `dist\nh-rs-1.2.0-windows-x64.exe`  |
+| Windows | [Portable ZIP](#windows-zip) | PowerShell, `Compress-Archive`                   | `dist\nh-rs-1.2.0-windows-x64.zip`  |
+| Windows | [Установщик EXE](#nsis)      | NSIS 3                                           | `dist\nh-rs-1.2.0-setup-x64.exe`    |
+| Windows | [MSI](#msi)                  | .NET SDK, WiX Toolset                            | `dist\nh-rs-1.2.0-x64.msi`          |
 
 **Что проверено:** на Arch собраны бинарник, ZIP, AppImage и Flatpak. DEB собран в Docker и установлен через APT в чистом контейнере Debian 13 amd64. `ldd` нашёл все библиотеки. Установщик MSI проверен под Wine. Запуск графического интерфейса в Debian и проверка на настоящей Windows 10/11 не проводились.
 
@@ -50,6 +50,12 @@ cd nh-rs
 ## Linux
 
 Команды рассчитаны на Bash. **Если на Arch нужен только [DEB](#deb), сразу переходите к инструкции Docker**: Rust и библиотеки GPUI установятся в образе. Для нативной сборки установите системные пакеты **для одного дистрибутива**. Для [Flatpak](#flatpak) можно пропустить нативную сборку: компиляция проходит внутри SDK, снаружи нужны Git, Bash, Cargo и Flatpak.
+
+**Быстрая сборка всего:**
+
+```bash
+bash packaging/build-linux.sh bin zip appimage deb flatpak
+```
 
 **Debian / Ubuntu**
 
