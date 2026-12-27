@@ -6,7 +6,7 @@
 
 ## Current state
 
-`AppView` places `ui::shelf` next to the active section, except onboarding and the reader. The sidebar width is included when calculating grids. Section changes preserve `LibraryView`; clicking the logo recreates the catalog. **Resume** uses the normal `DetailsView` load and opens the reader after a successful response. Sidebar progress updates before background writes finish. `ui::theme` applies the §9 palette to the shell and `gpui_component::Theme`. There is no extra title row above screens; each screen uses the available window area. The Linux window uses a shared desktop app ID to associate its window with the application-menu entry and taskbar icon.
+`AppView` places `ui::shelf` next to the active section, except onboarding and the reader. The sidebar width is included when calculating grids. Section changes preserve `LibraryView`; clicking the logo recreates the catalog. **Resume** uses the normal `DetailsView` load and opens the reader after a successful response. Sidebar progress updates before background writes finish. `ui::theme` applies the selected palette to the shell and `gpui_component::Theme`. There is no extra title row above screens; each screen uses the available window area. The Linux window uses a shared desktop app ID to associate its window with the application-menu entry and taskbar icon.
 
 `ui::scale` applies `Settings::ui_scale` (100%, 125% or 150%) to `gpui_component::Theme::font_size`; the GPUI root reads the theme’s `rem` size on each frame. Computed sizes such as sidebar width and catalog grid step use the same factor. Scale is reapplied after theme changes; typography and controls update without restart. Reader image size is based on the viewport and page proportions.
 
@@ -75,7 +75,7 @@ src/
     followed.rs       ✅ followed artists/groups and tag-catalog navigation
     settings.rs       ✅ theme, scale, filters, key lifecycle and language
     tags.rs           ✅ tag lists, prefix search, pagination and follow controls
-    theme.rs          ✅ dark/light Palette GPUI global
+    theme.rs          ✅ seven palettes; active palette in a GPUI global
     i18n.rs           ✅ Russian/English strings, locale selection and coverage value
 ```
 
@@ -146,7 +146,7 @@ Lazy key validation (§6, stage 6): catalog/search/details/tag endpoints set `ke
 
 At startup, `ui::theme::init_components` chooses GPUI fonts (Segoe UI first on Windows). Family names are registered before component initialization, then both standard `ThemeRegistry` schemes are installed, so widgets do not probe missing families.
 
-Theme (§9, stage 6): `ui/theme.rs` stores dark/light palettes as GPUI globals. Screens read the palette in `render` through `current_palette(cx)`. Theme change saves `settings.toml`, updates the global and calls `Theme::change`, redrawing all windows. Settings theme is applied in `main` before the window opens.
+`ui/theme.rs` defines the two standard palettes (§9 of `AGENTS.md`) and the five additional palettes from the [theme specification](THEMES.md). `ThemeSetting` persists the choice in `settings.toml`, and `Theme::change` selects the corresponding light or dark GPUI base scheme. Screens read the active palette from a GPUI global through `current_palette(cx)` and redraw without being recreated. At startup the theme is applied before opening the window. The swatch in Settings uses the corresponding palette's accent and background. The reader has separate colors for its background and page tint; `page_tint_enabled` stores the user's preference.
 
 Opening a gallery: click or press Enter on a Library card; `LibraryView` passes its ID to `AppView`, which opens Details. Cards use a scrollable grid of five columns, sized from window width.
 

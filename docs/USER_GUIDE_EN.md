@@ -4,20 +4,28 @@
 
 > English translation of [USER_GUIDE.md](USER_GUIDE.md). This document is AI-assisted and may contain errors.
 
-Instructions for version `1.5.0`.
+Instructions for version `1.5.1`.
 
 ## 📦 Installation
 
 `bash packaging/install-linux.sh` interactively installs the latest Linux release as DEB, AppImage, portable ZIP or Flatpak. DEB requires `sudo` and APT; AppImage and ZIP are placed under `~/.local`. After installation, nh-rs appears in the application menu. To uninstall, run `bash packaging/uninstall-linux.sh` and select the installed format. The script reports and removes shortcuts for that installation from the user application menu and desktop. Uninstalling does not remove settings, keyring entries or user data.
 
-- **Linux:** for DEB use `sudo apt install ./nh-rs_1.5.0-1_amd64.deb`. For AppImage, run `chmod +x nh-rs-1.5.0-x86_64.AppImage` and then start it. For portable ZIP, unpack the archive and run `nh-rs`. Flatpak requires Freedesktop Platform 25.08; see [Flatpak installation](../BUILD_EN.md#flatpak).
+- **Linux:** for DEB use `sudo apt install ./nh-rs_1.5.1-1_amd64.deb`. For AppImage, run `chmod +x nh-rs-1.5.1-x86_64.AppImage` and then start it. For portable ZIP, unpack the archive and run `nh-rs`. Flatpak requires Freedesktop Platform 25.08; see [Flatpak installation](../BUILD_EN.md#flatpak).
 - **Windows:** open the MSI, choose a directory in the wizard and confirm the all-users installation. Start **nh-rs** from the Start menu. Use NSIS for a per-user installation, or EXE / unpacked ZIP for a portable run. The app starts without a console. If MSI fails, [create an installer log](../BUILD_EN.md#msi).
 
 After a manual build, packages are in `dist/` at the repository root. Dependencies and format-specific instructions are in the [manual build guide](../BUILD_EN.md).
 
 ### Interface language
 
-Open **Settings → Interface language** and select **System**, **Russian** or **English**. System mode follows the OS locale and uses English when the locale is unsupported. The selector shows the English translation coverage: in version 1.5.0 it is **100% of the built-in interface**. Gallery titles, tags, comments and profile data are shown in their original language. The English interface was prepared with AI assistance and may contain errors; suggest corrections through an issue or pull request.
+Open **Settings → Interface language** and select **System**, **Russian** or **English**. System mode follows the OS locale and uses English when the locale is unsupported. The selector shows the English translation coverage: **100% of the built-in interface**. Gallery titles, tags, comments and profile data are shown in their original language. The English interface was prepared with AI assistance and may contain errors; suggest corrections through an issue or pull request.
+
+### Appearance themes
+
+**Settings → Theme** includes **Dark**, **Light**, **AMOLED**, **Sepia**,
+**Midnight**, **Sakura** and **Matcha**. The circle next to each name shows the
+theme's accent and background colors. The theme applies immediately and is
+saved for the next launch. Use **Tint reader pages** to toggle the color layer
+over reader pages; turn it off to see the original illustration colors.
 
 ### Exporting local lists
 
@@ -133,7 +141,7 @@ If a page cannot be exported, it is skipped and the final message reports the nu
 Open **Settings** from the sidebar:
 
 - **Interface animations** controls screen transitions and smooth sidebar collapse/expansion. It applies immediately and is saved.
-- **Theme:** **Dark** (default) or **Light**. It applies immediately and is saved. After a successful write, **✓ Settings saved** appears; the same message is used for saved filters and reading-mode or RTL changes.
+- **[Theme](#appearance-themes):** seven choices, with **Dark** as the default. The selection applies immediately and is saved. After a successful write, **✓ Settings saved** appears; the same message is used for saved filters and reading-mode or RTL changes.
 - **Interface scale:** choose 100%, 125% or 150%. It applies to the whole interface and is saved for the next launch; 125% and 150% enlarge text, buttons, fields and spacing. The catalog grid adapts to the window. Reader pages still fit the viewing area.
 - **Catalog filters:** language (for example `english`), excluded tags as comma-separated slugs (for example `tag-1, group-2`) and sort order (for example `popular` or `date`). For page count, choose `>`, `>=`, `<`, `<=` or `=` and enter a number. For example, `>=` and `24` keeps works with at least 24 pages. Clear a field to disable it. **Save filters** writes the preset to `settings.toml` and refreshes the catalog: language, page count and exclusions compile into a search string (`language:<language> -tag:<slugs>`); sorting is passed to search and tag lists. Empty fields mean no filter.
 - Under **Storage**, **Clear cache** removes temporary images from memory and disk while preserving offline copies. **Clear offline** removes all downloaded works. The confirmation dialog uses the selected theme. Both actions are available after downloads finish. History, favorites and CBZ archives remain.
@@ -141,7 +149,7 @@ Open **Settings** from the sidebar:
 - **Log out:** remove the key from the selected backend and return to Onboarding.
 - Onboarding fields also lose focus after Enter or a click outside, without clearing the entered value.
 - **Back:** return to the catalog.
-- **About** at the bottom shows the version, [GitHub](https://github.com/nh-rust/nh-rs) and [Telegram](https://t.me/uly_lehanef). Expand **What’s new in version 1.5.0** to read release notes without a network connection.
+- **About** at the bottom shows the version, [GitHub](https://github.com/nh-rust/nh-rs) and [Telegram](https://t.me/uly_lehanef). Expand **What’s new in version 1.5.1** to read release notes without a network connection.
 - **Check for updates** compares the current version with the latest stable release. If GitHub provides a compatible file with a checksum, AppImage and portable ZIP installations with `nh-rs-portable.txt` beside the executable show **Install update**. Close and restart after installation. If only **Open release** is available, update manually with the package, installer or package manager.
 
 The settings file contains no secrets: `settings.toml` is under the application config directory (XDG on Linux, Known Folders on Windows).

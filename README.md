@@ -10,7 +10,7 @@
 ![GPUI](https://img.shields.io/badge/GUI-GPUI-5B8DEF?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-lightgrey?style=for-the-badge)
 ![API](https://img.shields.io/badge/API-nhentai%20v2-ED2553?style=for-the-badge)
-![Version](https://img.shields.io/badge/Version-v1.5.0-success?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-v1.5.1-success?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 ![Audience](https://img.shields.io/badge/Service%20content-18%2B-critical?style=for-the-badge)
 
@@ -34,7 +34,8 @@
 - **Теги и подписки:** обе таблицы занимают до пяти колонок. Все теги текущей страницы доступны с прокруткой, подписки — по 30 записей на странице. Сортировка тегов по алфавиту или популярности сохраняется отдельно для каждой вкладки.
 - **Импорт и экспорт:** закладки и отслеживаемые авторы/группы сохраняются в JSON и импортируются обратно без дублей.
 - **Офлайн и экспорт:** чтение скачанных работ и сохранение в CBZ.
-- **Настройки:** тёмная и светлая темы, управление ключом, раздельная очистка кэша и офлайн-копий.
+- **Оформление:** семь тем с предпросмотром цветов и отключаемый оттенок страниц в читалке.
+- **Настройки:** управление ключом, раздельная очистка кэша и офлайн-копий.
 - **Язык интерфейса:** русский, English или автоматический выбор по языку системы; встроенный интерфейс переведён на английский на 100%.
 - **Безопасность:** API-ключ хранится в системном keyring (в Linux есть запасной вариант с зашифрованным файлом).
 - **Обновления:** проверка через GitHub Releases, встроенный журнал изменений и установка проверенных обновлений для AppImage и portable ZIP с меткой сборки.
@@ -55,7 +56,7 @@
 
 ## 🚀 Статус проекта
 
-Версия исходников — **1.5.0**. Что изменилось, описано в [журнале изменений](CHANGELOG.md#150---2026-12-27). Опубликованные сборки доступны на [странице релизов](https://github.com/nh-rust/nh-rs/releases).
+Версия исходников — **1.5.1**. Что изменилось, описано в [журнале изменений](CHANGELOG.md#151---2026-12-27). Опубликованные сборки доступны на [странице релизов](https://github.com/nh-rust/nh-rs/releases).
 
 - [Что нового](CHANGELOG.md)
 - [Сообщить о проблеме](https://github.com/nh-rust/nh-rs/issues)
@@ -108,6 +109,33 @@
 **Раздел настроек**
 
 ![Настройки nh-rs](docs/screenshots/nh-rs-settings-white.png)
+
+</details>
+
+## 🎨 Темы
+
+<details>
+<summary>Показать скриншоты</summary>
+
+**AMOLED**
+
+![AMOLED](docs/screenshots/nh-rs-settings-amoled.png)
+
+**Сепия**
+
+![Сепия](docs/screenshots/nh-rs-settings-sepia.png)
+
+**Полночь**
+
+![Полночь](docs/screenshots/nh-rs-settings-midnight.png)
+
+**Сакура**
+
+![Сакура](docs/screenshots/nh-rs-settings-sakura.png)
+
+**Матча**
+
+![Матча](docs/screenshots/nh-rs-settings-matcha.png)
 
 </details>
 

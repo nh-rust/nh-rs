@@ -93,6 +93,7 @@ pub struct ReaderView {
     /// RTL-режим (этап 8b): в постраничном режиме разворачивает порядок
     /// кнопок навигации.
     rtl: bool,
+    page_tint_enabled: bool,
     save_notice: Option<SaveNotice>,
 }
 
@@ -139,6 +140,7 @@ impl ReaderView {
             back: false,
             mode,
             rtl,
+            page_tint_enabled: crate::settings::Settings::load().page_tint_enabled,
             save_notice: None,
         };
         view.setup_scroll_handler(cx);
@@ -517,15 +519,26 @@ impl ReaderView {
         let palette = current_palette(cx);
 
         if let Some(decoded) = self.pages.get(&ix).cloned() {
+            let tint = current_palette(cx).page_tint;
+            let tint_enabled = self.page_tint_enabled;
             return div()
+                .bg(current_palette(cx).reader_bg)
                 .size_full()
                 .flex()
                 .items_center()
                 .justify_center()
                 .child(
-                    img(decoded.image.clone())
+                    div()
+                        .relative()
                         .size_full()
-                        .object_fit(ObjectFit::Contain),
+                        .child(
+                            img(decoded.image.clone())
+                                .size_full()
+                                .object_fit(ObjectFit::Contain),
+                        )
+                        .when(tint_enabled, |el| {
+                            el.child(div().absolute().inset_0().bg(tint.opacity(0.08)))
+                        }),
                 )
                 .into_any_element();
         }
@@ -623,15 +636,34 @@ fn render_page(
     };
 
     match content {
-        PageContent::Image(decoded) => div()
-            .h(height)
-            .w_full()
-            .child(
-                img(decoded.image.clone())
-                    .size_full()
-                    .object_fit(ObjectFit::Contain),
-            )
-            .into_any_element(),
+        PageContent::Image(decoded) => {
+            let tint_enabled = weak
+                .read_with(cx, |view, _| view.page_tint_enabled)
+                .unwrap_or(false);
+            div()
+                .h(height)
+                .w_full()
+                .bg(current_palette(cx).reader_bg)
+                .child(
+                    div()
+                        .relative()
+                        .size_full()
+                        .child(
+                            img(decoded.image.clone())
+                                .size_full()
+                                .object_fit(ObjectFit::Contain),
+                        )
+                        .when(tint_enabled, |el| {
+                            el.child(
+                                div()
+                                    .absolute()
+                                    .inset_0()
+                                    .bg(current_palette(cx).page_tint.opacity(0.08)),
+                            )
+                        }),
+                )
+                .into_any_element()
+        }
         PageContent::Error(message) => {
             let palette = current_palette(cx);
             let retry_weak = weak.clone();

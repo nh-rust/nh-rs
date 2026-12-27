@@ -125,7 +125,12 @@ fn english(text: &str) -> Option<&'static str> {
         "Выйти" => "Log out",
         "Светлая" => "Light",
         "Тёмная" => "Dark",
+        "Сепия" => "Sepia",
+        "Полночь" => "Midnight",
+        "Сакура" => "Sakura",
+        "Матча" => "Matcha",
         "Тема оформления:" => "Theme:",
+        "Оттенок страницы в читалке" => "Tint reader pages",
         "Масштаб интерфейса:" => "Interface scale:",
         "Анимации интерфейса:" => "Interface animations:",
         "Плавные переходы между экранами и в боковой панели" => {

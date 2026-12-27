@@ -48,6 +48,16 @@ pub struct Palette {
     pub error: Hsla,
     /// Успешные действия.
     pub success: Hsla,
+    /// Цвет содержимого на акцентной кнопке.
+    pub on_accent: Hsla,
+    /// Фон боковой панели.
+    pub sidebar: Hsla,
+    /// Фон активного пункта боковой панели.
+    pub active_item_bg: Hsla,
+    /// Фон области вокруг страниц ридера.
+    pub reader_bg: Hsla,
+    /// Мягкий оттенок для страницы ридера.
+    pub page_tint: Hsla,
 }
 
 impl Palette {
@@ -65,6 +75,11 @@ impl Palette {
             accent_muted: hsl(0x7A1F35),
             error: hsl(0xFF4D4D),
             success: hsl(0x3DDC97),
+            on_accent: hsl(0xFFFFFF),
+            sidebar: hsl(0x1E1E1E),
+            active_item_bg: hsl(0x7A1F35),
+            reader_bg: hsl(0x121212),
+            page_tint: hsl(0xFFFFFF),
         }
     }
 
@@ -83,6 +98,85 @@ impl Palette {
             accent_muted: hsl(0xFCE4EC),
             error: hsl(0xD32F2F),
             success: hsl(0x2E7D32),
+            on_accent: hsl(0xFFFFFF),
+            sidebar: hsl(0xF7F7F8),
+            active_item_bg: hsl(0xFCE4EC),
+            reader_bg: hsl(0xFFFFFF),
+            page_tint: hsl(0xFFFFFF),
+        }
+    }
+
+    /// Палитра одной из пяти дополнительных тем из `docs/THEMES.md`.
+    pub fn themed(setting: ThemeSetting) -> Self {
+        let colors = match setting {
+            ThemeSetting::Amoled => [
+                0x000000, 0x0A0A0B, 0x151517, 0x2A2A2E, 0xCFCFD4, 0x8E8E96, 0xFF5478, 0x14000A,
+                0x3A0F1C, 0x000000, 0xD6D6D6, 0x7BD88F,
+            ],
+            ThemeSetting::Sepia => [
+                0xF1E6CE, 0xE8DABB, 0xF8F0DC, 0xCDBB96, 0x3B2E1E, 0x6B573C, 0x92381F, 0xFFF8EA,
+                0xDCC69C, 0xE6D8B6, 0xF3E7C9, 0x2F6330,
+            ],
+            ThemeSetting::Midnight => [
+                0x101728, 0x172038, 0x1F2A47, 0x34426A, 0xDDE4F6, 0x97A4C6, 0x82AAFF, 0x0A1124,
+                0x2A3A66, 0x0B101D, 0xDADDE6, 0x7BD88F,
+            ],
+            ThemeSetting::Sakura => [
+                0xFFF5F7, 0xFCE5EC, 0xFFFFFF, 0xEFC4D1, 0x3B1D29, 0x7C5263, 0xB51F59, 0xFFFFFF,
+                0xF8CCDA, 0xFBE9EE, 0xFFF9FA, 0x2E7031,
+            ],
+            ThemeSetting::Matcha => [
+                0x171F1A, 0x1F2922, 0x28342B, 0x3E4E42, 0xDEE6D7, 0x9DAD98, 0xADCD6E, 0x15200C,
+                0x37492F, 0x111813, 0xDDDCCB, 0x7BD88F,
+            ],
+            _ => return Self::for_setting(setting),
+        };
+        let [
+            bg,
+            sidebar,
+            card,
+            border,
+            text,
+            muted,
+            accent,
+            on_accent,
+            active,
+            reader,
+            tint,
+            success,
+        ] = colors;
+        Self {
+            background: hsl(bg),
+            surface: hsl(card),
+            elevated: hsl(sidebar),
+            border: hsl(border),
+            text: hsl(text),
+            text_secondary: hsl(muted),
+            accent: hsl(accent),
+            accent_hover: hsl(match setting {
+                ThemeSetting::Amoled => 0xFFB3C2,
+                ThemeSetting::Sepia => 0xD56B48,
+                ThemeSetting::Midnight => 0xC2D4FF,
+                ThemeSetting::Sakura => 0xF06A9C,
+                ThemeSetting::Matcha => 0xD7F29A,
+                _ => accent,
+            }),
+            accent_muted: hsl(active),
+            error: hsl(0xFF4D4D),
+            success: hsl(success),
+            on_accent: hsl(on_accent),
+            sidebar: hsl(sidebar),
+            active_item_bg: hsl(active),
+            reader_bg: hsl(reader),
+            page_tint: hsl(tint),
+        }
+    }
+
+    /// Возвращает палитру для любой настройки.
+    pub fn selected(setting: ThemeSetting) -> Self {
+        match setting {
+            ThemeSetting::Dark | ThemeSetting::Light => Self::for_setting(setting),
+            _ => Self::themed(setting),
         }
     }
 
@@ -91,6 +185,7 @@ impl Palette {
         match theme {
             ThemeSetting::Dark => Self::dark(),
             ThemeSetting::Light => Self::light(),
+            other => Self::themed(other),
         }
     }
 }
@@ -165,9 +260,9 @@ pub fn set_palette(palette: Palette, cx: &mut App) {
         c.border = palette.border;
         c.input = palette.border;
         c.primary = palette.accent;
-        c.primary_hover = palette.accent_hover;
+        c.primary_hover = hover_color(palette.accent, palette.text);
         c.primary_active = palette.accent;
-        c.primary_foreground = Palette::light().background;
+        c.primary_foreground = palette.on_accent;
         c.link = palette.accent;
         c.link_hover = palette.accent_hover;
         c.link_active = palette.accent;
@@ -177,15 +272,25 @@ pub fn set_palette(palette: Palette, cx: &mut App) {
         c.accent_foreground = palette.text;
         c.secondary = palette.surface;
         c.secondary_foreground = palette.text;
-        c.secondary_hover = palette.elevated;
+        c.secondary_hover = hover_color(palette.surface, palette.text);
         c.secondary_active = palette.accent_muted;
         c.popover = palette.elevated;
         c.popover_foreground = palette.text;
         c.danger = palette.error;
         c.success = palette.success;
+        c.sidebar = palette.sidebar;
         c.scrollbar_thumb = palette.border;
         c.scrollbar_thumb_hover = palette.text_secondary;
     });
+}
+
+fn hover_color(base: Hsla, text: Hsla) -> Hsla {
+    Hsla {
+        h: base.h + (text.h - base.h) * 0.08,
+        s: base.s + (text.s - base.s) * 0.08,
+        l: base.l + (text.l - base.l) * 0.08,
+        a: base.a + (text.a - base.a) * 0.08,
+    }
 }
 
 #[cfg(test)]
@@ -257,6 +362,30 @@ mod tests {
         assert_ne!(Palette::dark(), Palette::light());
         assert_eq!(Palette::for_setting(ThemeSetting::Dark), Palette::dark());
         assert_eq!(Palette::for_setting(ThemeSetting::Light), Palette::light());
+    }
+
+    #[test]
+    fn extra_theme_tokens_match_spec() {
+        let cases = [
+            (ThemeSetting::Amoled, 0x000000, 0xFF5478, 0x14000A, 0xD6D6D6),
+            (ThemeSetting::Sepia, 0xF1E6CE, 0x92381F, 0xFFF8EA, 0xF3E7C9),
+            (
+                ThemeSetting::Midnight,
+                0x101728,
+                0x82AAFF,
+                0x0A1124,
+                0xDADDE6,
+            ),
+            (ThemeSetting::Sakura, 0xFFF5F7, 0xB51F59, 0xFFFFFF, 0xFFF9FA),
+            (ThemeSetting::Matcha, 0x171F1A, 0xADCD6E, 0x15200C, 0xDDDCCB),
+        ];
+        for (setting, bg, accent, on_accent, tint) in cases {
+            let palette = Palette::selected(setting);
+            assert_hex(palette.background, bg);
+            assert_hex(palette.accent, accent);
+            assert_hex(palette.on_accent, on_accent);
+            assert_hex(palette.page_tint, tint);
+        }
     }
 }
 

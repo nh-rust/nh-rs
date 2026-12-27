@@ -10,7 +10,7 @@
 ![GPUI](https://img.shields.io/badge/GUI-GPUI-5B8DEF?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-lightgrey?style=for-the-badge)
 ![API](https://img.shields.io/badge/API-nhentai%20v2-ED2553?style=for-the-badge)
-![Version](https://img.shields.io/badge/Version-v1.5.0-success?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-v1.5.1-success?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 ![Audience](https://img.shields.io/badge/Service%20content-18%2B-critical?style=for-the-badge)
 
@@ -36,7 +36,8 @@
 - **Tags and following tables:** up to five columns; all tags on the current page are available by scrolling, while following shows up to 30 records per page. Tag sorting by name or popularity is saved separately for each tab.
 - **Import and export:** bookmarks and followed artists/groups are stored as JSON and can be imported without duplicates.
 - **Offline and export:** read downloaded works offline and save galleries as CBZ archives.
-- **Settings:** dark and light themes, key management, and separate cleanup for the image cache and offline copies.
+- **Appearance:** seven themes with color previews and an optional tint for reader pages.
+- **Settings:** key management and separate cleanup for the image cache and offline copies.
 - **Interface language:** Russian, English or automatic system-language selection; the built-in interface is 100% translated into English.
 - **Security:** the API key is stored in the system keyring; Linux also has the encrypted-file fallback described in the security guide.
 - **Updates:** check GitHub Releases, read the built-in changelog and install verified updates for AppImage and marked portable ZIP files.
@@ -56,7 +57,7 @@ To interactively install the latest Linux release (DEB, AppImage, ZIP or Flatpak
 
 ## 🚀 Project status
 
-The source version is **1.5.0**. See the [changelog](CHANGELOG_EN.md#150---2026-12-27) for changes and the [releases page](https://github.com/nh-rust/nh-rs/releases) for published packages.
+The source version is **1.5.1**. See the [changelog](CHANGELOG_EN.md#151---2026-12-27) for changes and the [releases page](https://github.com/nh-rust/nh-rs/releases) for published packages.
 
 - [What's new](CHANGELOG_EN.md)
 - [Report a problem](https://github.com/nh-rust/nh-rs/issues)
@@ -109,6 +110,33 @@ The source version is **1.5.0**. See the [changelog](CHANGELOG_EN.md#150---2026-
 **Settings**
 
 ![nh-rs settings](docs/screenshots/nh-rs-settings-white.png)
+
+</details>
+
+## 🎨 Themes
+
+<details>
+<summary>Show screenshots</summary>
+
+**AMOLED**
+
+![AMOLED](docs/screenshots/nh-rs-settings-amoled.png)
+
+**Sepia**
+
+![Sepia](docs/screenshots/nh-rs-settings-sepia.png)
+
+**Midnight**
+
+![Midnight](docs/screenshots/nh-rs-settings-midnight.png)
+
+**Sakura**
+
+![Sakura](docs/screenshots/nh-rs-settings-sakura.png)
+
+**Matcha**
+
+![Matcha](docs/screenshots/nh-rs-settings-matcha.png)
 
 </details>
 

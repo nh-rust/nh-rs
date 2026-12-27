@@ -152,14 +152,14 @@
 
 ### Verified API basis
 
-| Endpoint | Parameters | Response | Limits |
-| --- | --- | --- | --- |
-| `GET /tags/{type}` | `type` ∈ artist, category, character, group, language, parody, tag; sort, page, per_page (default 120) | `{result: Tag[], num_pages, per_page, total}` | 15/min anonymous, 30/min with key |
-| `GET /tags/{type}/{slug}` | — | one `Tag` | 15/min |
-| `GET /tags/ids` | `ids=1,2,…` up to 100 | flat tag list | 15/min |
-| `POST /tags/search` | body `{query, type, limit}` (about 24) | flat autocomplete list | 30/min |
-| `GET /galleries/tagged` | numeric `tag_id`, sort, page, per_page ≤ 100 | `Pagination<GalleryListItem>`, `total` may be null | 15/min anonymous |
-| `GET /search` | query, sort, page; always 25/page | `Pagination<GalleryListItem>` | 10/min anonymous, 20/min with key |
+| Endpoint                  | Parameters                                                                                             | Response                                           | Limits                            |
+| ------------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------- | --------------------------------- |
+| `GET /tags/{type}`        | `type` ∈ artist, category, character, group, language, parody, tag; sort, page, per_page (default 120) | `{result: Tag[], num_pages, per_page, total}`      | 15/min anonymous, 30/min with key |
+| `GET /tags/{type}/{slug}` | —                                                                                                      | one `Tag`                                          | 15/min                            |
+| `GET /tags/ids`           | `ids=1,2,…` up to 100                                                                                  | flat tag list                                      | 15/min                            |
+| `POST /tags/search`       | body `{query, type, limit}` (about 24)                                                                 | flat autocomplete list                             | 30/min                            |
+| `GET /galleries/tagged`   | numeric `tag_id`, sort, page, per_page ≤ 100                                                           | `Pagination<GalleryListItem>`, `total` may be null | 15/min anonymous                  |
+| `GET /search`             | query, sort, page; always 25/page                                                                      | `Pagination<GalleryListItem>`                      | 10/min anonymous, 20/min with key |
 
 The `Tag` model in `src/api/models.rs` matches live responses (`id`, `type`, `name`, `slug`, optional `url`, `count`, optional `description`). Search syntax verified by the reference client includes keywords, quoted exact phrases, `-word`, `-"phrase"`, `-artist:name`, `artist:name`, `language:english`, `tag:"big breasts"`, `pages:>10`, `favorites:>=100`, `uploaded:<7d` and `uploaded:>1m`.
 
@@ -405,3 +405,9 @@ The stage is split into substages, each with its own commit and tag (§12).
 **Definition of done:** language changes immediately and persists; documentation and instructions are updated; the UI translation and documentation are explicitly marked AI-assisted.
 
 **Decision:** read the system locale through `sys-locale`; choose Russian only for `ru`, English otherwise. Translate static keys through `ui::i18n`, and provide complete format strings for both languages through `tr_format!`. English documentation is marked AI-assisted.
+
+## Version 1.5.1 — appearance themes
+
+- [x] Add five themes from the [specification](THEMES.md) and persist the selection.
+- [x] Add round accent and background previews and a reader page-tint toggle.
+- [x] Prepare package metadata, documentation, changelog and screenshots.

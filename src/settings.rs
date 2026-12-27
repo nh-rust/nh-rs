@@ -25,10 +25,7 @@ pub enum SecretBackend {
     Session,
 }
 
-/// Тема оформления (§9 `AGENTS.md`).
-///
-/// Выбор записывается в `settings.toml` (это несекретно). «Системной» темы нет:
-/// `ThemeMode` в gpui-component содержит только Light/Dark.
+/// Тема оформления приложения. Выбор записывается в `settings.toml`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ThemeSetting {
@@ -37,6 +34,16 @@ pub enum ThemeSetting {
     Dark,
     /// Светлая тема (§9): фон `#FFFFFF`, акцент `#D81B60`.
     Light,
+    /// Чёрная тема для OLED-дисплеев.
+    Amoled,
+    /// Тёплая светлая тема.
+    Sepia,
+    /// Тёмная синяя тема.
+    Midnight,
+    /// Светлая розовая тема.
+    Sakura,
+    /// Приглушённая тёмная зелёная тема.
+    Matcha,
 }
 
 /// Язык интерфейса. `System` использует язык ОС и откатывается к English,
@@ -205,6 +212,8 @@ pub struct Settings {
     pub secret_backend: SecretBackend,
     /// Тема оформления (§9).
     pub theme: ThemeSetting,
+    /// Накладывать мягкий оттенок темы на изображения страниц в ридере.
+    pub page_tint_enabled: bool,
     /// Язык интерфейса: системный, русский или английский.
     pub language: LanguageSetting,
     /// Масштаб интерфейса (100/125/150%).
@@ -236,6 +245,7 @@ impl Default for Settings {
         Self {
             secret_backend: SecretBackend::default(),
             theme: ThemeSetting::default(),
+            page_tint_enabled: true,
             language: LanguageSetting::default(),
             ui_scale: UiScale::default(),
             filters: Filters::default(),
@@ -426,6 +436,7 @@ mod tests {
         let settings = Settings {
             secret_backend: SecretBackend::Session,
             theme: ThemeSetting::Light,
+            page_tint_enabled: true,
             language: LanguageSetting::English,
             ui_scale: UiScale::Percent125,
             filters: Filters::default(),

@@ -874,7 +874,7 @@ impl AppView {
         settings.theme = setting;
         let notice = SaveNotice::from_result(settings.save());
         gpui_component::Theme::change(theme_mode(setting), None, cx);
-        set_palette(Palette::for_setting(setting), cx);
+        set_palette(Palette::selected(setting), cx);
         ui::scale::refresh_theme(cx);
         cx.notify();
         notice
@@ -991,7 +991,12 @@ fn effective_backend(backend: SecretBackend) -> SecretBackend {
 fn theme_mode(setting: ThemeSetting) -> gpui_component::ThemeMode {
     match setting {
         ThemeSetting::Dark => gpui_component::ThemeMode::Dark,
-        ThemeSetting::Light => gpui_component::ThemeMode::Light,
+        ThemeSetting::Sepia | ThemeSetting::Sakura | ThemeSetting::Light => {
+            gpui_component::ThemeMode::Light
+        }
+        ThemeSetting::Amoled | ThemeSetting::Midnight | ThemeSetting::Matcha => {
+            gpui_component::ThemeMode::Dark
+        }
     }
 }
 
@@ -1243,7 +1248,7 @@ fn main() {
             i18n::set_language(settings.language);
             gpui_component::Theme::change(theme_mode(settings.theme), None, cx);
             cx.set_reduce_motion(!settings.animations_enabled);
-            set_palette(Palette::for_setting(settings.theme), cx);
+            set_palette(Palette::selected(settings.theme), cx);
             ui::scale::apply(settings.ui_scale, cx);
             let mut initial = size(px(1340.), px(860.));
             if let Some(display) = cx.primary_display() {

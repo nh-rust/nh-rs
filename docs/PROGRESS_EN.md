@@ -2,32 +2,37 @@
 
 [Русская версия](PROGRESS.md)
 
-**Current source version:** 1.5.0 · release documentation is ready
+**Current source version:** 1.5.1 · ready to build
 **Updated:** 2026-12-27
 
-| Stage | Name | Status | Tag | Date |
-| --- | --- | --- | --- | --- |
-| 0 | Bootstrap | ✅ | `stage-0` | 2026-12-21 |
-| 1 | Spike | ✅ | `stage-1` | 2026-12-21 |
-| 2 | Secrets and onboarding | ✅ | `stage-2` | 2026-12-21 |
-| 3 | Mock application skeleton | ✅ | `stage-3` | 2026-12-21 |
-| 4 | Real API | ✅ | `stage-4` | 2026-12-21 |
-| 5 | Reader and image cache | ✅ | `stage-5` | 2026-12-21 |
-| 6 | Settings and core polish | ✅ | `stage-6` | 2026-12-21 |
-| 7 | Tags, artists, groups and filters | ✅ | `stage-7a`, `stage-7b`, `stage-7` | 2026-12-21 |
-| 8 | Bookmarks and reading modes | ✅ | `stage-8a`, `stage-8b`, `stage-8` | 2026-12-21 |
-| 9 | Export and following | ✅ | `stage-9a`, `stage-9b`, `stage-9` | 2026-12-21 |
-| 10 | Release | ✅ | `stage-10`, `v0.1.0` | 2026-12-21 |
-| 1.5 | Localization and documentation | ✅ | — | 2026-12-27 |
+| Stage | Name                              | Status | Tag                               | Date       |
+| ----- | --------------------------------- | ------ | --------------------------------- | ---------- |
+| 0     | Bootstrap                         | ✅      | `stage-0`                         | 2026-12-21 |
+| 1     | Spike                             | ✅      | `stage-1`                         | 2026-12-21 |
+| 2     | Secrets and onboarding            | ✅      | `stage-2`                         | 2026-12-21 |
+| 3     | Mock application skeleton         | ✅      | `stage-3`                         | 2026-12-21 |
+| 4     | Real API                          | ✅      | `stage-4`                         | 2026-12-21 |
+| 5     | Reader and image cache            | ✅      | `stage-5`                         | 2026-12-21 |
+| 6     | Settings and core polish          | ✅      | `stage-6`                         | 2026-12-21 |
+| 7     | Tags, artists, groups and filters | ✅      | `stage-7a`, `stage-7b`, `stage-7` | 2026-12-21 |
+| 8     | Bookmarks and reading modes       | ✅      | `stage-8a`, `stage-8b`, `stage-8` | 2026-12-21 |
+| 9     | Export and following              | ✅      | `stage-9a`, `stage-9b`, `stage-9` | 2026-12-21 |
+| 10    | Release                           | ✅      | `stage-10`, `v0.1.0`              | 2026-12-21 |
+| 1.5   | Localization and documentation    | ✅      | —                                 | 2026-12-27 |
+| 1.5.1 | Appearance themes and release     | 🟡      | —                                 | 2026-12-27 |
 
 Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
+
+## Version 1.5.1 (2026-12-27)
+
+- **Implemented:** five themes, round accent and background previews, and a reader page-tint toggle. Both READMEs include screenshots of the new themes. Cargo, package metadata and bilingual documentation use the same version.
+- **Development checks:** Clippy, 168 tests and a debug build passed before the version bump. All seven previews and switching to the light theme were checked on Linux/XWayland with mock data. 
 
 ## Version 1.5.0 (2026-12-27)
 
 - **Implemented:** updated the version to 1.5.0; added language selection, complete English UI localization, English documentation, README screenshot guidance and bilingual contribution guides.
 - **Translation note:** the English interface and documents were prepared with AI assistance and may contain errors.
 - **Development checks:** formatting, Clippy, 167 tests, Linux debug build, rustdoc and `git diff --check` passed; no duplicate GPUI versions. On Linux/XWayland with mock data, checked first launch, invalid-key message, language switching and persistence, and return to the entered query.
-- **Release:** packages remain to be built by following [BUILD_EN.md](../BUILD_EN.md).
 
 ## Stage log
 

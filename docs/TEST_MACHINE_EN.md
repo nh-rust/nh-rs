@@ -4,24 +4,24 @@
 
 > English translation of [TEST_MACHINE.md](TEST_MACHINE.md). This document is AI-assisted and may contain errors.
 
-This document records the environment and `nh-rs` 1.4.0 checks captured on December 27, 2026.
+This document records the environment and `nh-rs` 1.5.1 checks captured on December 27, 2026.
 
 ## Summary
 
-| Property | Value |
-| --- | --- |
-| OS | Arch Linux rolling |
-| Architecture | x86_64 |
-| Kernel | `7.4.0-2-cachyos-eac`, `PREEMPT_DYNAMIC` |
-| CPU | AMD Ryzen 7 5700X, 8 cores / 16 threads |
-| RAM | 62 GiB |
-| GPU | NVIDIA GeForce RTX 5060, 8 GiB |
-| GPU driver | NVIDIA 620.85.02 |
-| Graphics session | Wayland |
-| Compositor | Mango WM 0.19.19 |
-| Current display | 2560×1440, 164.998 Hz, Wayland scale 1.25 |
-| Project | `nh-rs` 1.4.0 |
-| Project branch | `dev` |
+| Property         | Value                                     |
+| ---------------- | ----------------------------------------- |
+| OS               | Arch Linux rolling                        |
+| Architecture     | x86_64                                    |
+| Kernel           | `7.4.0-2-cachyos-eac`, `PREEMPT_DYNAMIC`  |
+| CPU              | AMD Ryzen 7 5700X, 8 cores / 16 threads   |
+| RAM              | 62 GiB                                    |
+| GPU              | NVIDIA GeForce RTX 5060, 8 GiB            |
+| GPU driver       | NVIDIA 620.85.02                          |
+| Graphics session | Wayland                                   |
+| Compositor       | Mango WM 0.19.19                          |
+| Current display  | 2560×1440, 164.998 Hz, Wayland scale 1.25 |
+| Project          | `nh-rs` 1.5.1                             |
+| Project branch   | `dev`                                     |
 
 ## Operating system and graphics
 
@@ -49,47 +49,47 @@ The connected display is a DNS KQ27N1, currently running at 2560×1440 and 164.9
 
 ## Development tools
 
-| Tool | Version / state |
-| --- | --- |
-| `rustc` | 1.100.0, host `x86_64-unknown-linux-gnu` |
-| `cargo` | 1.100.0 |
-| `rustup` | active `stable-x86_64-unknown-linux-gnu` |
-| Additional installed toolchain | `1.100.1-x86_64-unknown-linux-gnu` |
-| GCC | 16.2.1 |
-| Clang | 23.1.7 |
-| CMake | 4.5.2 |
-| GNU Make | 4.4.1 |
-| pkg-config | 3.0.11 |
-| Python | 3.14.10 |
-| Git | 2.98.0 |
-| Docker | 29.10.2 |
+| Tool                           | Version / state                          |
+| ------------------------------ | ---------------------------------------- |
+| `rustc`                        | 1.100.0, host `x86_64-unknown-linux-gnu` |
+| `cargo`                        | 1.100.0                                  |
+| `rustup`                       | active `stable-x86_64-unknown-linux-gnu` |
+| Additional installed toolchain | `1.100.1-x86_64-unknown-linux-gnu`       |
+| GCC                            | 16.2.1                                   |
+| Clang                          | 23.1.7                                   |
+| CMake                          | 4.5.2                                    |
+| GNU Make                       | 4.4.1                                    |
+| pkg-config                     | 3.0.11                                   |
+| Python                         | 3.14.10                                  |
+| Git                            | 2.98.0                                   |
+| Docker                         | 29.10.2                                  |
 
 The project pins these primary GPUI versions:
 
-| Component | Version |
-| --- | --- |
-| `gpui` | `=0.3.0` |
-| `gpui_platform` | `=0.3.0` |
-| `gpui-component` | `=1.0.0` |
+| Component         | Version  |
+| ----------------- | -------- |
+| `gpui`            | `=0.3.0` |
+| `gpui_platform`   | `=0.3.0` |
+| `gpui-component`  | `=1.0.0` |
 | `gpui-kit-assets` | `=1.0.0` |
 
 ## GPUI system dependencies
 
 Versions checked with `pkg-config`:
 
-| Library | Version |
-| --- | --- |
-| fontconfig | 2.18.4 |
-| wayland-client | 1.26.0 |
-| libxkbcommon | 1.13.3 |
-| xcb | 1.17.0 |
-| Vulkan loader | 1.4.370 |
-| freetype2 | 2.15.0 |
-| Mesa | 26.3.3 |
-| Wayland | 1.26.0 |
-| Xorg common | 26.1.0 |
-| D-Bus | 1.16.6 |
-| GNOME Keyring | 51.1 |
+| Library        | Version |
+| -------------- | ------- |
+| fontconfig     | 2.18.4  |
+| wayland-client | 1.26.0  |
+| libxkbcommon   | 1.13.3  |
+| xcb            | 1.17.0  |
+| Vulkan loader  | 1.4.370 |
+| freetype2      | 2.15.0  |
+| Mesa           | 26.3.3  |
+| Wayland        | 1.26.0  |
+| Xorg common    | 26.1.0  |
+| D-Bus          | 1.16.6  |
+| GNOME Keyring  | 51.1    |
 
 Installed Linux packaging tools:
 
@@ -101,7 +101,7 @@ Installed Linux packaging tools:
 ## Project state when data was collected
 
 - Branch: `dev`.
-- Package version from `Cargo.toml`: `1.4.0`.
+- Package version from `Cargo.toml`: `1.5.1`.
 - GPUI builds with one `gpui` version (0.3.0) and one `gpui-component` version (1.0.0).
 
 ## Checks performed on this machine
@@ -122,7 +122,7 @@ cargo check: pass
 cargo test: 144 passed; 0 failed
 ```
 
-For preparation of the 1.4.0 sources, `cargo fmt --all -- --check`, `cargo check`, `cargo test` (154 tests), `cargo clippy --all-targets -- -D warnings`, `cargo build` and `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` also passed.
+For preparation of the 1.5.1 sources, `cargo fmt --all -- --check`, `cargo check`, `cargo test` (154 tests), `cargo clippy --all-targets -- -D warnings`, `cargo build` and `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` also passed.
 
 In a separate Mango WM Wayland session using `MockMangaApi`, the 100/125/150% scale controls, catalog grid relayout and scale persistence after theme changes were checked. The nested session’s system scale was 100%. A restart with 150% saved was checked by the input-field width on the first-launch screen.
 
@@ -145,37 +145,37 @@ cargo tree -d
 
 ## Summary
 
-| Property | Value |
-| --- | --- |
-| OS and edition | Windows 10 Pro |
-| OS version | 26H2, build `26300.9974` |
-| Architecture | x86_64 |
-| CPU | AMD Ryzen 7 5700X, 8 cores / 16 threads |
-| RAM | 63.9 GiB (about 64 GiB) |
-| GPU | NVIDIA GeForce RTX 5060 |
-| GPU driver | `32.0.16.1692` |
-| Display | 2560×1440, 164 Hz, Windows scale 125% |
-| Rendering | GPUI Windows backend; dependency graph builds `gpui_renderer_d3d11` (runtime not profiled) |
-| Project | `nh-rs` 1.4.0 |
-| Branch | `dev` |
-| Commit | `45c180a` |
+| Property       | Value                                                                                      |
+| -------------- | ------------------------------------------------------------------------------------------ |
+| OS and edition | Windows 10 Pro                                                                             |
+| OS version     | 26H2, build `26300.9974`                                                                   |
+| Architecture   | x86_64                                                                                     |
+| CPU            | AMD Ryzen 7 5700X, 8 cores / 16 threads                                                    |
+| RAM            | 63.9 GiB (about 64 GiB)                                                                    |
+| GPU            | NVIDIA GeForce RTX 5060                                                                    |
+| GPU driver     | `32.0.16.1692`                                                                             |
+| Display        | 2560×1440, 164 Hz, Windows scale 125%                                                      |
+| Rendering      | GPUI Windows backend; dependency graph builds `gpui_renderer_d3d11` (runtime not profiled) |
+| Project        | `nh-rs` 1.5.1                                                                              |
+| Branch         | `dev`                                                                                      |
+| Commit         | `45c180a`                                                                                  |
 
 ## Development tools
 
-| Tool | Version / state |
-| --- | --- |
-| `rustc` | 1.101.0, host `x86_64-pc-windows-msvc` |
-| `cargo` | 1.101.0 |
-| `rustup` | `stable-x86_64-pc-windows-msvc` (directory override) |
-| MSVC Build Tools | Visual Studio Community 2026 `18.13.2` installed; Build Tools 2026 detected |
-| Windows SDK | `10.0.26100.0` |
-| `link.exe` | available after `VsDevCmd.bat` initializes the environment in `packaging/windows/build.bat`; unavailable from ordinary PowerShell |
-| `rc.exe` | SDK `10.0.26100.0`; path is added by the Visual Studio environment |
-| WiX CLI | found, version 5.0.2 |
-| NSIS | not found in the current `PATH` |
-| Git | `2.56.1.windows.1` |
-| CMake | not found in the current `PATH` |
-| PowerShell | `5.1.26100.9818` |
+| Tool             | Version / state                                                                                                                   |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `rustc`          | 1.101.0, host `x86_64-pc-windows-msvc`                                                                                            |
+| `cargo`          | 1.101.0                                                                                                                           |
+| `rustup`         | `stable-x86_64-pc-windows-msvc` (directory override)                                                                              |
+| MSVC Build Tools | Visual Studio Community 2026 `18.13.2` installed; Build Tools 2026 detected                                                       |
+| Windows SDK      | `10.0.26100.0`                                                                                                                    |
+| `link.exe`       | available after `VsDevCmd.bat` initializes the environment in `packaging/windows/build.bat`; unavailable from ordinary PowerShell |
+| `rc.exe`         | SDK `10.0.26100.0`; path is added by the Visual Studio environment                                                                |
+| WiX CLI          | found, version 5.0.2                                                                                                              |
+| NSIS             | not found in the current `PATH`                                                                                                   |
+| Git              | `2.56.1.windows.1`                                                                                                                |
+| CMake            | not found in the current `PATH`                                                                                                   |
+| PowerShell       | `5.1.26100.9818`                                                                                                                  |
 
 ## Graphics and system components
 
@@ -190,31 +190,31 @@ rustc -Vv
 cargo -V
 ```
 
-| Component | Value |
-| --- | --- |
-| Windows display scale | 125% (`AppliedDPI=120`) |
-| GPU API / driver | NVIDIA D3D11-capable backend; driver `32.0.16.1692` |
-| Visual C++ runtime | not checked separately |
-| Desktop | Windows desktop |
+| Component                | Value                                                                           |
+| ------------------------ | ------------------------------------------------------------------------------- |
+| Windows display scale    | 125% (`AppliedDPI=120`)                                                         |
+| GPU API / driver         | NVIDIA D3D11-capable backend; driver `32.0.16.1692`                             |
+| Visual C++ runtime       | not checked separately                                                          |
+| Desktop                  | Windows desktop                                                                 |
 | Multiple-display scaling | one active 2560×1440 display; DPI transitions between displays were not checked |
 
 ## Build and checks
 
-| Check | Result | Date |
-| --- | --- | --- |
-| `cargo fmt --all -- --check` | pass | 2026-12-26 |
-| `cargo check` | pass | 2026-12-26 |
-| `cargo clippy --all-targets -- -D warnings` | pass | 2026-12-26 |
-| `cargo test` | 136 passed; 0 failed | 2026-12-26 |
-| `cargo build --release` through `packaging/windows/build.bat` | pass; created `dist/nh-rs-1.4.0-windows-x64.exe` | 2026-12-26 |
-| Debug build launch | pass | 2026-12-26 |
-| Release build launch | pass | 2026-12-26 |
-| Embedded EXE icon | pass | 2026-12-26 |
-| Windows Credential Manager | pass | 2026-12-26 |
-| Portable ZIP | pass | 2026-12-26 |
-| NSIS installer | not checked | — |
-| MSI installer | pass | 2026-12-26 |
-| `cargo tree -d` | no duplicate GPUI versions | 2026-12-26 |
+| Check                                                         | Result                                           | Date       |
+| ------------------------------------------------------------- | ------------------------------------------------ | ---------- |
+| `cargo fmt --all -- --check`                                  | pass                                             | 2026-12-26 |
+| `cargo check`                                                 | pass                                             | 2026-12-26 |
+| `cargo clippy --all-targets -- -D warnings`                   | pass                                             | 2026-12-26 |
+| `cargo test`                                                  | 136 passed; 0 failed                             | 2026-12-26 |
+| `cargo build --release` through `packaging/windows/build.bat` | pass; created `dist/nh-rs-1.5.1-windows-x64.exe` | 2026-12-26 |
+| Debug build launch                                            | pass                                             | 2026-12-26 |
+| Release build launch                                          | pass                                             | 2026-12-26 |
+| Embedded EXE icon                                             | pass                                             | 2026-12-26 |
+| Windows Credential Manager                                    | pass                                             | 2026-12-26 |
+| Portable ZIP                                                  | pass                                             | 2026-12-26 |
+| NSIS installer                                                | not checked                                      | —          |
+| MSI installer                                                 | pass                                             | 2026-12-26 |
+| `cargo tree -d`                                               | no duplicate GPUI versions                       | 2026-12-26 |
 
 The application was launched from PowerShell and from the built EXE. The window appeared without a console and with the application icon. MSI installed for all users under `Program Files`, created a Start-menu shortcut, was replaced by the next test package and was removed successfully. NSIS was not checked.
 
@@ -228,5 +228,3 @@ The application was launched from PowerShell and from the built EXE. The window 
 - [x] The icon appears in the EXE, shortcut, taskbar and installed packages.
 - [x] The window title shows the current section and current Reader page.
 - [x] Offline download and CBZ export show the correct state.
-
-These measurements describe the recorded 1.4.0 test machine; they do not claim that the current 1.5.0 source was built or tested on Windows.

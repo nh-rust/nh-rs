@@ -237,16 +237,16 @@ impl AppView {
                 })
                 .px(scaled_px(14. - 2. * openness, cx))
                 .text_color(p.text_secondary)
-                .hover(|e| e.bg(p.elevated).text_color(p.text))
+                .hover(|e| e.bg(hover_color(p.elevated, p.text)).text_color(p.text))
                 .when(active, |e| {
-                    e.bg(p.accent_muted)
+                    e.bg(p.active_item_bg)
                         .text_color(p.text)
                         .font_weight(FontWeight::SEMIBOLD)
                 })
                 .child(
                     div()
                         .flex_shrink_0()
-                        .child(icon(glyph, cx).when(active, |i| i.text_color(p.accent_hover))),
+                        .child(icon(glyph, cx).when(active, |i| i.text_color(p.accent))),
                 )
                 .when(label_opacity > 0., |e| {
                     e.child(
@@ -485,13 +485,22 @@ impl AppView {
             .w(width)
             .h_full()
             .flex_shrink_0()
-            .bg(p.surface)
+            .bg(p.sidebar)
             .border_r_1()
             .border_color(p.border)
             .px(outer_padding)
             .py_4()
             .child(brand)
             .child(bar)
+    }
+}
+
+fn hover_color(base: gpui::Hsla, text: gpui::Hsla) -> gpui::Hsla {
+    gpui::Hsla {
+        h: base.h + (text.h - base.h) * 0.08,
+        s: base.s + (text.s - base.s) * 0.08,
+        l: base.l + (text.l - base.l) * 0.08,
+        a: base.a + (text.a - base.a) * 0.08,
     }
 }
 

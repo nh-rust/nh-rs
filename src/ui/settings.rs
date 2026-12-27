@@ -28,7 +28,7 @@ use crate::settings::{
     UiScale,
 };
 use crate::ui::input as input_behavior;
-use crate::ui::theme::current_palette;
+use crate::ui::theme::{Palette, current_palette};
 use gpui_component::Disableable as _;
 use gpui_component::checkbox::Checkbox;
 use std::path::PathBuf;
@@ -348,12 +348,37 @@ impl SettingsView {
         let id = match setting {
             ThemeSetting::Dark => "settings-theme-dark",
             ThemeSetting::Light => "settings-theme-light",
+            ThemeSetting::Amoled => "settings-theme-amoled",
+            ThemeSetting::Sepia => "settings-theme-sepia",
+            ThemeSetting::Midnight => "settings-theme-midnight",
+            ThemeSetting::Sakura => "settings-theme-sakura",
+            ThemeSetting::Matcha => "settings-theme-matcha",
         };
         let label = match setting {
             ThemeSetting::Dark => "Тёмная",
             ThemeSetting::Light => "Светлая",
+            ThemeSetting::Amoled => "AMOLED",
+            ThemeSetting::Sepia => "Сепия",
+            ThemeSetting::Midnight => "Полночь",
+            ThemeSetting::Sakura => "Сакура",
+            ThemeSetting::Matcha => "Матча",
         };
-        let mut button = Button::new(id).label(tr_static(label));
+        let palette = Palette::selected(setting);
+        let label = tr_static(label);
+        let preview = div()
+            .size(scaled_px(18., cx))
+            .flex_shrink_0()
+            .rounded_full()
+            .border_1()
+            .border_color(palette.border)
+            .bg(linear_gradient(
+                90.,
+                linear_color_stop(palette.accent, 0.499),
+                linear_color_stop(palette.background, 0.501),
+            ));
+        let mut button = Button::new(id)
+            .accessibility_label(label)
+            .child(h_flex().items_center().gap_2().child(preview).child(label));
         if self.theme == setting {
             button = button.primary();
         }
@@ -434,9 +459,25 @@ impl Render for SettingsView {
                     .gap_2()
                     .flex_wrap()
                     .child(self.theme_button(ThemeSetting::Dark, cx))
-                    .child(self.theme_button(ThemeSetting::Light, cx)),
+                    .child(self.theme_button(ThemeSetting::Light, cx))
+                    .child(self.theme_button(ThemeSetting::Amoled, cx))
+                    .child(self.theme_button(ThemeSetting::Sepia, cx))
+                    .child(self.theme_button(ThemeSetting::Midnight, cx))
+                    .child(self.theme_button(ThemeSetting::Sakura, cx))
+                    .child(self.theme_button(ThemeSetting::Matcha, cx)),
             )
             .when_some(self.theme_notice, |el, notice| el.child(notice.render(cx)))
+            .child(
+                Checkbox::new("settings-page-tint")
+                    .label(tr("Оттенок страницы в читалке"))
+                    .checked(Settings::load().page_tint_enabled)
+                    .on_click(cx.listener(|_, checked: &bool, _, cx| {
+                        let mut settings = Settings::load();
+                        settings.page_tint_enabled = *checked;
+                        let _ = settings.save();
+                        cx.notify();
+                    })),
+            )
             .child(div().text_sm().mt_2().child(tr("Масштаб интерфейса:")))
             .child(
                 h_flex().w_full().gap_2().flex_wrap().children(
