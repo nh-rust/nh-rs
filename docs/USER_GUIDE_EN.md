@@ -4,13 +4,13 @@
 
 > English translation of [USER_GUIDE.md](USER_GUIDE.md). This document is AI-assisted and may contain errors.
 
-Instructions for version `1.5.1`.
+Instructions for version `1.5.2`.
 
 ## 📦 Installation
 
 `bash packaging/install-linux.sh` interactively installs the latest Linux release as DEB, AppImage, portable ZIP or Flatpak. DEB requires `sudo` and APT; AppImage and ZIP are placed under `~/.local`. After installation, nh-rs appears in the application menu. To uninstall, run `bash packaging/uninstall-linux.sh` and select the installed format. The script reports and removes shortcuts for that installation from the user application menu and desktop. Uninstalling does not remove settings, keyring entries or user data.
 
-- **Linux:** for DEB use `sudo apt install ./nh-rs_1.5.1-1_amd64.deb`. For AppImage, run `chmod +x nh-rs-1.5.1-x86_64.AppImage` and then start it. For portable ZIP, unpack the archive and run `nh-rs`. Flatpak requires Freedesktop Platform 25.08; see [Flatpak installation](../BUILD_EN.md#flatpak).
+- **Linux:** for DEB use `sudo apt install ./nh-rs_1.5.2-1_amd64.deb`. For AppImage, run `chmod +x nh-rs-1.5.2-x86_64.AppImage` and then start it. For portable ZIP, unpack the archive and run `nh-rs`. Flatpak requires Freedesktop Platform 25.08; see [Flatpak installation](../BUILD_EN.md#flatpak).
 - **Windows:** open the MSI, choose a directory in the wizard and confirm the all-users installation. Start **nh-rs** from the Start menu. Use NSIS for a per-user installation, or EXE / unpacked ZIP for a portable run. The app starts without a console. If MSI fails, [create an installer log](../BUILD_EN.md#msi).
 
 After a manual build, packages are in `dist/` at the repository root. Dependencies and format-specific instructions are in the [manual build guide](../BUILD_EN.md).
@@ -149,7 +149,7 @@ Open **Settings** from the sidebar:
 - **Log out:** remove the key from the selected backend and return to Onboarding.
 - Onboarding fields also lose focus after Enter or a click outside, without clearing the entered value.
 - **Back:** return to the catalog.
-- **About** at the bottom shows the version, [GitHub](https://github.com/nh-rust/nh-rs) and [Telegram](https://t.me/uly_lehanef). Expand **What’s new in version 1.5.1** to read release notes without a network connection.
+- **About** at the bottom shows the version, [GitHub](https://github.com/nh-rust/nh-rs) and [Telegram](https://t.me/uly_lehanef). Expand **What’s new in version 1.5.2** to read release notes without a network connection.
 - **Check for updates** compares the current version with the latest stable release. If GitHub provides a compatible file with a checksum, AppImage and portable ZIP installations with `nh-rs-portable.txt` beside the executable show **Install update**. Close and restart after installation. If only **Open release** is available, update manually with the package, installer or package manager.
 
 The settings file contains no secrets: `settings.toml` is under the application config directory (XDG on Linux, Known Folders on Windows).

@@ -10,7 +10,7 @@
 ![GPUI](https://img.shields.io/badge/GUI-GPUI-5B8DEF?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-lightgrey?style=for-the-badge)
 ![API](https://img.shields.io/badge/API-nhentai%20v2-ED2553?style=for-the-badge)
-![Version](https://img.shields.io/badge/Version-v1.5.1-success?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-v1.5.2-success?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 ![Audience](https://img.shields.io/badge/Service%20content-18%2B-critical?style=for-the-badge)
 
@@ -57,7 +57,7 @@ To interactively install the latest Linux release (DEB, AppImage, ZIP or Flatpak
 
 ## 🚀 Project status
 
-The source version is **1.5.1**. See the [changelog](CHANGELOG_EN.md#151---2026-12-27) for changes and the [releases page](https://github.com/nh-rust/nh-rs/releases) for published packages.
+The source version is **1.5.2**. See the [changelog](CHANGELOG_EN.md#152---2026-12-27) for changes and the [releases page](https://github.com/nh-rust/nh-rs/releases) for published packages.
 
 - [What's new](CHANGELOG_EN.md)
 - [Report a problem](https://github.com/nh-rust/nh-rs/issues)

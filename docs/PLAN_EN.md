@@ -411,3 +411,8 @@ The stage is split into substages, each with its own commit and tag (§12).
 - [x] Add five themes from the [specification](THEMES.md) and persist the selection.
 - [x] Add round accent and background previews and a reader page-tint toggle.
 - [x] Prepare package metadata, documentation, changelog and screenshots.
+
+## Version 1.5.2 — single-page reader fix
+
+- [x] Fix the page area filling the available height in single-page mode.
+- [x] Update the version, changelogs, README and release metadata.

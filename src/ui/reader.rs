@@ -446,6 +446,8 @@ impl Render for ReaderView {
                                 .relative()
                                 .flex_1()
                                 .min_h_0()
+                                .w_full()
+                                .h_full()
                                 .overflow_hidden()
                                 .child(page)
                                 .children(self.page_turn_zone(false, cx))
@@ -531,6 +533,7 @@ impl ReaderView {
                     div()
                         .relative()
                         .size_full()
+                        .flex()
                         .child(
                             img(decoded.image.clone())
                                 .size_full()

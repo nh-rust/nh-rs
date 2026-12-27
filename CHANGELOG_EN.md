@@ -6,6 +6,12 @@
 
 All notable project changes are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
+## [1.5.2] - 2026-12-27
+
+### Fixed
+
+- In single-page mode, the page image now fills the available window height while preserving its aspect ratio.
+
 ## [1.5.1] - 2026-12-27
 
 ### Added

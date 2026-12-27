@@ -2,7 +2,7 @@
 
 [Русская версия](PROGRESS.md)
 
-**Current source version:** 1.5.1 · ready to build
+**Current source version:** 1.5.2 · awaiting user build
 **Updated:** 2026-12-27
 
 | Stage | Name                              | Status | Tag                               | Date       |
@@ -20,13 +20,19 @@
 | 10    | Release                           | ✅      | `stage-10`, `v0.1.0`              | 2026-12-21 |
 | 1.5   | Localization and documentation    | ✅      | —                                 | 2026-12-27 |
 | 1.5.1 | Appearance themes and release     | 🟡      | —                                 | 2026-12-27 |
+| 1.5.2 | Single-page mode fix              | 🟡      |                                   | 2026-12-27 |
 
 Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
+
+## Version 1.5.2 (2026-12-27)
+
+- **Implemented:** fixed page sizing to fill the available window height in single-page mode; version and release notes updated.
+- **Checks:** fmt ✅ · page navigation test ✅ · clippy ✅
 
 ## Version 1.5.1 (2026-12-27)
 
 - **Implemented:** five themes, round accent and background previews, and a reader page-tint toggle. Both READMEs include screenshots of the new themes. Cargo, package metadata and bilingual documentation use the same version.
-- **Development checks:** Clippy, 168 tests and a debug build passed before the version bump. All seven previews and switching to the light theme were checked on Linux/XWayland with mock data. 
+- **Development checks:** Clippy, 168 tests and a debug build passed before the version bump. All seven previews and switching to the light theme were checked on Linux/XWayland with mock data.
 
 ## Version 1.5.0 (2026-12-27)
 
