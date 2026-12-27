@@ -73,7 +73,7 @@ build_flatpak() (
   work=$(mktemp -d "$PWD/target/flatpak.XXXXXX")
   trap 'rm -rf -- "$work"' EXIT
   mkdir -p "$work/source/.cargo"
-  cp -R Cargo.toml Cargo.lock build.rs CHANGELOG.md LICENSE README.md src assets "$work/source/"
+  cp -R Cargo.toml Cargo.lock build.rs CHANGELOG.md CHANGELOG_EN.md LICENSE README.md src assets "$work/source/"
   cp packaging/nh-rs.flatpak.json "$work/nh-rs.json"
   cd "$work/source"
   cargo vendor --locked vendor > .cargo/config.toml
