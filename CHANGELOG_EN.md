@@ -1,32 +1,149 @@
 # Changelog
 
-All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and semantic versioning.
+[Русская версия](CHANGELOG.md)
+
+> English translation of [CHANGELOG.md](CHANGELOG.md). This document is AI-assisted and may contain errors.
+
+All notable project changes are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [1.5.0] - 2026-12-27
 
 ### Added
 
-- The built-in interface is **100% translated into English**, including tooltips, error messages, dialogs, and progress messages. Settings shows the translation coverage.
-- Switch languages in Settings without restarting. The app follows the system language by default and uses English for unsupported locales.
-- English documentation files next to the Russian documents.
-- Contribution guides in [English](CONTRIBUTING_EN.md) and [Russian](CONTRIBUTING.md), covering development, translations, bug reports, and pull requests.
-- Expandable screenshot guidance in the README.
+- The entire built-in interface is translated into English, including tooltips, errors, dialogs and operation statuses. Settings shows translation coverage: **100%**.
+- The language can be changed in Settings without restarting. The app uses the system language by default and falls back to English for unsupported locales.
+- English documentation files were added alongside the Russian documents (`*_EN.md`).
+- Contribution guides are available in [Russian](CONTRIBUTING.md) and [English](CONTRIBUTING_EN.md), covering development, translation, bug reports and pull requests.
+- The README now has an expandable screenshot section listing allowed materials.
 
 ### Translation note
 
-The English UI and documentation are AI-assisted translations and may contain mistakes. Corrections are welcome through issues and pull requests.
+- The English UI and documentation were prepared with AI assistance. They may contain inaccuracies or errors; corrections are welcome through an issue or pull request.
 
 ## [1.4.0] - 2026-12-27
 
 ### Added
 
-- Account favorites, comments, profile reading, portable updates and Linux uninstall support.
-- Smooth screen and sidebar transitions with a setting to disable them.
+- The Linux installer creates application-menu shortcuts for AppImage and portable ZIP.
+- Added a Linux uninstaller for AppImage, portable ZIP, Flatpak and DEB. For the selected installation, it finds and removes matching shortcuts from the user's application menu and desktop.
+- Added smooth screen transitions and animated sidebar resizing, with a setting to disable animations immediately and on future launches.
+- Added a separate **nhentai Favorites** section synchronized through the API key. Local bookmarks remain in **Bookmarks**.
+- Added comment reading, author cards and a separate **Profile** section with avatar, name, description, favorite tags and a refresh button.
+- **Write a comment** opens the gallery's comments section in the default browser.
+- Built-in updates for AppImage and marked portable ZIP files verify the release file size and SHA-256. System packages provide a release link instead.
+
+### Fixed
+
+- The animation checkbox uses the active theme's accent color and remains readable in both light and dark themes.
+- Removed the email row from **Profile**. If the account has no avatar, nh-rs displays its own icon; the public profile link uses `/users/{id}/{slug}`.
+- **Edit profile on nhentai** opens the official settings, where users can upload an avatar, edit profile fields and change their password. An API key does not provide access to the email address.
 
 ## [1.3.0] - 2026-12-26
 
 ### Added
 
-- JSON import/export, followed artists and groups, tag sorting and wider tag/following tables.
+- Export bookmarks and followed artists/groups to JSON through the system folder picker.
+- Interactive Linux installer for the latest GitHub release in DEB, AppImage, ZIP and Flatpak formats.
+- Per-tab tag sorting by name or popularity, with the selection saved.
+- Import previously exported bookmarks and followed items, merging without duplicates.
+- **Follow / Unfollow** button beside the artist catalog heading.
+- Following pagination with up to 30 entries per page.
+- Full gallery-title tooltip on cards and in the reader header.
+- Gallery publication date and time in the computer's local time zone.
 
-Older release notes are kept in [CHANGELOG.md](CHANGELOG.md).
+### Changed
+
+- All tags on the current page appear in one scrollable table, with no artificial row limit.
+- Cards with multiple artists show the first name and the count of remaining artists; hovering reveals the full list.
+
+### Fixed
+
+- Catalog, saved-item, tag, following and preview grids use the available width after accounting for the sidebar and UI scale. Tags and following use up to five columns. Short tag lists no longer stretch vertically.
+- The sidebar toggle is separate from the logo: beside it in the full sidebar and below it in the compact sidebar. Clicking the logo opens the home page.
+- Controls wrap on narrow windows, and gallery cover and description stack vertically.
+- In the **Artists** and **Groups** tabs, the follow button stays on the same line as the name and count.
+- Catalog cards load author names from gallery details when the list response lacks tags. Old bookmarks and history entries also resolve missing author names from details.
+
+## [1.2.0] - 2026-12-26
+
+### Added
+
+- Mouse side buttons navigate backward and forward through screen history.
+- Added centered bottom-of-catalog pagination with a page-number field and Enter navigation.
+- Added 100%, 125% and 150% interface scaling in Settings; the choice is saved in `settings.toml`.
+- Linux desktop entry, window app ID and icon name now use one application ID.
+
+### Fixed
+
+- The system window title again shows the current section and, in the reader, the current page number. It updates on navigation and scrolling.
+- Changing between 100/125/150% immediately resizes text, buttons, fields and the catalog grid. The selected scale survives theme changes.
+- The catalog's bottom pagination field keeps the entered page number until Enter; navigation loads that page.
+- The bottom pagination field loses focus after Enter or a click outside it.
+- Search, filter, tag and API-key fields also hide the cursor and outline after Enter or an outside click.
+
+## [1.1.0] - 2026-12-25
+
+### Added
+
+- On a gallery page, holding the left mouse button on a page preview for 0.5 seconds opens a full-size overlay. It closes when the button is released; a short click still opens that page in the reader.
+- Added a page-preview grid size control. The choice is saved in `settings.toml` and applies to other galleries.
+
+### Changed
+
+- Doubled the gallery-page cover size.
+
+### Fixed
+
+- Added `packaging/windows/build.bat`, which automatically loads the x64 Visual Studio environment and checks for `link.exe` before starting the build.
+
+## [1.0.0] - 2026-12-21
+
+### Added
+
+- Added **About** at the bottom of Settings, with version, GitHub and Telegram links, update check and changelog.
+- The **Offline** section can read downloaded works without a network connection. Settings can clear the image cache and offline copies separately.
+- Following remembers filters and displays a new-work count after **Refresh**.
+- Author names on cards and details open the catalog for that author.
+- Gallery details can open a page from its preview; the reader can turn pages by clicking window edges, respecting RTL.
+
+### Changed
+
+- The Shelf sidebar adapts to the window and can resume reading. **Back** returns to the previous section.
+- The catalog shows up to 25 covered galleries, remembers grid density, and can sort the current page and toggle favorites.
+- Search runs one second after typing or immediately on Enter. Added a page-count filter. Tag search covers the full index.
+- Favorites and history use grids. History keeps up to 100 works.
+- CBZ export starts from gallery details. Select a folder once and save later archives without another path prompt.
+
+### Fixed
+
+- During API-key validation, network and service-limit errors are no longer reported as a rejected key. Whitespace around the key is trimmed.
+- The reader uses the available window height and preserves position when returning home.
+- Confirmation dialogs use the selected theme and wrap long text. Tag tabs have improved contrast.
+- The catalog displays loading and empty-result states. Settings show a save confirmation.
+- Windows: the app starts without a console, with an `nh-rs` title and an embedded icon.
+- The MSI installer has a Russian-language wizard, adds a Start-menu shortcut and replaces an earlier package version.
+- On startup, the interface selects installed fonts without probing an unavailable font family.
+- AppImage and Flatpak include AppStream metadata; the AppImage also receives an explicit application entry.
+- Docker and Flatpak build scripts pass the root `build.rs` along with the sources.
+
+## [0.1.0] - 2026-12-21
+
+### Added
+
+- Project skeleton: `Cargo.toml` (package `nh-rs`), `.gitignore` and `src/main.rs` skeleton.
+- Tracking documents: `PLAN.md`, `PROGRESS.md` and `CHANGELOG.md`.
+- Documentation skeletons under `docs/`: architecture, API, security and development.
+- `README.md` with project description and development status.
+- GPUI spike window with masked input and a button (stage 1); pinned working versions of `gpui` 0.3.0, `gpui_platform` 0.3.0 and `gpui-component` 1.0.0.
+- Onboarding (stage 2): masked API-key input, `GET /user/profile` validation, storage in the system keyring or a passphrase-encrypted file (Linux), session-only mode, and storage choice when Secret Service is unavailable (§6.2), saved in `settings.toml`.
+- Gallery catalog (stage 3): Library list, title search and pagination (25 per page, as in the API); Details with gallery pages; navigation Onboarding → Library → Details → Library. Uses `MockMangaApi`; live API integration was stage 4.
+- Real nhentai v2 API (stage 4): `NhentaiClient` (reqwest + rustls) implements `MangaApi` for key validation, `GET /galleries`, `GET /search`, `GET /galleries/{id}`, popular and random. Includes a 120 requests / 60 seconds token bucket, 429 + `Retry-After` handling and user-facing errors. Models follow recorded live responses and tolerate additional fields. Library and Details use the trait with server pagination and debounced search; `NH_RS_MOCK_API=1` selects the mock, and `NH_RS_API_BASE_URL` overrides the base URL.
+- Reader and image cache (stage 5): Reader uses virtualized vertical `gpui::list`, page-height placeholders and preloads the next three pages. `images::ImageLoader` rotates mirrors `i1`–`i4` on 5xx, limits concurrency to four, decodes with `image` and downsizes large pages. Two-level cache: moka memory cache capped at 256 MiB by bytes, and disk cache under `cache_dir` with SHA-256 URL filenames and atomic writes. Override mirrors with `NH_RS_IMAGE_HOSTS`.
+- Settings and core polish (stage 6): dark/light themes, change-key and logout actions; keyring startup loading on the background executor; lazy 401/403 validation returning to onboarding; onboarding notices; one automatic retry after 429 when `Retry-After` is at most five seconds; theme changes without recreating screens; `docs/USER_GUIDE.md`.
+- Tags and navigation (stage 7a): **Tags** screen using `GET /tags/{type}` with tabs for tags, artists, groups, parodies, characters, categories and languages; server pagination and local substring filtering. Clicking a tag opens its galleries through `GET /galleries/tagged`. Tag endpoints are public; 401/403 still trigger lazy key validation.
+- User filters (stage 7b): a `settings.toml` preset for language, excluded tag slugs and sort order, applied to all catalog actions. Language and exclusions compile into `/search` (`language:<language> -tag:<slugs>`); filtered catalog uses `/search`, otherwise `GET /galleries`; user search is combined with the preset; sort is passed to `/search` and `/galleries/tagged`. Saving filters immediately refreshes the catalog.
+- Local favorites and reading history (stage 8a): atomic JSON storage in `data_dir/bookmarks.json` and `history.json`; corrupt files become empty lists. Saved-items screen, gallery bookmark toggle, **Resume from page N**, history updates on reader exit and a 100-entry history limit. These records are local and are not synchronized to the service.
+- Reading modes and offline cache (stage 8b): single-page mode with previous/next buttons and current-page ±1 preload, alongside continuous scrolling. Reader mode and RTL switches save to `settings.toml`; RTL reverses single-page controls. **Download for offline** loads all gallery pages into cache and shows progress; page errors are summarized at the end.
+- CBZ export (stage 9a): gallery Details saves a ZIP of original page bytes to the user's downloads folder (XDG Downloads on Linux, Known Folders on Windows); Library can batch-export every gallery on the current catalog page. Uses `ImageLoader::load_raw`, stored ZIP entries and atomic writes. Filenames are Windows-safe; failed pages are counted. The API has no torrent endpoint.
+- Following artists and groups (stage 9b): **Tags** can follow artist/group tags, saved in `data_dir/followed.json`; the Following screen opens galleries for the tag via `GET /galleries/tagged`. There is no push notification endpoint for new author works, so checks are manual.
+- Release builds and artifacts (stage 10): Cargo release profile (`lto = "thin"`, `codegen-units = 1`, `strip = true`), app icon and desktop file; DEB, AppImage and portable ZIP instructions/scripts. The Windows NSIS script is `packaging/windows/nh-rs.nsis`.

@@ -1,5 +1,7 @@
 # Changelog
 
+[English version](CHANGELOG_EN.md)
+
 Все значимые изменения проекта документируются в этом файле.
 
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),

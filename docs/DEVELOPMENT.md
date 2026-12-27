@@ -1,5 +1,7 @@
 # Разработка
 
+[English version](DEVELOPMENT_EN.md)
+
 Пошаговые инструкции по установке зависимостей, сборке и упаковке:
 [BUILD.md](../BUILD.md) — [Linux](../BUILD.md#linux) и [Windows](../BUILD.md#windows).
 Окружение и результаты проверок: [TEST_MACHINE.md](TEST_MACHINE.md).

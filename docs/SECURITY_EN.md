@@ -2,33 +2,65 @@
 
 > English translation of [SECURITY.md](SECURITY.md). This document is AI-assisted and may contain errors.
 
-nh-rs never stores an API key in plaintext. The key is kept as `SecretString` in memory and is only exposed when an authorization header or a storage record is built.
+This document describes how the application handles the API key. The implementation covers stages 2 and 6 (see `PLAN.md`): `secrets/` (keyring, `passphrase_file` and session), onboarding and storage-choice screens, key-leak tests, startup storage loading, lazy validation (401/403 → key removal) and logout. Since stage 4, key validation and API requests use `NhentaiClient` (reqwest + rustls), and the authorization header is marked with `set_sensitive(true)`.
 
-## Storage backends
+Account favorites, comments and profiles use the API key only on documented routes; these requests hide server-error text. Avatars and GitHub Releases are downloaded without the key. Portable updates are checked against the SHA-256 digest and size published in the official GitHub repository metadata; this verifies download integrity but trusts the release publisher.
 
-| Backend | Platform | Storage |
+When publishing a comment, the application passes only the gallery URL with the `#comments` anchor to the default browser.
+
+## Where the key is stored
+
+The key is stored only in protected form. Plaintext storage (file, environment variable or config) is forbidden on every supported operating system.
+
+| Backend (`secret_backend` in `settings.toml`) | Platform | Storage |
 | --- | --- | --- |
-| `keyring` | Windows | Credential Manager |
-| `keyring` | Linux | Secret Service, such as GNOME Keyring or KWallet |
-| `passphrase_file` | Linux | `api-key.age`, encrypted with an age passphrase |
-| `session` | All | Memory until the application exits |
+| `keyring` (default) | Windows | Credential Manager (`keyring` + `windows-native`) |
+| `keyring` | Linux | Secret Service (GNOME Keyring / KWallet, `sync-secret-service`) |
+| `passphrase_file` | Linux | `ProjectDirs::data_dir()/api-key.age`, age-encrypted with a passphrase |
+| `session` | All | Memory only until the application exits (`SecretString` + zeroize) |
 
-The keyring service ID is `com.skadi-project.nh-rs` and the entry name is `api-key`.
+The keyring service ID is `com.skadi-project.nh-rs`; the entry name is `api-key`.
 
-The Linux passphrase file uses age with scrypt and ChaCha20-Poly1305. The passphrase is entered twice when the backend is created and again on each startup. It is never saved. A passphrase cannot be recovered; “Forgot password” deletes the encrypted file and asks for the API key again. The file is written atomically with restrictive permissions.
+### `passphrase_file` fallback (Linux only)
 
-There is no silent fallback from the system keyring. The user chooses retry, encrypted file or session storage explicitly. Windows has no passphrase-file fallback.
+- The standard age format is used (scrypt + ChaCha20-Poly1305, the `age` crate). Custom ciphers and KDFs are forbidden; no keyfile is stored next to the encrypted file.
+- The passphrase is entered twice on the onboarding screen (passphrase + confirmation) when the backend is created. It must contain at least eight characters; 12 or more are recommended and shown in the placeholder. It exists only as a `SecretString` and is zeroized on drop.
+- The passphrase cannot be recovered. **Forgot password** deletes `api-key.age` and clears the fields so a new API key can be entered.
+- Writes are atomic: a `tempfile` in the same directory is persisted with `rename`; file mode 0600 and directory mode 0700 are set before data is written.
+- Encryption and decryption run in the background executor (`cx.spawn`); scrypt is intentionally slow, about one second. The UI shows a **Checking…** indicator.
+- Silent fallback is forbidden. When Secret Service is unavailable, the user explicitly chooses the backend and the screen explains the protection level: “the file’s protection depends entirely on the strength of your password.” The choice is stored in `settings.toml` (`secret_backend`).
 
-## Key handling rules
+## Key-handling rules
 
-- API keys are not written to logs, errors, panic messages, settings, image caches or ordinary temporary files.
-- Authorization headers are marked sensitive with `HeaderValue::set_sensitive(true)`.
-- HTTP logging is not configured to expose headers.
-- Logout deletes the selected backend record.
-- A 401/403 response removes the stored key in the background and returns to onboarding.
+- The key is never logged (`tracing`) and never included in error messages, panic messages, crash reports or `Debug`/`Display` output of models and errors; unit tests verify this.
+- In memory, the key is a `secrecy::SecretString`. `expose_secret()` is called only while building the authorization header or writing to storage (`KeyringStore::set`, `PassphraseFileStore::encrypt_to`).
+- Authorization headers are marked with `HeaderValue::set_sensitive(true)`.
+- reqwest logging is not enabled at levels that could reveal headers.
+- The key is never written to `settings.toml`, the image cache or temporary files. The only exception is the encrypted `api-key.age` file.
+- **Logout** (the Settings screen, stage 6) removes backend data through `secrets::delete_stored_key` in the background: the keyring entry, `api-key.age`, or the in-memory key. `SecretString` is zeroized on drop with `ZeroizeOnDrop`. Deletion errors are logged without technical details or the key.
+
+## Key lifecycle (stage 6, §6)
+
+- **Startup:** only the keyring backend queries storage in the background executor (blocking D-Bus / Credential Manager). A found key goes directly to the catalog with lazy validation; no entry opens onboarding; unavailable storage opens the storage-choice screen with **Retry**. `session` and `passphrase_file` do not query keyring at startup: the user enters the passphrase or key as required (§6.2 says not to query keyring when the selected backend is not keyring).
+- **Lazy validation:** a 401/403 from any content endpoint (catalog, search or details) raises a screen flag. `AppView` deletes the key according to its backend in the background and returns to onboarding with **The service rejected the key**. The key value is never placed in the notification or logs.
+- **Key change:** onboarding accepts a new key; saving overwrites the existing backend record, and the old key is replaced by `SecretStore::set`.
 
 ## Threat model
 
-The design protects keys from accidental exposure in project files, logs and normal application storage. It does not protect against a keylogger, a malicious process with access to the running user session, a compromised unlocked OS credential store, or an offline passphrase attack against a stolen age file. Network traffic relies on TLS. The application does not bypass Cloudflare or content protections.
+**Protected:** the API key is protected from other processes/users reading project files, logs and artifacts such as dumps, crash reports and commits.
 
-Security tests check debug/display output, storage round trips, age file permissions, plaintext absence and API error handling. Tests use fake keys only.
+**Not protected (honest list):**
+
+- A keylogger or malicious process with the user’s permissions can inspect the running process memory or create a dump; this is a limitation of every client application.
+- A compromised system store, such as an unlocked Secret Service or Credential Manager under the attacker’s account.
+- For `passphrase_file`, the encryption strength depends entirely on the passphrase; offline guessing is possible if the file is stolen.
+- Traffic to the service is protected only by TLS (rustls). The application intentionally does not bypass Cloudflare or content protections.
+
+## Security tests (stage 2, all passing)
+
+- Key leakage: `Debug`/`Display` for API models, API errors (`ApiError`, `SecretsError`), `SecretString` and the authenticated client do not contain the key value; tests search their string representations for a fake key phrase.
+- `passphrase_file` in a temporary directory, without touching real XDG directories: encryption/decryption round trip; wrong passphrase → `Decrypt` without technical details; passphrases shorter than eight characters are rejected; file mode 0600; no plaintext key bytes; `delete` removes the file.
+- Session storage: set → get → delete.
+- API client with wiremock: 200, 401/403, 429 with and without `Retry-After`, timeout, connection failure, malformed JSON, 422 and the single 429 retry (`Retry-After` ≤ 5 seconds succeeds after waiting; longer delays fail without sleeping).
+- Lazy validation (stage 6): `MockMangaApi::set_unauthorized` injects 401/403 on content endpoints; `key_rejected` is raised only for `Unauthorized` (covered by a catalog-delegate unit test).
+- Tests and fixtures never contain real keys.

@@ -1,5 +1,7 @@
 # API
 
+[English version](API_EN.md)
+
 > Описываемый интерфейс — API сервиса **nhentai** (v2). Источник правды —
 > [nhentai API — Swagger UI](https://nhentai.net/api/v2/docs)
 > (OpenAPI 3.1.0).

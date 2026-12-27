@@ -1,40 +1,160 @@
 # nh-rs User Guide
 
+[Русская версия](USER_GUIDE.md)
+
 > English translation of [USER_GUIDE.md](USER_GUIDE.md). This document is AI-assisted and may contain errors.
 
-## Installation
+Instructions for version `1.5.0`.
 
-Download a Linux or Windows artifact from the releases page. Linux supports DEB, AppImage, portable ZIP and Flatpak. Windows supports MSI, NSIS, EXE and portable ZIP. The repository build instructions are in [BUILD_EN.md](../BUILD_EN.md).
+## 📦 Installation
 
-## First launch
+`bash packaging/install-linux.sh` interactively installs the latest Linux release as DEB, AppImage, portable ZIP or Flatpak. DEB requires `sudo` and APT; AppImage and ZIP are placed under `~/.local`. After installation, nh-rs appears in the application menu. To uninstall, run `bash packaging/uninstall-linux.sh` and select the installed format. The script reports and removes shortcuts for that installation from the user application menu and desktop. Uninstalling does not remove settings, keyring entries or user data.
 
-1. Start nh-rs and enter the API key in the masked field.
-2. Select **Validate and save**. The key is checked with `GET /user` and saved only after a successful response.
-3. If the Linux system keyring is unavailable, choose retry, encrypted passphrase file or session storage.
+- **Linux:** for DEB use `sudo apt install ./nh-rs_1.5.0-1_amd64.deb`. For AppImage, run `chmod +x nh-rs-1.5.0-x86_64.AppImage` and then start it. For portable ZIP, unpack the archive and run `nh-rs`. Flatpak requires Freedesktop Platform 25.08; see [Flatpak installation](../BUILD_EN.md#flatpak).
+- **Windows:** open the MSI, choose a directory in the wizard and confirm the all-users installation. Start **nh-rs** from the Start menu. Use NSIS for a per-user installation, or EXE / unpacked ZIP for a portable run. The app starts without a console. If MSI fails, [create an installer log](../BUILD_EN.md#msi).
 
-Session storage keeps the key only until exit. The passphrase file requires a passphrase of at least eight characters and cannot be recovered if forgotten.
+After a manual build, packages are in `dist/` at the repository root. Dependencies and format-specific instructions are in the [manual build guide](../BUILD_EN.md).
 
-## Language
+### Interface language
 
-Open **Settings → Interface language** and select **System**, **Русский**, or **English**. System mode uses the operating system locale and falls back to English for unsupported locales. As of version 1.5.0, the built-in UI is **100% translated into English**. Gallery titles, tags, comments, and profile data are shown in their original language. The English interface and this guide are AI-assisted translations and may contain errors.
+Open **Settings → Interface language** and select **System**, **Russian** or **English**. System mode follows the OS locale and uses English when the locale is unsupported. The selector shows the English translation coverage: in version 1.5.0 it is **100% of the built-in interface**. Gallery titles, tags, comments and profile data are shown in their original language. The English interface was prepared with AI assistance and may contain errors; suggest corrections through an issue or pull request.
 
-## Catalog and search
+### Exporting local lists
 
-The catalog supports pagination, title/tag search, sorting, filters, favorites and compact or large cards. Filters are saved in `settings.toml` and apply to the catalog, search and tag lists. Tags, artists and groups can be opened from the Tags screen or from gallery details.
+In **Bookmarks**, select **Export JSON** to save bookmarks to `nh-rs-bookmarks.json`, or **Import JSON** to add bookmarks from a previous export. In **Following**, **Export JSON** and **Import JSON** work with artists and groups through `nh-rs-followed.json`. Import merges records with the current data without duplicate IDs and does not overwrite existing records.
 
-## Reading
+### Tags and following
 
-Open a gallery and select **Read**. The reader supports continuous scrolling and single-page mode. Page images are preloaded and cached in memory and on disk. RTL reverses single-page navigation. Leaving the reader records the current page in reading history.
+The **Tags** section displays all records on the current page in one table. It can use up to five columns, while the number of rows depends on the number of records. Scroll the table to see the remaining tags. Arrows switch pages immediately. Name or popularity sorting applies to the loaded list and is saved separately for each tag type.
 
-The Details screen also supports offline download and CBZ export. Offline copies appear in the Offline section; CBZ archives are saved to the selected downloads folder.
+In the **Artists** and **Groups** tabs, **Follow** / **Unfollow** appears on the same line as the name and count. Hover over a row to see its full name.
 
-## Account features
+The Following page shows up to 30 records. On a wide window they use up to five columns; on a narrow window, one. Long names wrap and are also available in a tooltip. Grids adapt to the width to the right of the sidebar. Clicking the logo opens the home page; the collapse button is beside the logo in the full sidebar and below it in the compact sidebar.
 
-With a valid API key, nh-rs can read account favorites, comments and profile data. Publishing a comment, editing a profile, changing a password and uploading an avatar open the official website in the default browser.
+Requirements: Linux (X11/Wayland) or Windows 10/11. Linux system keyring storage requires a running Secret Service provider such as GNOME Keyring or KWallet; without one, the application offers fallback choices.
 
-## Troubleshooting
+## 🚀 First launch
 
-- For a 401/403 response, nh-rs removes the rejected key and returns to onboarding.
-- For rate limits, wait for the displayed retry period and select Retry.
-- On Linux, start GNOME Keyring or KWallet if you want system keyring storage.
-- Use `NH_RS_MOCK_API=1` to test the interface without network access.
+1. Start the application. The **Onboarding** screen opens.
+2. Enter the API key in the masked field and select **Validate and save**. The key is checked with `GET /user`:
+   - accepted key → saved in protected storage and the catalog opens;
+   - HTTP 401/403 → **The service rejected the key**; check the key and access rights;
+   - network failure, service error or rate limit → the application reports the reason. A key is never saved after a failed validation.
+3. If the system password store is unavailable, the application offers (§6.2 of `AGENTS.md`):
+   - **Retry** after starting GNOME Keyring / KWallet;
+   - **Encrypted file with password** (Linux only), which encrypts the key with an age passphrase. Enter the passphrase twice when creating it and on every launch. It cannot be recovered; **Forgot password** deletes the file and returns to key entry. Protection depends entirely on password strength (12+ characters recommended, eight-character minimum);
+   - **Do not save**, which keeps the key in memory until exit and requires re-entry on every launch.
+
+Windows uses Credential Manager and has no fallback; if storage fails, select **Retry**.
+
+The nhentai service issues API keys; see the [API documentation](https://nhentai.net/api/v2/docs).
+
+## 📚 Catalog and search
+
+**Back** returns to the previous section and is disabled on the home page when there is no history. Select a Shelf section from the sidebar. On a narrow window, the sidebar keeps icons with tooltips. **Catalog** returns to the current result, while the **nh-rs** logo opens the first page with saved filters. Select the last-work cover at the bottom of the panel to resume from the saved page.
+
+- The heart on a cover adds or removes a work from local bookmarks.
+- The sort button changes the order **on the current page**: original, title or page count. The grid button changes card size. The 3×3 and 2×2 icons indicate compact and normal modes. The selection survives restart.
+- Filters are in Settings. Enter in the search field submits immediately.
+- **Catalog** opens after the key is entered: the first result page with saved filters, `‹` / `›` pagination at the top and bottom of the feed.
+- **Catalog filters** are set in Settings and apply to **all actions**: gallery lists, search and tag lists. When filters restrict the result (language, page count or exclusions), the heading becomes **Catalog · filters**.
+- **Search** is the field in the list header. It accepts keywords and service tags, such as `language:...` and `-tag` for exclusions. Automatic search starts after one second without typing; Enter submits immediately. The saved filter preset is added to the query.
+- After Enter, search, tag and settings fields lose focus; a click outside hides the cursor and outline. Clicking another field focuses it.
+- **Tags** opens lists of tags, artists, groups, parodies, characters, categories and languages. It has type tabs, prefix search and pagination. Select **Artists** and enter the beginning of a name without `artist:`; the service returns up to 50 matches. In the catalog search use `artist:"artist name"`. Clicking a tag opens its gallery catalog (**Tag: {name}**); clearing the search in that catalog returns to the tag list. Tags on gallery details are also clickable.
+- Catalog, search and tag collections show up to 25 works in a grid of up to five columns. Scroll to see lower rows. Click a card, or press Enter on a card selected with Tab, to open details.
+- Hover over a title in catalog, favorites, history or offline-library cards to see the complete title. The reader header has the same tooltip.
+
+### Pagination and navigation
+
+Catalog page controls appear in the header and at the bottom of the feed. The bottom panel is centered: enter a page number between the arrows and press Enter. Navigation is available from page 1 through the last known page.
+
+The mouse **Back** side button returns to the previous screen; **Forward** repeats a canceled transition.
+
+If the service returns 401/403 because the key was rejected, the application removes the key and returns to Onboarding with a notice; enter a new key.
+
+The first artist name appears below a card title. With multiple artists, the card shows **and N more**; hover to see all names. Click a name to open that artist’s works with the active filters. Each artist on a gallery page has its own link. Names can arrive after the cards: missing names, including those in old bookmarks and history, are loaded separately. If loading fails, select **Retry** beside the error.
+
+## 📖 Reading
+
+1. The catalog has a cover thumbnail beside each title. Gallery details show the cover, title and clickable tags. **Published on the site** shows the publication date and time in the computer’s time zone when present in service data; the UTC offset for that date is shown in parentheses. The page-preview grid is below; click a thumbnail to open it in the reader.
+2. **Enlarge page previews** switches to larger thumbnails. The exact size depends on the window width. Select it again to return to normal. The choice applies to all galleries.
+3. Hold the left mouse button on a page preview to inspect it quickly. After 0.5 seconds, a full-size overlay opens over the details page. It remains open while the button is held and closes on release. A release before one second opens the normal reader at that page.
+4. **Read** opens the reader: pages load while scrolling and the next pages are preloaded. Loading pages reserve their expected height, so the scroll position does not jump.
+5. A failed page load shows an error and **Retry**.
+6. **← Back** returns to gallery details. **Home** opens the first catalog page with saved filters; leaving the reader records the current page in history.
+
+Pages are cached in memory and on disk under the application cache directory, so reopening a gallery does not require downloading every page again.
+
+### Reading modes
+
+The reader header has two switches. Both apply immediately and are saved in `settings.toml` across restarts:
+
+- **Mode: scroll / Mode: page** — vertical scrolling through all pages, or one page at a time with **‹ Back** / **Next ›** buttons. Neighboring pages are preloaded. When switching to scroll mode, the list opens at the current page.
+- **RTL: on / off** — in page mode, reverses the navigation-button order. In page mode, clicking the right edge moves forward and the left edge moves back; RTL swaps the edges. Scroll direction does not change in continuous mode; the switch affects only page mode.
+
+### Offline download
+
+Select **Download for offline** on a gallery page. The download continues when changing sections. After all pages are saved, the gallery appears in the **Offline** grid with cover, page count and download date. Originals, previews and description are stored under the application data directory separately from the cache. **Offline: N pages** does not start another download.
+
+Hover over an Offline cover and select **Delete**. The button is always visible on gallery details. Confirm the deletion, or select a highlighted card and press Delete in the grid. History, favorites and CBZ archives remain. Older versions stored only cache data; select **Download for offline** once to add such a gallery, using pages still available in cache.
+
+## 💾 CBZ export
+
+A gallery can be saved as a CBZ archive (a ZIP of pages that opens in any comic reader).
+
+On gallery details, select **Save CBZ**. The application shows the full archive path. Choose another directory, confirm saving or select **Cancel**. After export, the full path to the completed file appears below the buttons.
+
+In **Settings → CBZ export**, choose a permanent directory and enable **Do not ask where to save again**. The path and checkbox are saved immediately. The system Downloads directory is suggested by default. Replacing an existing archive requires separate confirmation even when the checkbox is enabled.
+
+If a page cannot be exported, it is skipped and the final message reports the number skipped; the remaining pages are put in the archive. Export stops when leaving the screen and unfinished files are removed. Torrents are not supported because the service API has no torrent endpoint.
+
+## 👣 Following artists and groups
+
+1. In **Tags → Artists** or **Tags → Groups**, select **Follow**. In an artist catalog, you can also select **Follow** beside the artist name. The application remembers the catalog filters and saves matching gallery IDs in `followed.json`. The first successful check creates the baseline without a notification, including for old follows. To change follow filters, unfollow and follow again with the desired settings.
+2. Select **Refresh** in **Following**. The application checks every page of each followed tag. A bell and the number of new works appear beside the name. Repeated checks do not duplicate already found works.
+3. Open an artist or group row. After the collection loads successfully, the counter resets. If checking is interrupted, old data is retained. **Unfollow** removes the follow and its list.
+
+## ⭐ Account favorites, bookmarks and reading history
+
+- **Add to nhentai favorites** on gallery details adds the work to the account. The **Favorites** sidebar section shows the account list; **Refresh** reads it from the server again.
+- **Add to local bookmarks** on gallery details and the catalog heart control bookmarks on this computer.
+- **Bookmarks** and **History** in the sidebar open scrolling cover grids with up to ten columns. The heart removes a work from bookmarks. History shows the last page and date; lower rows are available by scrolling. Click a card to open details.
+- If a gallery was already opened, its details page has **Continue from page N**, which opens the reader at the last visited page. History keeps no more than 100 recent galleries.
+
+## 💬 Comments and profile
+
+- On gallery details, select **Show comments**. Clicking the author name opens the author’s profile.
+- **Write a comment** opens the gallery comments section in the default browser. Sign in on the website if necessary. Return to the application and select **Refresh** or **Show comments** if the list has not loaded yet.
+- **Profile** in the sidebar shows the current account avatar, name, description and favorite tags. If there is no avatar, nh-rs displays its own icon. **Profile on nhentai** opens the public account page.
+- **Edit profile on nhentai** opens the site settings, where you can upload an avatar, edit name, description and favorite tags, and change the password. Return to the application and select **Refresh profile**.
+
+## ⚙️ Settings
+
+Open **Settings** from the sidebar:
+
+- **Interface animations** controls screen transitions and smooth sidebar collapse/expansion. It applies immediately and is saved.
+- **Theme:** **Dark** (default) or **Light**. It applies immediately and is saved. After a successful write, **✓ Settings saved** appears; the same message is used for saved filters and reading-mode or RTL changes.
+- **Interface scale:** choose 100%, 125% or 150%. It applies to the whole interface and is saved for the next launch; 125% and 150% enlarge text, buttons, fields and spacing. The catalog grid adapts to the window. Reader pages still fit the viewing area.
+- **Catalog filters:** language (for example `english`), excluded tags as comma-separated slugs (for example `tag-1, group-2`) and sort order (for example `popular` or `date`). For page count, choose `>`, `>=`, `<`, `<=` or `=` and enter a number. For example, `>=` and `24` keeps works with at least 24 pages. Clear a field to disable it. **Save filters** writes the preset to `settings.toml` and refreshes the catalog: language, page count and exclusions compile into a search string (`language:<language> -tag:<slugs>`); sorting is passed to search and tag lists. Empty fields mean no filter.
+- Under **Storage**, **Clear cache** removes temporary images from memory and disk while preserving offline copies. **Clear offline** removes all downloaded works. The confirmation dialog uses the selected theme. Both actions are available after downloads finish. History, favorites and CBZ archives remain.
+- **Change key:** enter another API key on Onboarding; the old key is overwritten.
+- **Log out:** remove the key from the selected backend and return to Onboarding.
+- Onboarding fields also lose focus after Enter or a click outside, without clearing the entered value.
+- **Back:** return to the catalog.
+- **About** at the bottom shows the version, [GitHub](https://github.com/nh-rust/nh-rs) and [Telegram](https://t.me/uly_lehanef). Expand **What’s new in version 1.5.0** to read release notes without a network connection.
+- **Check for updates** compares the current version with the latest stable release. If GitHub provides a compatible file with a checksum, AppImage and portable ZIP installations with `nh-rs-portable.txt` beside the executable show **Install update**. Close and restart after installation. If only **Open release** is available, update manually with the package, installer or package manager.
+
+The settings file contains no secrets: `settings.toml` is under the application config directory (XDG on Linux, Known Folders on Windows).
+
+## 🔐 Security in brief
+
+- The key is stored only in protected form: system keyring / Credential Manager, or an optional Linux `api-key.age` file encrypted with a passphrase. It is never stored or logged in plaintext.
+- Details: [SECURITY_EN.md](SECURITY_EN.md).
+
+## ❓ FAQ
+
+**“System storage unavailable” on startup.** On Linux, start GNOME Keyring or KWallet and select **Retry**, or choose another backend. On Windows, check Credential Manager and select **Retry**.
+
+**The key was accepted, but the catalog does not open.** The service may have rejected it later with 401/403. The application returns to Onboarding and deletes the key; enter it again.
+
+**The application does not start without a network.** Onboarding requires key validation, so entering a key is impossible offline. For network-free development, use `NH_RS_MOCK_API=1` with test data (see [DEVELOPMENT_EN.md](DEVELOPMENT_EN.md)).

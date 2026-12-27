@@ -1,5 +1,7 @@
 # Безопасность
 
+[English version](SECURITY_EN.md)
+
 > Описывает, как приложение обращается с API-ключом. Реализация — этапы 2 и 6
 > (см. `PLAN.md`): `secrets/` (keyring, `passphrase_file`, session), экраны
 > Onboarding и выбора хранилища, тесты утечек ключа; с этапа 6 — стартовое

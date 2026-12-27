@@ -2,50 +2,124 @@
 
 > English translation of [API.md](API.md). This document is AI-assisted and may contain errors.
 
-nh-rs uses the nhentai v2 API. The source of truth is the [OpenAPI documentation](https://nhentai.net/api/v2/docs).
+The described interface is the **nhentai** service API (v2). The source of truth is the [nhentai API Swagger UI](https://nhentai.net/api/v2/docs) (OpenAPI 3.1.0).
 
-## `MangaApi`
+> **Implemented:** the `MangaApi` trait (`src/api/mod.rs`) validates keys and provides catalog, search, tag, gallery-detail and account operations. Implementations are `NhentaiClient` (reqwest + rustls, with wiremock integration tests) and `MockMangaApi` (test data, selected with `NH_RS_MOCK_API=1`).
+>
+> Model schemas were checked against recorded live service responses (the nhentaipy reference client and the `payloads/` directory). Where recorded responses differ from section 2 of `AGENTS.md`, the recorded responses take precedence; the difference is recorded in the decision log in §18 of `AGENTS.md`.
 
-The UI depends on the `MangaApi` trait and receives an `ApiHandle = Arc<dyn MangaApi>`. The real implementation is `NhentaiClient`; `MockMangaApi` is selected with `NH_RS_MOCK_API=1`.
+## The `MangaApi` trait
 
-| Operation | Endpoint | Result |
+All methods return futures wrapped in `async_compat::Compat`, so they can run on the GPUI executor without Tokio (see section 7 of `AGENTS.md`). The UI depends on the trait rather than reqwest; the shared handle type is `ApiHandle = Arc<dyn MangaApi>`.
+
+| Method | Endpoint | Response |
 | --- | --- | --- |
-| Validate key | `GET /user` | `true` on success; 401/403 is unauthorized |
-| Gallery catalog | `GET /galleries` | `Pagination<GalleryListItem>` |
-| Search | `GET /search` | `Pagination<GalleryListItem>`, always 25 per page |
-| Tag galleries | `GET /galleries/tagged` | `Pagination<GalleryListItem>` |
-| Tag search | `POST /tags/search` | Up to 50 `Tag` values |
-| Tag list | `GET /tags/{type}` | `Pagination<Tag>` |
-| Tags by ID | `GET /tags/ids` | `Tag[]` |
-| Gallery details | `GET /galleries/{id}` | `Gallery` |
-| Popular galleries | `GET /galleries/popular` | Gallery list |
-| Random gallery | `GET /galleries/random` | Gallery ID |
+| `validate_key(&SecretString)` | `GET /user` | `Ok(true)` on success; `Unauthorized` on 401/403 |
+| `list_galleries(page, per_page: Option<u32>)` | `GET /galleries` | `Pagination<GalleryListItem>` |
+| `search(query, page, sort: Option<&str>)` | `GET /search` | `Pagination<GalleryListItem>` |
+| `tagged_galleries(tag_id, page, per_page, sort: Option<&str>)` | `GET /galleries/tagged` | `Pagination<GalleryListItem>` |
+| `search_tags(tag_type, query)` | `POST /tags/search` | `Tag[]`, up to 50 matches |
+| `list_tags(tag_type, page, per_page)` | `GET /tags/{type}` | `Pagination<Tag>` |
+| `tags_by_ids(ids)` | `GET /tags/ids` | `Tag[]` |
+| `gallery(id)` | `GET /galleries/{id}` | `Gallery` |
+| `popular()` | `GET /galleries/popular` | `Pagination<GalleryListItem>` |
+| `random()` | `GET /galleries/random` | `RandomGallery`, containing only `id` |
+
+The implementation is selected when the application starts (`src/main.rs`): `NH_RS_MOCK_API=1` or `true` selects `MockMangaApi`; otherwise `NhentaiClient` is used.
 
 ## Account operations
 
-Account favorites, comments and profiles use the API key with `Authorization: Key <key>`.
+| `MangaApi` method | Endpoint | Response |
+| --- | --- | --- |
+| `favorites(key, page)` | `GET /favorites?page=N` | `Pagination<GalleryListItem>` |
+| `favorite(key, id, set)` | `GET`, `POST` or `DELETE /galleries/{id}/favorite` | `Favorite` |
+| `comments(key, id, page)` | `GET /galleries/{id}/comments?page=N&per_page=20` | `Pagination<Comment>` |
+| `profile(key, user)` | `GET /user` or `GET /users/{id}/{slug}` | `PublicProfile` |
 
-- Favorites: `GET /favorites` and `/galleries/{id}/favorite`.
-- Comments: `GET /galleries/{id}/comments`.
-- Profiles: `GET /user` and `GET /users/{id}/{slug}`.
+Requests use the stored API key (`Authorization: Key`). For favorites, `set` chooses the method: `None` reads the state, `Some(true)` adds the gallery, and `Some(false)` removes it.
 
-Publishing comments requires a User Token, proof of work and CAPTCHA. nh-rs opens the official gallery page at `#comments` in the default browser.
+The client parses the ID, name, slug, avatar, description and favorite tags. `GET /user` hides the email when authenticated with an API key. According to the [OpenAPI document](https://nhentai.net/api/v2/openapi.json), `PUT /user` (including password changes) and `POST /user/avatar` are first-party/internal operations; editing is performed in the official settings.
 
-## Requests and limits
+Publishing a comment with `POST /galleries/{id}/comments` requires a User Token, proof of work and CAPTCHA. The application opens `https://nhentai.net/g/{id}/#comments` in the default browser.
 
-- Base URL: `https://nhentai.net/api/v2/`; override it with `NH_RS_API_BASE_URL`.
-- Public catalog, search, tags and gallery details do not require authorization.
-- The client uses a 120 requests / 60 seconds token bucket.
-- HTTP 429 honors `Retry-After` and retries once when the delay is at most five seconds.
-- Search uses `/search` and ignores `per_page`; it always returns 25 results per page.
-- Gallery and tag lists request up to 25 items for the UI. Tag lists can return up to 120 items from the service.
+## Basic parameters
 
-## Models and images
+- Base URL: `https://nhentai.net/api/v2/`; override it with `NH_RS_API_BASE_URL` for tests and development builds.
+- Authorization: `Authorization: Key <key>`. The catalog, search and gallery details do not require authorization. The header is sent for key validation and the account operations described above.
+- `AuthenticatedClient` builds the authorization header and marks it with `set_sensitive(true)`; the key is never logged (see §6 of `AGENTS.md`).
 
-nh-rs accepts both pagination envelopes (`result`, `num_pages`, `per_page`, `total`) and bare arrays. Unknown fields are ignored. nhentai has no chapter model: a `Gallery` contains its `pages` array.
+## Endpoints
 
-Image URLs are built from relative page paths and the `i1`–`i4` CDN pool. Images do not receive the API key. The image loader rotates mirrors on server failures, decodes JPEG, PNG, GIF and WebP, and uses memory and disk caches.
+| Purpose | Method and path | Parameters | Response |
+| --- | --- | --- | --- |
+| Catalog | `GET /galleries` | `page` (1-based), `per_page` (up to 100) | `Pagination<GalleryListItem>` |
+| Search | `GET /search` | `query`, `page` (1-based), optional `sort` (stage 7b) | `Pagination<GalleryListItem>`, 25/page |
+| Galleries by tag | `GET /galleries/tagged` | `tag_id`, `page` (1-based), `per_page` (up to 100), optional `sort` | `Pagination<GalleryListItem>` |
+| Card authors | `GET /tags/ids` | Up to 100 unique IDs from `tag_ids`, comma-separated | `Tag[]`; authors use `type=artist` |
+| Tag list | `GET /tags/{type}` | `type` ∈ artist, category, character, group, language, parody, tag; `page`, `per_page` (up to 120) | `Pagination<Tag>` |
+| Gallery details | `GET /galleries/{id}` | `id` | `Gallery` |
+| Popular | `GET /galleries/popular` | — | List-item array |
+| Random | `GET /galleries/random` | — | `{"id": N}` |
+| Key validation | `GET /user` | — | Any successful HTTP status is sufficient |
 
-## Errors and tests
+Recorded API-response details:
 
-API errors are converted to `ApiError` values for network, unauthorized, rate-limit, HTTP and malformed-response cases. User messages hide technical details and secrets. Wiremock tests cover success, 401/403, 429, timeouts, malformed JSON, account operations and pagination forms.
+- The search path is **`/search`**. It returns 25 items per page and does not send `per_page`.
+- The application requests `per_page=25` for the catalog and tag collections; the column count depends on the window width.
+- `/galleries/tagged` (stage 7a) takes `tag_id`, `page` and `per_page` (up to 100); `total` in the envelope may be `null`, as in `/search`.
+- `POST /tags/search` searches from the beginning of a name across the selected type. Its JSON body is `{"type":"artist","query":"mori","limit":50}` and its response is an unpaginated array. `GET /search` supports `artist:"author name"` and `pages:>=24` (also `>`, `<`, `<=` and `=`).
+- `/tags/{type}` (stage 7a) accepts `artist`, `category`, `character`, `group`, `language`, `parody` or `tag`; the default `per_page` is 120. The client uses the default page size and displays every item from `result` in one scrollable table. Both endpoints are public read endpoints and need no authorization header.
+- Live `/galleries/popular` responses return a bare array instead of an envelope.
+- nhentai has **no chapters**: a `Gallery` contains a `pages` field with page objects.
+
+## Filter preset (stage 7b)
+
+User filters are a saved preset in `settings.toml` (`src/settings.rs`, `Filters`): language, excluded tag slugs, page count and sort order.
+
+- **Compilation into `/search`:** language becomes `language:<lang>`, each exclusion becomes `-tag:<slug>`, and the page-count condition becomes, for example, `pages:>=24`. Conditions are separated by spaces and empty fields are omitted.
+- **Catalog routing:** while a preset limits the result (`Filters::is_active`), the catalog switches to `/search`; otherwise it uses `GET /galleries`. In `GalleryDelegate::plan()` (`ui/library.rs`), a non-empty user query uses `/search` with the preset appended. An empty query in tag mode with active filters uses `/search` with a tag condition; without active filters it uses `/galleries/tagged`.
+- **Sorting:** `Filters::sort` is passed to `/search` and `/galleries/tagged` and does not by itself switch the catalog. Values are free text (for example `popular` or `date` from `AGENTS.md`); the live API does not expose a complete dictionary and the client performs no validation.
+
+The search syntax, based on the nhentaipy reference client, includes keywords, exact phrases in quotes, `-word`, `artist:name`, `language:english`, `tag:"big breasts"`, `pages:>10`, `favorites:>=100` and `uploaded:<7d`.
+
+## Schemas (checked against live responses)
+
+### Pagination envelope `{result, num_pages, per_page, total}`
+
+The `Pagination<T>` deserializer is tolerant: it accepts an envelope object (including `data` as an alias for `result`) and a bare array. With a bare array, `num_pages`, `per_page` and `total` remain `None`. Unknown fields are ignored.
+
+### List item (`GalleryListItem`)
+
+A card without details contains `id`, `media_id` (string), optional `english_title`, optional `japanese_title`, optional `thumbnail` plus dimensions, `num_pages`, `num_favorites`, `tag_ids[]` and `blacklisted`. `display_title()` chooses English title, then Japanese title, then `media_id`.
+
+Author names are resolved with `GET /tags/ids`; for cards with no resolved author or unresolved IDs, `GET /galleries/{id}` is used. A successful empty author list and a request error are handled separately.
+
+### Details (`Gallery`)
+
+`Gallery` contains `id`, `media_id`, a `title` object (`{english?, japanese?, pretty?}`), optional `cover`/`thumbnail` (`{path, width, height}` with relative paths such as `galleries/{media_id}/...`), `scanlator`, optional `upload_date`, `tags[]`, `num_pages`, `num_favorites` and `pages[]`.
+
+`upload_date` is the gallery publication time as Unix seconds. The details page displays it in the system time zone with the offset for the publication date. The model has no date for the original publication of an edition.
+
+- `tags[]`: `{id, type, name, slug, url, count, description?}`. In Rust, `type` is renamed to `tag_type` because `type` is a keyword. Types include `tag`, `artist`, `parody`, `category`, `language` and `group`.
+- `pages[]` (`PageInfo`): `{number, path, width, height, thumbnail?, ...}` — page number, relative file path, dimensions and thumbnail.
+
+### Image delivery (stage 5, implemented)
+
+- Schema paths are relative (`galleries/{media_id}/{number}.jpg`). `images::ImageLoader` adds hosts `https://i{1-4}.nhentai.net`; mirror order is deterministic from an FNV hash of the path. Network errors and 5xx responses try the next mirror; 404 and other 4xx responses fail immediately. `NH_RS_IMAGE_HOSTS` overrides the comma-separated mirror list. Thumbnails and covers use `t*.nhentai.net` and are not used in the reader.
+- Image downloads do **not** need an authorization header: the CDN serves images without the key, so mirror requests contain no `Authorization` header.
+- Supported formats are JPEG (`j`), PNG (`p`), GIF (`g`) and WebP; the `image` crate detects the format from the bytes.
+- URLs are static and not tokenized, so they have no TTL. A page-list refresh after a failed download is not needed (see §8 of `AGENTS.md`).
+- The memory cache is `MemoryCache` (moka with a byte limit and own accounting, storing decoded images). The disk cache is `DiskCache` in `ProjectDirs::cache_dir()/images`, named by SHA-256 of the URL and written atomically through a temporary file and rename. Parallel loads use `tokio::sync::Semaphore` (4); large pages are downscaled with `fast_image_resize` above 2048 px.
+
+## Errors and limits
+
+- Errors use a JSON object with an `error` string and optional `details` array; the body message is limited to 200 characters.
+- `ApiError::from_response` classifies responses: 400/422 become `BadResponse`, 401/403 `Unauthorized`, 429 `RateLimited` with `Retry-After` capped at 60 seconds, and 5xx `Http`. Invalid JSON in a successful response becomes `BadResponse`; network failures become `Network`.
+- `ApiError::user_message()` returns a UI-safe human-readable message without technical details (see §6 of `AGENTS.md`).
+- Client rate limiting uses a 120 requests / 60 seconds token bucket, matching the reference nhentaipy default. An empty bucket returns local `RateLimited` without a network request. For a server 429, the client waits for `Retry-After` once and retries when the delay is no more than five seconds; longer delays are shown with a **Retry** button. If `Retry-After` is absent, no retry is made.
+- Official server limits are not documented. The client-side limit does not guarantee that the service will never return 429.
+- Mass scraping and bypassing Cloudflare or content protections are not implemented.
+
+## Testing without the live network
+
+Client integration tests (`src/api/client.rs`, wiremock) cover success, 401/403, 429 with and without `Retry-After`, timeouts, connection failures, malformed JSON, 400/422, envelope and bare-array parsing, request parameters, favorites, comments and profiles. Model schemas are additionally checked against recorded responses (`src/api/models.rs`). Actual 1.5.0 checks are listed in the [development log](PROGRESS_EN.md).

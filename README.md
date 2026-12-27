@@ -65,15 +65,49 @@
 <details>
 <summary>Показать скриншоты</summary>
 
-В этот раздел можно добавить нейтральные скриншоты интерфейса с `MockMangaApi`, например:
+### Тёмная тема
 
-- каталог с тестовыми обложками и поиском;
-- страницу работы с описанием и превью страниц;
-- ридер с тестовой страницей;
-- настройки с переключателем языка и темой;
-- экраны «Теги», «Подписки», «Профиль» и «О приложении».
+**Каталог**
 
-Не добавляйте реальные страницы, обложки, комментарии, API-ключи, личные данные или материалы, предназначенные для совершеннолетних. Сохраняйте изображения в `docs/screenshots/` и используйте PNG/WebP с короткими описательными именами.
+![Каталог nh-rs](docs/screenshots/nh-rs-catalog-black.png)
+
+**Страница манги**
+
+![Манга nh-rs](docs/screenshots/nh-rs-manga-black.png)
+
+**Ридер**
+
+![Ридер nh-rs](docs/screenshots/nh-rs-reader-black.png)
+
+**Раздел тегов**
+
+![Теги nh-rs](docs/screenshots/nh-rs-tags-black.png)
+
+**Раздел настроек**
+
+![Настройки nh-rs](docs/screenshots/nh-rs-settings-black.png)
+
+### Белая тема
+
+**Каталог**
+
+![Каталог nh-rs](docs/screenshots/nh-rs-catalog-white.png)
+
+**Страница манги**
+
+![Манга nh-rs](docs/screenshots/nh-rs-manga-white.png)
+
+**Ридер**
+
+![Ридер nh-rs](docs/screenshots/nh-rs-reader-white.png)
+
+**Раздел тегов**
+
+![Теги nh-rs](docs/screenshots/nh-rs-tags-white.png)
+
+**Раздел настроек**
+
+![Настройки nh-rs](docs/screenshots/nh-rs-settings-white.png)
 
 </details>
 
