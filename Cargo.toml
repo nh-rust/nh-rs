@@ -1,6 +1,6 @@
 [package]
 name = "nh-rs"
-version = "1.4.0"
+version = "1.5.0"
 edition = "2024"
 description = "Desktop manga browser for the nhentai API, built with Rust and GPUI"
 license = "MIT"
@@ -39,6 +39,7 @@ semver = "1.0.28"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "^0.10"
+sys-locale = "0.3.2"
 tempfile = "3"
 thiserror = "2.0.21"
 tokio = { version = "1.55.0", features = ["sync", "time"] }

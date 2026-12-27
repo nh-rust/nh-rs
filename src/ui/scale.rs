@@ -63,12 +63,12 @@ mod tests {
                         .debug_selector(|| "heading".into())
                         .text_lg()
                         .line_height(rems(1.5))
-                        .child("Settings"),
+                        .child(crate::ui::i18n::tr("Settings")),
                 )
                 .child(
                     div()
                         .debug_selector(|| "button".into())
-                        .child(Button::new("save").label("Save")),
+                        .child(Button::new("save").label(crate::ui::i18n::tr("Save"))),
                 )
                 .child(
                     div()

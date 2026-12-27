@@ -9,7 +9,7 @@ use serde::Deserialize;
 mod portable;
 #[cfg(windows)]
 pub(crate) use portable::clean_backup;
-pub(crate) use portable::{InstallPlan, install};
+pub(crate) use portable::{InstallMessage, InstallPlan, install};
 
 /// Версия установленной сборки из манифеста Cargo.
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");

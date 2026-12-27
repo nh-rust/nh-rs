@@ -8,6 +8,8 @@
 //!
 //! Флаги `open`/`back` забирает AppView (паттерн §6.2: notify → take).
 
+use crate::ui::i18n::tr_format;
+use crate::ui::i18n::{tr, tr_static};
 use crate::ui::scale::scaled_px;
 
 use gpui::prelude::*;
@@ -43,12 +45,12 @@ pub enum SavedMode {
 impl SavedMode {
     /// Заголовок экрана.
     pub fn title(self) -> &'static str {
-        match self {
+        tr_static(match self {
             Self::Bookmarks => "Закладки",
             Self::Favorites => "Избранное nhentai",
             Self::History => "История",
             Self::Offline => "Оффлайн",
-        }
+        })
     }
 }
 
@@ -75,7 +77,7 @@ struct AccountFavorites {
     page: u32,
     requested: u32,
     result: Option<Pagination<GalleryListItem>>,
-    error: Option<String>,
+    error: Option<ApiError>,
     task: Option<Task<()>>,
 }
 
@@ -145,7 +147,7 @@ impl SavedView {
                         state.page = page;
                         state.result = Some(result);
                     }
-                    Err(error) => state.error = Some(error.user_message()),
+                    Err(error) => state.error = Some(error),
                 }
                 cx.notify();
             });
@@ -252,7 +254,7 @@ impl Render for SavedView {
             .gap_2()
             .child(
                 Button::new("saved-back")
-                    .label("← Назад")
+                    .label(tr("← Назад"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.back = true;
                         cx.notify();
@@ -268,26 +270,26 @@ impl Render for SavedView {
         let header = header.when(self.mode == SavedMode::Offline, |el| {
             let d = self.downloads.read(cx);
             el.when(!d.running.is_empty(), |e| {
-                e.child(
-                    div()
-                        .text_sm()
-                        .child(format!("Загружается: {}", d.running.len())),
-                )
+                e.child(div().text_sm().child(tr_format!(
+                    "Загружается: {}",
+                    "Downloading: {}",
+                    d.running.len()
+                )))
             })
             .when(d.delete_error.is_some(), |e| {
-                e.child(div().text_color(palette.error).child("Ошибка удаления"))
+                e.child(div().text_color(palette.error).child(tr("Ошибка удаления")))
             })
         });
         let header = header.when(self.mode == SavedMode::Bookmarks, |el| {
             el.child(
                 Button::new("bookmarks-export")
-                    .label("Экспорт JSON")
+                    .label(tr("Экспорт JSON"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         let prompt = cx.prompt_for_paths(PathPromptOptions {
                             files: false,
                             directories: true,
                             multiple: false,
-                            prompt: Some("Выбрать папку для экспорта закладок".into()),
+                            prompt: Some(tr_static("Выбрать папку для экспорта закладок").into()),
                         });
                         let entries = this.bookmarks.clone();
                         cx.spawn(async move |this, cx| {
@@ -316,13 +318,13 @@ impl Render for SavedView {
             )
             .child(
                 Button::new("bookmarks-import")
-                    .label("Импорт JSON")
+                    .label(tr("Импорт JSON"))
                     .on_click(cx.listener(|_this, _, _, cx| {
                         let prompt = cx.prompt_for_paths(PathPromptOptions {
                             files: true,
                             directories: false,
                             multiple: false,
-                            prompt: Some("Выбрать JSON закладок".into()),
+                            prompt: Some(tr_static("Выбрать JSON закладок").into()),
                         });
                         cx.spawn(async move |this, cx| {
                             let path = match prompt.await {
@@ -369,7 +371,7 @@ impl Render for SavedView {
                 .flex_wrap()
                 .child(
                     Button::new("favorites-prev")
-                        .label("←")
+                        .label(tr("←"))
                         .disabled(busy || page <= 1)
                         .on_click(cx.listener(move |view, _, _, cx| {
                             view.load_favorites(page.saturating_sub(1).max(1), cx)
@@ -378,7 +380,7 @@ impl Render for SavedView {
                 .child(format!("{page} / {pages}"))
                 .child(
                     Button::new("favorites-next")
-                        .label("→")
+                        .label(tr("→"))
                         .disabled(busy || page >= pages)
                         .on_click(
                             cx.listener(move |view, _, _, cx| view.load_favorites(page + 1, cx)),
@@ -386,18 +388,23 @@ impl Render for SavedView {
                 )
                 .child(
                     Button::new("favorites-refresh")
-                        .label(if busy {
+                        .label(tr_static(if busy {
                             "Загрузка…"
                         } else {
                             "Обновить"
-                        })
+                        }))
                         .disabled(busy)
                         .on_click(
                             cx.listener(move |view, _, _, cx| view.load_favorites(requested, cx)),
                         ),
                 )
-                .when_some(state.error.clone(), |row, error| {
-                    row.child(div().text_sm().text_color(palette.error).child(error))
+                .when_some(state.error.as_ref(), |row, error| {
+                    row.child(
+                        div()
+                            .text_sm()
+                            .text_color(palette.error)
+                            .child(error.user_message()),
+                    )
                 })
         });
         v_flex()
@@ -538,7 +545,7 @@ impl SavedView {
                 .justify_center()
                 .text_sm()
                 .text_color(palette.text_secondary)
-                .child(hint)
+                .child(tr_static(hint))
                 .into_any_element();
         }
         let grid_padding = scaled_px(16., cx);
@@ -558,8 +565,10 @@ impl SavedView {
                     |&(id, title, thumbnail, pages, timestamp, last, ref artists)| {
                         let date = (self.mode != SavedMode::Favorites)
                             .then(|| store::format_unix_date(timestamp));
-                        let info = last
-                            .map_or_else(|| format!("{pages} стр."), |page| format!("Стр. {page}"));
+                        let info = last.map_or_else(
+                            || tr_format!("{pages} стр.", "{pages} pp."),
+                            |page| tr_format!("Стр. {page}", "Page {page}"),
+                        );
                         div()
                             .relative()
                             .id(("saved-card", id))
@@ -630,8 +639,8 @@ impl SavedView {
                                         .text_color(gpui::white())
                                         .hover(|e| e.bg(palette.accent_hover.opacity(0.94)))
                                         .role(Role::Button)
-                                        .aria_label("Удалить оффлайн-копию")
-                                        .child("Удалить")
+                                        .aria_label(tr("Удалить оффлайн-копию"))
+                                        .child(tr("Удалить"))
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             cx.stop_propagation();
                                             Downloads::confirm_remove(
@@ -656,12 +665,12 @@ impl SavedView {
                                         .bg(palette.surface)
                                         .text_color(palette.accent)
                                         .role(Role::Button)
-                                        .aria_label("Убрать из избранного")
+                                        .aria_label(tr("Убрать из избранного"))
                                         .tab_index(0)
                                         .tooltip(|window, cx| {
-                                            gpui_component::tooltip::Tooltip::new(
+                                            gpui_component::tooltip::Tooltip::new(tr_static(
                                                 "Убрать из избранного",
-                                            )
+                                            ))
                                             .build(window, cx)
                                         })
                                         .child(super::shelf::icon(super::shelf::FILLED, cx))

@@ -10,11 +10,13 @@
 ![GPUI](https://img.shields.io/badge/GUI-GPUI-5B8DEF?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-lightgrey?style=for-the-badge)
 ![API](https://img.shields.io/badge/API-nhentai%20v2-ED2553?style=for-the-badge)
-![Version](https://img.shields.io/badge/Version-v1.4.0-succes?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-v1.5.0-success?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 ![Audience](https://img.shields.io/badge/Service%20content-18%2B-critical?style=for-the-badge)
 
 [Скачать](https://github.com/nh-rust/nh-rs/releases/latest) · [GitHub](https://github.com/nh-rust/nh-rs) · [Telegram](https://t.me/uly_lehanef)
+
+[English README](README_EN.md)
 
 </div>
 
@@ -33,6 +35,7 @@
 - **Импорт и экспорт:** закладки и отслеживаемые авторы/группы сохраняются в JSON и импортируются обратно без дублей.
 - **Офлайн и экспорт:** чтение скачанных работ и сохранение в CBZ.
 - **Настройки:** тёмная и светлая темы, управление ключом, раздельная очистка кэша и офлайн-копий.
+- **Язык интерфейса:** русский, English или автоматический выбор по языку системы; встроенный интерфейс переведён на английский на 100%.
 - **Безопасность:** API-ключ хранится в системном keyring (в Linux есть запасной вариант с зашифрованным файлом).
 - **Обновления:** проверка через GitHub Releases, встроенный журнал изменений и установка проверенных обновлений для AppImage и portable ZIP с меткой сборки.
 - **Навигация:** боковые клавиши мыши возвращают вперёд и назад, а каталог имеет пагинацию
@@ -52,10 +55,27 @@
 
 ## 🚀 Статус проекта
 
-Версия исходников — **1.4.0**. Опубликованные сборки доступны на [странице релизов](https://github.com/nh-rust/nh-rs/releases). Проверки и состояние выпуска описаны в [журнале разработки](docs/PROGRESS.md).
+Версия исходников — **1.5.0**. Что изменилось, описано в [журнале изменений](CHANGELOG.md#150---2026-12-27). Опубликованные сборки доступны на [странице релизов](https://github.com/nh-rust/nh-rs/releases).
 
 - [Что нового](CHANGELOG.md)
 - [Сообщить о проблеме](https://github.com/nh-rust/nh-rs/issues)
+
+## 📸 Скриншоты
+
+<details>
+<summary>Показать скриншоты</summary>
+
+В этот раздел можно добавить нейтральные скриншоты интерфейса с `MockMangaApi`, например:
+
+- каталог с тестовыми обложками и поиском;
+- страницу работы с описанием и превью страниц;
+- ридер с тестовой страницей;
+- настройки с переключателем языка и темой;
+- экраны «Теги», «Подписки», «Профиль» и «О приложении».
+
+Не добавляйте реальные страницы, обложки, комментарии, API-ключи, личные данные или материалы, предназначенные для совершеннолетних. Сохраняйте изображения в `docs/screenshots/` и используйте PNG/WebP с короткими описательными именами.
+
+</details>
 
 ## 🛠 Сборка из исходников
 
@@ -99,12 +119,18 @@ API-ключ не хранится в открытом виде: Windows — Cre
 ## 📚 Документация
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — архитектура и потоки данных
+- [docs/ARCHITECTURE_EN.md](docs/ARCHITECTURE_EN.md) — architecture and data flows in English
 - [docs/API.md](docs/API.md) — эндпоинты и модели API
+- [docs/API_EN.md](docs/API_EN.md) — API endpoints and models in English
 - [docs/SECURITY.md](docs/SECURITY.md) — хранение ключа и модель угроз
+- [docs/SECURITY_EN.md](docs/SECURITY_EN.md) — key storage and threat model in English
 - [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — инструкция пользователя
-- [BUILD.md](BUILD.md) — ручная сборка и форматы поставки
+- [docs/USER_GUIDE_EN.md](docs/USER_GUIDE_EN.md) — user guide in English
+- [BUILD.md](BUILD.md) — ручная сборка и форматы поставки ([English](BUILD_EN.md))
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) — окружение разработки и тесты
-- [CHANGELOG.md](CHANGELOG.md) — история изменений
+- [docs/DEVELOPMENT_EN.md](docs/DEVELOPMENT_EN.md) — development environment and checks in English
+- [CHANGELOG.md](CHANGELOG.md) — история изменений ([English](CHANGELOG_EN.md))
+- [CONTRIBUTING.md](CONTRIBUTING.md) — участие в разработке, переводах и создание issue ([English](CONTRIBUTING_EN.md))
 - [docs/PLAN.md](docs/PLAN.md) · [docs/PROGRESS.md](docs/PROGRESS.md) — история разработки
 
 ## 📄 Лицензия

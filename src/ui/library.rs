@@ -17,7 +17,11 @@
 //! до 25 галерей в адаптивных колонках; клик по карточке открывает Details.
 //! Пагинация и повтор запроса находятся в шапке экрана.
 //!
-use std::time::Duration;
+use crate::ui::i18n::tr_format;
+use crate::ui::i18n::{tr, tr_static};
+use std::{rc::Rc, time::Duration};
+
+use super::followed::FollowStatus;
 
 use crate::ui::scale::scaled_px;
 
@@ -492,7 +496,7 @@ pub struct LibraryView {
     follow_request: Option<Tag>,
     followed: bool,
     follow_busy: bool,
-    follow_status: String,
+    follow_status: Option<Rc<FollowStatus>>,
     back: bool,
     can_go_back: bool,
     subscription: Option<u64>,
@@ -512,11 +516,11 @@ enum PageOrder {
 }
 impl PageOrder {
     fn label(self) -> &'static str {
-        match self {
+        tr_static(match self {
             Self::Server => "По умолчанию",
             Self::Title => "По названию",
             Self::Length => "По объёму",
-        }
+        })
     }
     fn next(self) -> Self {
         match self {
@@ -531,11 +535,11 @@ impl LibraryView {
     pub(crate) fn window_title(&self, cx: &App) -> String {
         let delegate = self.catalog.read(cx);
         if !delegate.query().is_empty() {
-            "Поиск".to_string()
+            tr("Поиск")
         } else if let Some(tag) = delegate.tag() {
-            format!("Тег: {}", tag.name)
+            tr_format!("Тег: {}", "Tag: {}", tag.name)
         } else {
-            "Каталог".to_string()
+            tr("Каталог")
         }
     }
 
@@ -588,9 +592,8 @@ impl LibraryView {
             delegate.previews = Some(Previews::new(loader.clone(), cx));
             delegate
         });
-        let search_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Поиск по названию или тегам"));
-        let page_input = cx.new(|cx| InputState::new(window, cx).placeholder("Стр."));
+        let search_input = cx.new(|cx| InputState::new(window, cx));
+        let page_input = cx.new(|cx| InputState::new(window, cx));
         cx.subscribe_in(&page_input, window, |this, _, event, window, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
                 this.submit_page(cx);
@@ -628,7 +631,7 @@ impl LibraryView {
             follow_request: None,
             followed: false,
             follow_busy: false,
-            follow_status: String::new(),
+            follow_status: None,
             back: false,
             can_go_back: false,
             subscription: None,
@@ -702,7 +705,12 @@ impl LibraryView {
         self.follow_request.take()
     }
 
-    pub(crate) fn sync_followed(&mut self, busy: bool, status: String, cx: &mut Context<Self>) {
+    pub(crate) fn sync_followed(
+        &mut self,
+        busy: bool,
+        status: Option<Rc<FollowStatus>>,
+        cx: &mut Context<Self>,
+    ) {
         self.followed = self
             .catalog
             .read(cx)
@@ -881,11 +889,11 @@ impl LibraryView {
                         .into_iter()
                         .map(|(id, title, num_pages, artists, preview)| {
                             let saved = self.bookmarks.contains(&id);
-                            let label = if saved {
+                            let label = tr_static(if saved {
                                 "Убрать из избранного"
                             } else {
                                 "В закладки"
-                            };
+                            });
                             let heart = h_flex()
                                 .id(("catalog-favorite", id))
                                 .absolute()
@@ -933,7 +941,10 @@ impl LibraryView {
                                 .hover(|card| card.text_color(palette.accent_hover))
                                 .cursor_pointer()
                                 .role(Role::Button)
-                                .aria_label(format!("{title} — {num_pages} страниц"))
+                                .aria_label(tr_format!(
+                                    "{title} — {num_pages} страниц",
+                                    "{title} — Pages: {num_pages}"
+                                ))
                                 .tab_index(0)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.open_gallery = Some(id);
@@ -971,7 +982,10 @@ impl LibraryView {
                                             div()
                                                 .text_xs()
                                                 .text_color(palette.text_secondary)
-                                                .child(format!("{num_pages} стр.")),
+                                                .child(tr_format!(
+                                                    "{num_pages} стр.",
+                                                    "{num_pages} pp."
+                                                )),
                                         ),
                                 )
                         }),
@@ -995,6 +1009,13 @@ impl LibraryView {
 
 impl Render for LibraryView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        input_behavior::localize_placeholder(
+            &self.search_input,
+            "Поиск по названию или тегам",
+            window,
+            cx,
+        );
+        input_behavior::localize_placeholder(&self.page_input, "Стр.", window, cx);
         // Всё читаем в локальные значения: цепочка билдера с временными
         // заимствованиями и `cx.listener` конфликтует по заимствованию.
         let palette = current_palette(cx);
@@ -1010,13 +1031,13 @@ impl Render for LibraryView {
             // Заголовок: поиск перекрывает режим тега (этап 7a); активный
             // пресет фильтров помечает каталог (этап 7b).
             let title = if !delegate.query().is_empty() {
-                "Поиск".to_string()
+                tr("Поиск")
             } else if let Some(tag) = delegate.tag() {
-                format!("Тег: {}", tag.name)
+                tr_format!("Тег: {}", "Tag: {}", tag.name)
             } else if delegate.filters_active() {
-                "Каталог · фильтры".to_string()
+                tr("Каталог · фильтры")
             } else {
-                "Каталог".to_string()
+                tr("Каталог")
             };
             (
                 delegate.items().len(),
@@ -1040,8 +1061,11 @@ impl Render for LibraryView {
         };
         self.sync_page_input(window, cx, page);
         let compact = width < scaled_px(780., cx);
-        let count = total.map_or_else(|| shown.to_string(), |n| format!("{shown} из {n}"));
-        let author_status = author.is_some() && !self.follow_status.is_empty();
+        let count = total.map_or_else(
+            || shown.to_string(),
+            |n| tr_format!("{shown} из {n}", "{shown} of {n}"),
+        );
+        let author_status = self.follow_status.as_deref().filter(|_| author.is_some());
         let title_row = h_flex()
             .flex_1()
             .min_w(scaled_px(240., cx).min((width - grid_padding * 2.).max(px(1.))))
@@ -1061,11 +1085,11 @@ impl Render for LibraryView {
                         .debug_selector(|| "library-follow-author".into())
                         .child(
                             Button::new("library-follow-author")
-                                .label(if self.followed {
+                                .label(tr_static(if self.followed {
                                     "Не следить"
                                 } else {
                                     "Отслеживать"
-                                })
+                                }))
                                 .disabled(self.follow_busy)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.follow_request = Some(tag.clone());
@@ -1086,7 +1110,7 @@ impl Render for LibraryView {
                     .child(
                         Button::new("library-back")
                             .large()
-                            .label("← Назад")
+                            .label(tr("← Назад"))
                             .disabled(
                                 !self.can_go_back
                                     && page == 1
@@ -1135,7 +1159,11 @@ impl Render for LibraryView {
                     .child(
                         Button::new("library-sort")
                             .icon(icon(shelf::SORT, cx))
-                            .tooltip(format!("Сортировка страницы: {}", self.order.label()))
+                            .tooltip(tr_format!(
+                                "Сортировка страницы: {}",
+                                "Sort current page: {}",
+                                self.order.label()
+                            ))
                             .when(!compact, |b| b.label(self.order.label()))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.order = this.order.next();
@@ -1153,11 +1181,11 @@ impl Render for LibraryView {
                                 },
                                 cx,
                             ))
-                            .tooltip(if self.dense {
+                            .tooltip(tr_static(if self.dense {
                                 "Крупные обложки"
                             } else {
                                 "Компактная сетка"
-                            })
+                            }))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.dense = !this.dense;
                                 let mut settings = Settings::load();
@@ -1170,7 +1198,7 @@ impl Render for LibraryView {
                     )
                     .child(
                         Button::new("library-prev-page")
-                            .label("‹")
+                            .label(tr("‹"))
                             .disabled(loading || !can_prev)
                             .on_click(cx.listener(|this, _, _, cx| this.change_page(false, cx))),
                     )
@@ -1182,18 +1210,18 @@ impl Render for LibraryView {
                     )
                     .child(
                         Button::new("library-next-page")
-                            .label("›")
+                            .label(tr("›"))
                             .disabled(loading || !can_next)
                             .on_click(cx.listener(|this, _, _, cx| this.change_page(true, cx))),
                     ),
             )
-            .when(author_status, |e| {
+            .when_some(author_status, |e, status| {
                 e.child(
                     div()
                         .px(grid_padding)
                         .text_sm()
                         .text_color(palette.text_secondary)
-                        .child(self.follow_status.clone()),
+                        .child(status.text()),
                 )
             })
             .when(self.bookmark_error, |e| {
@@ -1201,7 +1229,7 @@ impl Render for LibraryView {
                     div()
                         .px(grid_padding)
                         .text_color(palette.error)
-                        .child("Не удалось обновить закладки"),
+                        .child(tr("Не удалось обновить закладки")),
                 )
             });
 
@@ -1217,7 +1245,7 @@ impl Render for LibraryView {
                     .child(div().text_sm().text_color(palette.error).child(message))
                     .child(
                         Button::new("library-retry")
-                            .label("Повторить")
+                            .label(tr("Повторить"))
                             .on_click(cx.listener(|this, _, _, cx| this.retry(cx))),
                     ),
             );
@@ -1241,14 +1269,18 @@ impl Render for LibraryView {
                     .min_h_0()
                     .overflow_hidden()
                     .child(if loading {
-                        div().px_4().text_sm().child("Загрузка…").into_any_element()
+                        div()
+                            .px_4()
+                            .text_sm()
+                            .child(tr("Загрузка…"))
+                            .into_any_element()
                     } else if failed {
                         div().into_any_element()
                     } else if shown == 0 {
                         div()
                             .px_4()
                             .text_sm()
-                            .child("Галереи не найдены")
+                            .child(tr("Галереи не найдены"))
                             .into_any_element()
                     } else {
                         self.render_grid(width, cx).into_any_element()
@@ -1266,7 +1298,7 @@ impl Render for LibraryView {
                     .border_color(palette.border)
                     .child(
                         Button::new("library-bottom-prev-page")
-                            .label("‹")
+                            .label(tr("‹"))
                             .disabled(loading || !can_prev)
                             .on_click(cx.listener(|this, _, _, cx| this.change_page(false, cx))),
                     )
@@ -1281,11 +1313,11 @@ impl Render for LibraryView {
                         div()
                             .text_sm()
                             .text_color(palette.text_secondary)
-                            .child(format!("из {pages}")),
+                            .child(tr_format!("из {pages}", "of {pages}")),
                     )
                     .child(
                         Button::new("library-bottom-next-page")
-                            .label("›")
+                            .label(tr("›"))
                             .disabled(loading || !can_next)
                             .on_click(cx.listener(|this, _, _, cx| this.change_page(true, cx))),
                     ),

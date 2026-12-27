@@ -7,6 +7,8 @@ use super::library::RequestPlan;
 use super::shelf;
 use crate::api::{ApiError, ApiHandle};
 use crate::settings::{Filters, Settings};
+use crate::ui::i18n::tr_format;
+use crate::ui::i18n::{tr, tr_static};
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::Disableable as _;
@@ -14,6 +16,7 @@ use gpui_component::button::Button;
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{h_flex, v_flex};
 use std::collections::BTreeSet;
+use std::rc::Rc;
 use std::time::Duration;
 
 use crate::api::models::Tag;
@@ -61,8 +64,59 @@ pub struct FollowedView {
     back: bool,
     check: Option<Task<()>>,
     api: Option<ApiHandle>,
-    status: String,
+    status: Option<Rc<FollowStatus>>,
     rejected: bool,
+}
+
+pub(crate) enum FollowStatus {
+    Message(&'static str),
+    Checking(usize, usize, String),
+    Checked {
+        completed: usize,
+        total: usize,
+        errors: Vec<(String, ApiError)>,
+        save_failed: bool,
+    },
+    Imported(usize),
+}
+
+impl FollowStatus {
+    pub(crate) fn text(&self) -> String {
+        match self {
+            Self::Message(key) => tr(key),
+            Self::Checking(index, total, name) => {
+                tr_format!(
+                    "Проверка {index}/{total} · {name}",
+                    "Checking {index}/{total} · {name}"
+                )
+            }
+            Self::Checked {
+                completed,
+                total,
+                errors,
+                save_failed,
+            } => {
+                let summary = tr_format!(
+                    "Проверено: {completed} из {total}",
+                    "Checked: {completed} of {total}"
+                );
+                let details = errors
+                    .iter()
+                    .map(|(name, error)| format!("{name}: {}", error.user_message()))
+                    .chain(save_failed.then(|| tr("Не удалось записать подписки")))
+                    .collect::<Vec<_>>();
+                if details.is_empty() {
+                    summary
+                } else {
+                    format!("{summary}. {}", details.join("; "))
+                }
+            }
+            Self::Imported(count) => tr_format!(
+                "Импортировано подписок: {count}",
+                "Subscriptions imported: {count}"
+            ),
+        }
+    }
 }
 
 impl FollowedView {
@@ -83,7 +137,7 @@ impl FollowedView {
             back: false,
             check: None,
             api: None,
-            status: String::new(),
+            status: None,
             rejected: false,
         }
     }
@@ -98,7 +152,7 @@ impl FollowedView {
         std::mem::take(&mut self.back)
     }
 
-    pub(crate) fn state(&self) -> (bool, String) {
+    pub(crate) fn state(&self) -> (bool, Option<Rc<FollowStatus>>) {
         (self.check.is_some(), self.status.clone())
     }
     fn last_page(&self) -> usize {
@@ -132,7 +186,9 @@ impl FollowedView {
                     .unwrap()
                     .snapshot
                     .unread = unread;
-                self.status = "Не удалось сохранить отметку о просмотре".into();
+                self.status = Some(Rc::new(FollowStatus::Message(
+                    "Не удалось сохранить отметку о просмотре",
+                )));
             }
             cx.notify();
         }
@@ -148,9 +204,13 @@ impl FollowedView {
                     self.refresh(api, Some(tag.id), cx);
                     return;
                 }
-                self.status = "Подписка удалена".into();
+                self.status = Some(Rc::new(FollowStatus::Message("Подписка удалена")));
             }
-            Err(_) => self.status = "Не удалось изменить подписку".into(),
+            Err(_) => {
+                self.status = Some(Rc::new(FollowStatus::Message(
+                    "Не удалось изменить подписку",
+                )))
+            }
         }
         cx.notify();
     }
@@ -172,13 +232,18 @@ impl FollowedView {
         self.check = Some(cx.spawn(async move |this, cx| {
             let mut errors = Vec::new();
             let mut completed = 0;
+            let mut save_failed = false;
             for (index, (tag, filters)) in targets.into_iter().enumerate() {
                 if index > 0 {
                     executor.timer(Duration::from_millis(550)).await;
                 }
                 if this
                     .update(cx, |view, cx| {
-                        view.status = format!("Проверка {}/{} · {}", index + 1, total, tag.name);
+                        view.status = Some(Rc::new(FollowStatus::Checking(
+                            index + 1,
+                            total,
+                            tag.name.clone(),
+                        )));
                         cx.notify();
                     })
                     .is_err()
@@ -205,19 +270,21 @@ impl FollowedView {
                         match updated {
                             Ok(true) => completed += 1,
                             Ok(false) => {
-                                errors.push("Не удалось записать подписки".into());
+                                save_failed = true;
                                 break;
                             }
                             Err(_) => return,
                         }
                     }
                     Err(err) => {
-                        errors.push(format!("{}: {}", tag.name, err.user_message()));
-                        if matches!(err, ApiError::Unauthorized(_)) {
+                        let unauthorized = matches!(err, ApiError::Unauthorized(_));
+                        let limited = matches!(err, ApiError::RateLimited { .. });
+                        errors.push((tag.name, err));
+                        if unauthorized {
                             let _ = this.update(cx, |view, _| view.rejected = true);
                             break;
                         }
-                        if matches!(err, ApiError::RateLimited { .. }) {
+                        if limited {
                             break;
                         }
                     }
@@ -225,15 +292,18 @@ impl FollowedView {
             }
             let _ = this.update(cx, |view, cx| {
                 view.check = None;
-                view.status = if errors.is_empty() {
-                    if only.is_some() {
-                        "Подписка сохранена".into()
+                view.status = Some(Rc::new(
+                    if only.is_some() && errors.is_empty() && !save_failed {
+                        FollowStatus::Message("Подписка сохранена")
                     } else {
-                        format!("Проверено: {completed} из {total}")
-                    }
-                } else {
-                    format!("Проверено: {completed} из {total}. {}", errors.join("; "))
-                };
+                        FollowStatus::Checked {
+                            completed,
+                            total,
+                            errors,
+                            save_failed,
+                        }
+                    },
+                ));
                 cx.notify();
             });
         }));
@@ -245,9 +315,11 @@ impl FollowedView {
         if self.check.is_some() {
             return;
         }
-        self.status.clear();
+        self.status = None;
         if let Err(err) = store::remove_followed(tag_id) {
-            self.status = "Не удалось удалить подписку".into();
+            self.status = Some(Rc::new(FollowStatus::Message(
+                "Не удалось удалить подписку",
+            )));
             tracing::warn!(%err, "не удалось снять отслеживание тега");
         }
         self.reload_entries();
@@ -298,21 +370,21 @@ impl Render for FollowedView {
             .gap_2()
             .child(
                 Button::new("followed-back")
-                    .label("← Назад")
+                    .label(tr("← Назад"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.back = true;
                         cx.notify();
                     })),
             )
-            .child(div().text_lg().child("Подписки"))
+            .child(div().text_lg().child(tr("Подписки")))
             .child(div().flex_1())
             .child(
                 Button::new("followed-refresh")
-                    .label(if self.check.is_some() {
+                    .label(tr_static(if self.check.is_some() {
                         "Проверяю…"
                     } else {
                         "Обновить"
-                    })
+                    }))
                     .disabled(self.check.is_some() || self.entries.is_empty())
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Some(api) = this.api.clone() {
@@ -322,13 +394,13 @@ impl Render for FollowedView {
             )
             .child(
                 Button::new("followed-export")
-                    .label("Экспорт JSON")
+                    .label(tr("Экспорт JSON"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         let prompt = cx.prompt_for_paths(PathPromptOptions {
                             files: false,
                             directories: true,
                             multiple: false,
-                            prompt: Some("Выбрать папку для экспорта подписок".into()),
+                            prompt: Some(tr_static("Выбрать папку для экспорта подписок").into()),
                         });
                         let entries = this.entries.clone();
                         cx.spawn(async move |this, cx| {
@@ -346,11 +418,11 @@ impl Render for FollowedView {
                                 _ => return,
                             };
                             let _ = this.update(cx, |view, cx| {
-                                view.status = match result {
-                                    Ok(Some(_)) => "Подписки экспортированы".into(),
-                                    Ok(None) => "Не выбрана папка".into(),
-                                    Err(_) => "Не удалось экспортировать подписки".into(),
-                                };
+                                view.status = Some(Rc::new(FollowStatus::Message(match result {
+                                    Ok(Some(_)) => "Подписки экспортированы",
+                                    Ok(None) => "Не выбрана папка",
+                                    Err(_) => "Не удалось экспортировать подписки",
+                                })));
                                 cx.notify();
                             });
                         })
@@ -359,13 +431,13 @@ impl Render for FollowedView {
             )
             .child(
                 Button::new("followed-import")
-                    .label("Импорт JSON")
+                    .label(tr("Импорт JSON"))
                     .on_click(cx.listener(|_this, _, _, cx| {
                         let prompt = cx.prompt_for_paths(PathPromptOptions {
                             files: true,
                             directories: false,
                             multiple: false,
-                            prompt: Some("Выбрать JSON подписок".into()),
+                            prompt: Some(tr_static("Выбрать JSON подписок").into()),
                         });
                         cx.spawn(async move |this, cx| {
                             let path = match prompt.await {
@@ -381,10 +453,12 @@ impl Render for FollowedView {
                                 })
                                 .and_then(store::import_followed);
                             let _ = this.update(cx, |view, cx| {
-                                view.status = match result {
-                                    Ok(count) => format!("Импортировано подписок: {count}"),
-                                    Err(_) => "Не удалось импортировать JSON подписок".into(),
-                                };
+                                view.status = Some(Rc::new(match result {
+                                    Ok(count) => FollowStatus::Imported(count),
+                                    Err(_) => FollowStatus::Message(
+                                        "Не удалось импортировать JSON подписок",
+                                    ),
+                                }));
                                 view.reload_entries();
                                 cx.notify();
                             });
@@ -398,11 +472,10 @@ impl Render for FollowedView {
             .pb_2()
             .text_sm()
             .text_color(palette.text_secondary)
-            .child(if self.status.is_empty() {
-                "Проверка использует фильтры на момент подписки.".to_owned()
-            } else {
-                self.status.clone()
-            });
+            .child(self.status.as_deref().map_or_else(
+                || tr("Проверка использует фильтры на момент подписки."),
+                FollowStatus::text,
+            ));
 
         let body = if self.entries.is_empty() {
             div()
@@ -411,8 +484,7 @@ impl Render for FollowedView {
                 .items_center()
                 .justify_center()
                 .child(div().text_sm().text_color(palette.text_secondary).child(
-                    "Пока нет подписок. На экране «Теги» (вкладки «Авторы» и \
-                             «Группы») отметьте теги кнопкой «Следить».",
+                    tr_static("Пока нет подписок. На экране «Теги» (вкладки «Авторы» и «Группы») отметьте теги кнопкой «Следить»."),
                 ))
                 .into_any_element()
         } else {
@@ -467,20 +539,20 @@ impl Render for FollowedView {
                                 })
                                 .child(div().text_xs().text_color(palette.text_secondary).child(
                                     entry.snapshot.works.as_ref().map_or_else(
-                                        || "Нужна проверка".into(),
-                                        |ids| format!("Работ: {}", ids.len()),
+                                        || tr("Нужна проверка"),
+                                        |ids| tr_format!("Работ: {}", "Galleries: {}", ids.len()),
                                     ),
                                 ))
                                 .child(div().text_sm().text_color(palette.text_secondary).child(
                                     format!(
                                         "{} · {}",
-                                        Self::type_label(&entry.tag_type),
+                                        tr_static(Self::type_label(&entry.tag_type)),
                                         store::format_unix_date(entry.added_at)
                                     ),
                                 ))
                                 .child(
                                     Button::new(format!("followed-unfollow-{tag_id}"))
-                                        .label("Не следить")
+                                        .label(tr("Не следить"))
                                         .disabled(self.check.is_some())
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             cx.stop_propagation();
@@ -536,23 +608,24 @@ impl Render for FollowedView {
                         .justify_center()
                         .child(
                             Button::new("followed-prev-page")
-                                .label("‹")
-                                .accessibility_label("Предыдущая страница подписок")
+                                .label(tr("‹"))
+                                .accessibility_label(tr("Предыдущая страница подписок"))
                                 .disabled(self.page == 0)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.page = this.page.saturating_sub(1);
                                     cx.notify();
                                 })),
                         )
-                        .child(div().text_sm().child(format!(
+                        .child(div().text_sm().child(tr_format!(
                             "Стр. {} / {}",
+                            "Page {} / {}",
                             self.page + 1,
                             last_page + 1
                         )))
                         .child(
                             Button::new("followed-next-page")
-                                .label("›")
-                                .accessibility_label("Следующая страница подписок")
+                                .label(tr("›"))
+                                .accessibility_label(tr("Следующая страница подписок"))
                                 .disabled(self.page == last_page)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.page = (this.page + 1).min(this.last_page());

@@ -71,6 +71,7 @@ use crate::images::{DEFAULT_MEMORY_LIMIT_BYTES, ImageLoader, ImageLoaderHandle};
 use crate::settings::{SecretBackend, Settings, ThemeSetting};
 use crate::ui::details::DetailsView;
 use crate::ui::followed::FollowedView;
+use crate::ui::i18n;
 use crate::ui::library::LibraryView;
 use crate::ui::onboarding::{OnboardingOutcome, OnboardingView, StorageChoiceView};
 use crate::ui::profile::ProfileView;
@@ -292,6 +293,7 @@ impl AppView {
 
     fn new(cx: &mut Context<Self>) -> Self {
         let settings = Settings::load();
+        i18n::set_language(settings.language);
         let api = build_api();
         let backend = effective_backend(settings.secret_backend);
         let onboarding = cx.new(|cx| OnboardingView::new(cx, api.clone(), backend, None));
@@ -430,7 +432,7 @@ impl AppView {
     /// Пересоздаёт Onboarding с уведомлением и показывает его (§6: ленивая
     /// валидация, «Выйти», смена ключа). Наблюдатель старого экрана отвязался
     /// вместе с сущностью; подписываемся на новый.
-    fn reset_to_onboarding(&mut self, notice: Option<String>, cx: &mut Context<Self>) {
+    fn reset_to_onboarding(&mut self, notice: Option<&'static str>, cx: &mut Context<Self>) {
         self.account_key = None;
         self.saved = None;
         self.settings = None;
@@ -572,7 +574,7 @@ impl AppView {
             })
             .detach();
         self.reset_to_onboarding(
-            Some("Ключ не принят сервисом. Введите API-ключ заново.".into()),
+            Some("Ключ не принят сервисом. Введите API-ключ заново."),
             cx,
         );
     }
@@ -810,6 +812,16 @@ impl AppView {
             entity.update(cx, |view, cx| view.show_theme_save_result(notice, cx));
             return;
         }
+        if let Some(language) = entity.update(cx, |view, _| view.take_language_pick()) {
+            let mut settings = Settings::load();
+            settings.language = language;
+            let notice = SaveNotice::from_result(settings.save());
+            i18n::set_language(language);
+            entity.update(cx, |view, cx| view.show_language_save_result(notice, cx));
+            cx.refresh_windows();
+            cx.notify();
+            return;
+        }
         // Фильтры сохранены (этап 7b): перечитать пресет из settings.toml
         // и обновить каталог (если он открыт).
         if entity.update(cx, |view, _| view.take_filters_saved()) {
@@ -829,7 +841,7 @@ impl AppView {
         if entity.update(cx, |view, _| view.take_change_key()) {
             // Смена ключа (§6): повтор Onboarding; сохранение перезапишет
             // запись в хранилище.
-            this.reset_to_onboarding(Some("Введите новый API-ключ.".into()), cx);
+            this.reset_to_onboarding(Some("Введите новый API-ключ."), cx);
             return;
         }
         if entity.update(cx, |view, _| view.take_logout()) {
@@ -850,7 +862,7 @@ impl AppView {
                 secrets::delete_stored_key(backend);
             })
             .detach();
-        self.reset_to_onboarding(Some("Вы вышли. Введите API-ключ заново.".into()), cx);
+        self.reset_to_onboarding(Some("Вы вышли. Введите API-ключ заново."), cx);
     }
 
     /// Применяет тему (§9, этап 6): палитра в глобаль + виджеты
@@ -989,105 +1001,110 @@ impl Render for AppView {
             self.screen,
             Screen::Boot | Screen::Onboarding | Screen::StorageChoice
         );
-        let content =
-            match self.screen {
-                Screen::Boot => div()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(div().text_sm().child("Проверка сохранённого ключа…")),
-                Screen::Onboarding => div()
-                    .size_full()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .id("app-onboarding-scroll")
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .child(self.onboarding.clone()),
-                    )
-                    .child(
-                        // Отладочная кнопка: позволяет показать экран выбора
-                        // хранилища (§6.2) без реальной ошибки keyring.
-                        Button::new("app-open-storage")
-                            .label("Выбрать хранилище")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.screen = Screen::StorageChoice;
-                                cx.notify();
-                            })),
-                    ),
-                Screen::StorageChoice => div()
-                    .size_full()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .id("app-storage-scroll")
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .child(self.storage_choice.clone()),
-                    )
-                    .child(Button::new("app-back-onboarding").label("Назад").on_click(
-                        cx.listener(|this, _, _, cx| {
+        let content = match self.screen {
+            Screen::Boot => div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    div()
+                        .text_sm()
+                        .child(i18n::tr("Проверка сохранённого ключа…")),
+                ),
+            Screen::Onboarding => div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .id("app-onboarding-scroll")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .child(self.onboarding.clone()),
+                )
+                .child(
+                    // Отладочная кнопка: позволяет показать экран выбора
+                    // хранилища (§6.2) без реальной ошибки keyring.
+                    Button::new("app-open-storage")
+                        .label(i18n::tr_static("Выбрать хранилище"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.screen = Screen::StorageChoice;
+                            cx.notify();
+                        })),
+                ),
+            Screen::StorageChoice => div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .id("app-storage-scroll")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .child(self.storage_choice.clone()),
+                )
+                .child(
+                    Button::new("app-back-onboarding")
+                        .label(i18n::tr_static("Назад"))
+                        .on_click(cx.listener(|this, _, _, cx| {
                             this.screen = Screen::Onboarding;
                             cx.notify();
-                        }),
-                    )),
-                Screen::Library => {
-                    // Поле поиска требует `&mut Window` — создаём лениво при первом показе.
-                    if self.library.is_none() {
-                        // Режим «по тегу» (этап 7a): выбран тег → список галерей
-                        // с тегом; флаг сбрасывается после создания.
-                        let tag = self.pending_tag.take();
-                        let api = self.api.clone();
-                        let loader = self.loader.clone();
-                        let library = cx.new(|cx| match tag {
-                            Some((tag, filters)) => {
-                                LibraryView::tagged(window, cx, api, loader, tag, filters)
-                            }
-                            None => LibraryView::new(window, cx, api, loader),
-                        });
-                        library.update(cx, |view, _| {
-                            view.set_back_enabled(!self.history.is_empty())
-                        });
-                        cx.observe(&library, Self::on_library_notify).detach();
-                        self.library = Some(library);
-                        self.sync_followed(cx);
-                    }
-                    div()
-                        .size_full()
-                        .child(self.library.clone().expect("library set"))
-                }
-                Screen::Details => div()
-                    .size_full()
-                    .child(self.details.clone().expect("details set")),
-                Screen::Reader => div()
-                    .size_full()
-                    .child(self.reader.clone().expect("reader set")),
-                Screen::Settings => div()
-                    .size_full()
-                    .child(self.settings.clone().expect("settings set")),
-                Screen::Profile => div().size_full().child(
-                    div()
-                        .id("app-profile-scroll")
-                        .size_full()
-                        .overflow_y_scroll()
-                        .child(self.profile.clone().expect("profile set")),
+                        })),
                 ),
-                Screen::Tags => div()
+            Screen::Library => {
+                // Поле поиска требует `&mut Window` — создаём лениво при первом показе.
+                if self.library.is_none() {
+                    // Режим «по тегу» (этап 7a): выбран тег → список галерей
+                    // с тегом; флаг сбрасывается после создания.
+                    let tag = self.pending_tag.take();
+                    let api = self.api.clone();
+                    let loader = self.loader.clone();
+                    let library = cx.new(|cx| match tag {
+                        Some((tag, filters)) => {
+                            LibraryView::tagged(window, cx, api, loader, tag, filters)
+                        }
+                        None => LibraryView::new(window, cx, api, loader),
+                    });
+                    library.update(cx, |view, _| {
+                        view.set_back_enabled(!self.history.is_empty())
+                    });
+                    cx.observe(&library, Self::on_library_notify).detach();
+                    self.library = Some(library);
+                    self.sync_followed(cx);
+                }
+                div()
                     .size_full()
-                    .child(self.tags.clone().expect("tags set")),
-                Screen::Saved => div()
+                    .child(self.library.clone().expect("library set"))
+            }
+            Screen::Details => div()
+                .size_full()
+                .child(self.details.clone().expect("details set")),
+            Screen::Reader => div()
+                .size_full()
+                .child(self.reader.clone().expect("reader set")),
+            Screen::Settings => div()
+                .size_full()
+                .child(self.settings.clone().expect("settings set")),
+            Screen::Profile => div().size_full().child(
+                div()
+                    .id("app-profile-scroll")
                     .size_full()
-                    .child(self.saved.clone().expect("saved set")),
-                Screen::Followed => div()
-                    .size_full()
-                    .child(self.followed.clone().expect("followed set")),
-            };
+                    .overflow_y_scroll()
+                    .child(self.profile.clone().expect("profile set")),
+            ),
+            Screen::Tags => div()
+                .size_full()
+                .child(self.tags.clone().expect("tags set")),
+            Screen::Saved => div()
+                .size_full()
+                .child(self.saved.clone().expect("saved set")),
+            Screen::Followed => div()
+                .size_full()
+                .child(self.followed.clone().expect("followed set")),
+        };
         let transition_name = match self.screen {
             Screen::Boot => "boot",
             Screen::Onboarding => "onboarding",
@@ -1115,42 +1132,47 @@ impl Render for AppView {
         let palette = ui::theme::current_palette(cx);
         let reader = self.screen == Screen::Reader;
         let position = match self.screen {
-            Screen::Boot => "Проверка хранилища".to_string(),
-            Screen::Onboarding => "Первый запуск".to_string(),
-            Screen::StorageChoice => "Хранилище ключа".to_string(),
+            Screen::Boot => i18n::tr("Проверка хранилища"),
+            Screen::Onboarding => i18n::tr("Первый запуск"),
+            Screen::StorageChoice => i18n::tr("Хранилище ключа"),
             Screen::Library => self
                 .library
                 .as_ref()
                 .map(|view| view.read(cx).window_title(cx))
-                .unwrap_or_else(|| "Каталог".to_string()),
+                .unwrap_or_else(|| i18n::tr("Каталог")),
             Screen::Details => self
                 .details
                 .as_ref()
                 .map(|view| view.read(cx).window_title())
-                .unwrap_or_else(|| "Страница работы".to_string()),
+                .unwrap_or_else(|| i18n::tr("Страница работы")),
             Screen::Reader => self
                 .reader
                 .as_ref()
                 .map(|view| view.read(cx).window_title())
-                .unwrap_or_else(|| "Ридер".to_string()),
-            Screen::Settings => "Настройки".to_string(),
-            Screen::Profile => "Профиль".to_string(),
+                .unwrap_or_else(|| i18n::tr("Ридер")),
+            Screen::Settings => i18n::tr("Настройки"),
+            Screen::Profile => i18n::tr("Профиль"),
             Screen::Tags => self
                 .tags
                 .as_ref()
                 .map(|view| view.read(cx).window_title())
-                .unwrap_or_else(|| "Теги".to_string()),
+                .unwrap_or_else(|| i18n::tr("Теги")),
             Screen::Saved => self
                 .saved
                 .as_ref()
                 .map(|view| view.read(cx).mode().title().to_string())
-                .unwrap_or_else(|| "Библиотека".to_string()),
-            Screen::Followed => "Подписки".to_string(),
+                .unwrap_or_else(|| i18n::tr("Библиотека")),
+            Screen::Followed => i18n::tr("Подписки"),
         };
         let download_progress = self.downloads.read(cx).progress();
         let title = download_progress.map_or_else(
             || format!("nh-rs · {position}"),
-            |(done, total)| format!("nh-rs · {position} · скачивание {done}/{total}"),
+            |(done, total)| {
+                format!(
+                    "nh-rs · {position} · {} {done}/{total}",
+                    i18n::tr("Скачивание")
+                )
+            },
         );
         window.set_window_title(&title);
         div()
@@ -1184,7 +1206,7 @@ impl Render for AppView {
                         .bg(palette.surface)
                         .child(
                             Button::new("reader-home")
-                                .label("На главную")
+                                .label(i18n::tr_static("На главную"))
                                 .on_click(cx.listener(|this, _, _, cx| this.go_home(cx))),
                         ),
                 )
@@ -1218,6 +1240,7 @@ fn main() {
             // в глобаль + виджеты gpui-component. До открытия окон нет —
             // `Theme::change` просто применит режим.
             let settings = Settings::load();
+            i18n::set_language(settings.language);
             gpui_component::Theme::change(theme_mode(settings.theme), None, cx);
             cx.set_reduce_motion(!settings.animations_enabled);
             set_palette(Palette::for_setting(settings.theme), cx);

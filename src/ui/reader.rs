@@ -32,6 +32,8 @@
 //! постраничном режиме разворачивает порядок кнопок; в прокрутке направление
 //! не проявляется (см. `docs/USER_GUIDE.md`).
 
+use crate::ui::i18n::tr_format;
+use crate::ui::i18n::{tr, tr_static};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
@@ -66,7 +68,7 @@ enum PageContent {
     /// Изображение декодировано (кэш ридера).
     Image(Arc<DecodedImage>),
     /// Загрузка завершилась ошибкой (сообщение для пользователя).
-    Error(String),
+    Error(&'static str),
     /// Не загружено (плейсхолдер нужной высоты, §8).
     Loading,
 }
@@ -79,7 +81,7 @@ pub struct ReaderView {
     /// Индекс → декодированное изображение.
     pages: HashMap<usize, Arc<DecodedImage>>,
     /// Индекс → сообщение об ошибке загрузки (для пользователя).
-    errors: HashMap<usize, String>,
+    errors: HashMap<usize, &'static str>,
     /// Индексы страниц в полёте (дедупликация предзагрузки).
     loading: HashSet<usize>,
     /// Текущая страница (1-based) — индикатор в шапке.
@@ -96,8 +98,9 @@ pub struct ReaderView {
 
 impl ReaderView {
     pub(crate) fn window_title(&self) -> String {
-        format!(
+        tr_format!(
             "Страница {} из {}",
+            "Page {} of {}",
             self.current_page,
             self.gallery.pages.len()
         )
@@ -342,7 +345,7 @@ impl ReaderView {
                         view.pages.insert(ix, decoded);
                     }
                     Err(err) => {
-                        view.errors.insert(ix, err.user_message().to_string());
+                        view.errors.insert(ix, err.user_message_key());
                     }
                 }
                 cx.notify();
@@ -371,13 +374,16 @@ impl Render for ReaderView {
             .flex_wrap()
             .child(
                 Button::new("reader-back")
-                    .label("← Назад")
+                    .label(tr("← Назад"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.back = true;
                         cx.notify();
                     })),
             )
-            .child(div().text_sm().child(format!("Стр. {current} / {total}")))
+            .child(div().text_sm().child(tr_format!(
+                "Стр. {current} / {total}",
+                "Page {current} / {total}"
+            )))
             .child(
                 super::components::gallery_title(self.gallery.display_title())
                     .flex_1()
@@ -387,10 +393,10 @@ impl Render for ReaderView {
             // Режим чтения (этап 8b): применяется сразу и сохраняется.
             .child(
                 Button::new("reader-mode")
-                    .label(match mode {
+                    .label(tr_static(match mode {
                         ReaderMode::Continuous => "Режим: прокрутка",
                         ReaderMode::Page => "Режим: постранично",
-                    })
+                    }))
                     .on_click(cx.listener(|this, _, _, cx| {
                         let next = match this.mode {
                             ReaderMode::Continuous => ReaderMode::Page,
@@ -403,7 +409,7 @@ impl Render for ReaderView {
             // режима (в прокрутке направление не проявляется).
             .child(
                 Button::new("reader-rtl")
-                    .label(if rtl { "RTL: вкл" } else { "RTL: выкл" })
+                    .label(tr_static(if rtl { "RTL: вкл" } else { "RTL: выкл" }))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.set_rtl(!this.rtl, cx);
                     })),
@@ -415,7 +421,7 @@ impl Render for ReaderView {
             div()
                 .px_4()
                 .py_2()
-                .child("У галереи нет доступных страниц.")
+                .child(tr("У галереи нет доступных страниц."))
                 .into_any_element()
         } else {
             match mode {
@@ -483,11 +489,11 @@ impl ReaderView {
                 .when(!right, |el| el.left_0())
                 .cursor_pointer()
                 .role(Role::Button)
-                .aria_label(if next {
+                .aria_label(tr_static(if next {
                     "Следующая страница"
                 } else {
                     "Предыдущая страница"
-                })
+                }))
                 .hover(|el| el.bg(palette.elevated.opacity(0.22)))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if next {
@@ -523,17 +529,22 @@ impl ReaderView {
                 )
                 .into_any_element();
         }
-        if let Some(message) = self.errors.get(&ix).cloned() {
+        if let Some(&message) = self.errors.get(&ix) {
             return div()
                 .size_full()
                 .flex()
                 .items_center()
                 .justify_center()
                 .gap_2()
-                .child(div().text_sm().text_color(palette.error).child(message))
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(palette.error)
+                        .child(tr_static(message)),
+                )
                 .child(
                     Button::new("reader-page-retry")
-                        .label("Повторить")
+                        .label(tr("Повторить"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.errors.remove(&ix);
                             this.spawn_load(ix, cx);
@@ -554,7 +565,11 @@ impl ReaderView {
                 div()
                     .text_sm()
                     .text_color(palette.text_secondary)
-                    .child(format!("Страница {} — загружается…", ix + 1)),
+                    .child(tr_format!(
+                        "Страница {} — загружается…",
+                        "Loading page {}…",
+                        ix + 1
+                    )),
             )
             .into_any_element()
     }
@@ -563,10 +578,10 @@ impl ReaderView {
     /// порядок («справа налево»); границы клампятся в `goto_page`.
     fn render_nav_bar(&self, cx: &mut Context<Self>) -> AnyElement {
         let prev = Button::new("reader-prev")
-            .label("‹ Назад")
+            .label(tr("‹ Назад"))
             .on_click(cx.listener(|this, _, _, cx| this.go_prev(cx)));
         let next = Button::new("reader-next")
-            .label("Далее ›")
+            .label(tr("Далее ›"))
             .on_click(cx.listener(|this, _, _, cx| this.go_next(cx)));
         let mut bar = h_flex().justify_center().gap_2().px_4().py_2();
         if self.rtl {
@@ -593,8 +608,8 @@ fn render_page(
             let height = placeholder_height(page, viewport_width);
             let content = if let Some(decoded) = view.pages.get(&ix) {
                 PageContent::Image(decoded.clone())
-            } else if let Some(message) = view.errors.get(&ix) {
-                PageContent::Error(message.clone())
+            } else if let Some(&message) = view.errors.get(&ix) {
+                PageContent::Error(message)
             } else {
                 PageContent::Loading
             };
@@ -627,10 +642,15 @@ fn render_page(
                 .items_center()
                 .justify_center()
                 .gap_2()
-                .child(div().text_sm().text_color(palette.error).child(message))
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(palette.error)
+                        .child(tr_static(message)),
+                )
                 .child(
                     Button::new(format!("reader-retry-{ix}"))
-                        .label("Повторить")
+                        .label(tr("Повторить"))
                         .on_click(move |_event, _window, cx| {
                             retry_weak
                                 .update(cx, |view, cx| {
@@ -659,7 +679,11 @@ fn render_page(
                     div()
                         .text_sm()
                         .text_color(palette.text_secondary)
-                        .child(format!("Страница {} — загружается…", ix + 1)),
+                        .child(tr_format!(
+                            "Страница {} — загружается…",
+                            "Loading page {}…",
+                            ix + 1
+                        )),
                 )
                 .into_any_element()
         }

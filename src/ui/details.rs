@@ -31,6 +31,8 @@
 mod account;
 
 use crate::offline::{self, Downloads};
+use crate::ui::i18n::tr_format;
+use crate::ui::i18n::{tr, tr_static};
 use crate::ui::scale::scaled_px;
 
 use chrono::{Local, TimeZone};
@@ -65,7 +67,7 @@ struct ExportProgress {
     /// Путь к готовому архиву (после завершения).
     path: Option<PathBuf>,
     /// Сообщение об ошибке (экспорт не удался).
-    error: Option<String>,
+    error: Option<&'static str>,
 }
 
 /// Состояние экрана деталей.
@@ -134,8 +136,8 @@ impl DetailsView {
     pub(crate) fn window_title(&self) -> String {
         match &self.state {
             DetailsState::Loaded(gallery) => gallery.display_title().to_string(),
-            DetailsState::Loading => "Загрузка работы".to_string(),
-            DetailsState::Err(_) => "Ошибка загрузки работы".to_string(),
+            DetailsState::Loading => tr("Загрузка работы"),
+            DetailsState::Err(_) => tr("Ошибка загрузки работы"),
         }
     }
 
@@ -323,7 +325,7 @@ impl DetailsView {
     }
 
     /// Фиксирует ошибку экспорта CBZ в состоянии экрана (этап 9a).
-    fn set_export_error(&mut self, message: String) {
+    fn set_export_error(&mut self, message: &'static str) {
         if let Some(progress) = self.export.as_mut() {
             progress.running = false;
             progress.error = Some(message);
@@ -399,7 +401,7 @@ impl DetailsView {
                     Ok(builder) => builder,
                     Err(err) => {
                         this.update(cx, |view, cx| {
-                            view.set_export_error(err.user_message());
+                            view.set_export_error(err.user_message_key());
                             cx.notify();
                         })
                         .ok();
@@ -433,7 +435,7 @@ impl DetailsView {
                     if let Err(err) = builder.push_page(number, &path, &bytes) {
                         tracing::warn!(%err, "не удалось записать страницу в CBZ-архив");
                         this.update(cx, |view, cx| {
-                            view.set_export_error(err.user_message());
+                            view.set_export_error(err.user_message_key());
                             cx.notify();
                         })
                         .ok();
@@ -452,9 +454,7 @@ impl DetailsView {
 
                 if done == 0 {
                     let _ = this.update(cx, |view, cx| {
-                        view.set_export_error(
-                            "Не удалось скачать страницы. Архив не сохранён.".into(),
-                        );
+                        view.set_export_error("Не удалось скачать страницы. Архив не сохранён.");
                         cx.notify();
                     });
                     return;
@@ -473,7 +473,7 @@ impl DetailsView {
                     Err(err) => {
                         tracing::warn!(%err, "не удалось зафиксировать CBZ-архив");
                         this.update(cx, |view, cx| {
-                            view.set_export_error(err.user_message());
+                            view.set_export_error(err.user_message_key());
                             cx.notify();
                         })
                         .ok();
@@ -487,22 +487,28 @@ impl DetailsView {
     /// юнит-тестируемая.
     fn export_button_label(progress: Option<&ExportProgress>) -> String {
         match progress {
-            None => "Сохранить CBZ".to_string(),
-            Some(p) if p.running => format!("Скачано {}/{}…", p.done, p.total),
-            Some(p) if p.error.is_some() => "Сохранить CBZ (повтор)".to_string(),
+            None => tr("Сохранить CBZ"),
+            Some(p) if p.running => {
+                tr_format!("Скачано {}/{}…", "Downloaded {}/{}…", p.done, p.total)
+            }
+            Some(p) if p.error.is_some() => tr("Сохранить CBZ (повтор)"),
             Some(p) => match p.path.as_ref() {
                 Some(path) => {
                     let name = path
                         .file_name()
                         .and_then(|name| name.to_str())
-                        .unwrap_or("архив.cbz");
+                        .unwrap_or_else(|| tr_static("архив.cbz"));
                     if p.failed > 0 {
-                        format!("Сохранено: {name} (пропущено: {})", p.failed)
+                        tr_format!(
+                            "Сохранено: {name} (пропущено: {})",
+                            "Saved: {name} (skipped: {})",
+                            p.failed
+                        )
                     } else {
-                        format!("Сохранено: {name}")
+                        tr_format!("Сохранено: {name}", "Saved: {name}")
                     }
                 }
-                None => "Сохранить CBZ".to_string(),
+                None => tr("Сохранить CBZ"),
             },
         }
     }
@@ -625,11 +631,11 @@ impl DetailsView {
                 .size_full(),
             );
         } else {
-            overlay = overlay.child(div().text_sm().child(if self.preview_loading {
+            overlay = overlay.child(div().text_sm().child(tr_static(if self.preview_loading {
                 "Загрузка страницы…"
             } else {
                 "Подержите ЛКМ ещё немного…"
-            }));
+            })));
         }
         let _ = window;
         Some(overlay)
@@ -655,7 +661,7 @@ impl Render for DetailsView {
 
         match &self.state {
             DetailsState::Loading => {
-                view = view.child(div().text_sm().child("Загрузка…"));
+                view = view.child(div().text_sm().child(tr("Загрузка…")));
             }
             DetailsState::Err(err) => {
                 let message = err.user_message();
@@ -663,7 +669,7 @@ impl Render for DetailsView {
                     .child(div().text_sm().text_color(palette.error).child(message))
                     .child(
                         Button::new("details-retry")
-                            .label("Повторить")
+                            .label(tr("Повторить"))
                             .on_click(cx.listener(|this, _, _, cx| this.retry(cx))),
                     );
             }
@@ -722,16 +728,20 @@ impl Render for DetailsView {
                                         cx,
                                     ))
                                 })
-                                .child(div().text_sm().child(format!(
+                                .child(div().text_sm().child(tr_format!(
                                     "ID {} · {} страниц",
+                                    "ID {} · Pages: {}",
                                     gallery.id,
                                     gallery.num_pages.max(gallery.pages.len() as u32),
                                 )))
                                 .child(div().text_sm().text_color(palette.text_secondary).child(
-                                    format!(
-                                        "Опубликовано на сайте: {}",
-                                        published.as_deref().unwrap_or("дата не указана")
-                                    ),
+                                    tr_format!(
+                                            "Опубликовано на сайте: {}",
+                                            "Published on nhentai: {}",
+                                            published
+                                                .as_deref()
+                                                .unwrap_or_else(|| tr_static("дата не указана"))
+                                        ),
                                 )),
                         ),
                 );
@@ -749,7 +759,7 @@ impl Render for DetailsView {
                     actions.child(
                         Button::new("details-read")
                             .primary()
-                            .label("Читать")
+                            .label(tr("Читать"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 // «Читать» — всегда с первой страницы: сбрасываем
                                 // возможный остаток «Продолжить со стр. N».
@@ -763,11 +773,11 @@ impl Render for DetailsView {
                 };
                 let actions = actions.child(
                     Button::new("details-bookmark")
-                        .label(if bookmarked {
+                        .label(tr_static(if bookmarked {
                             "★ В локальных закладках"
                         } else {
                             "☆ В локальные закладки"
-                        })
+                        }))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.toggle_bookmark(bookmark_title.clone(), bookmark_pages, cx);
                         })),
@@ -775,11 +785,11 @@ impl Render for DetailsView {
                 let actions = actions.when_some(self.account.clone(), |row, account| {
                     row.child(account.read(cx).favorite_button(&account, cx))
                 });
-                let preview_size_label = if self.previews_large {
+                let preview_size_label = tr_static(if self.previews_large {
                     "Уменьшить превью страниц"
                 } else {
                     "Увеличить превью страниц"
-                };
+                });
                 let actions = actions.child(
                     Button::new("details-preview-size")
                         .label(preview_size_label)
@@ -798,12 +808,16 @@ impl Render for DetailsView {
                                     .bg(palette.surface)
                                     .text_sm()
                                     .text_color(palette.success)
-                                    .child(format!("Оффлайн: {} стр.", gallery.pages.len())),
+                                    .child(tr_format!(
+                                        "Оффлайн: {} стр.",
+                                        "Offline: {} pp.",
+                                        gallery.pages.len()
+                                    )),
                             )
                             .child(
                                 Button::new("delete-offline")
                                     .disabled(busy)
-                                    .label("Удалить")
+                                    .label(tr("Удалить"))
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         Downloads::confirm_remove(&this.downloads, id, window, cx);
                                     })),
@@ -811,9 +825,11 @@ impl Render for DetailsView {
                     )
                 } else if has_pages {
                     let label = match running {
-                        Some(n) => format!("Скачано {n}/{}…", gallery.pages.len()),
-                        None if failure => "Повторить скачивание".into(),
-                        None => "Скачать для оффлайн".into(),
+                        Some(n) => {
+                            tr_format!("Скачано {n}/{}…", "Downloaded {n}/{}…", gallery.pages.len())
+                        }
+                        None if failure => tr("Повторить скачивание"),
+                        None => tr("Скачать для оффлайн"),
                     };
                     actions.child(
                         Button::new("details-offline")
@@ -830,11 +846,11 @@ impl Render for DetailsView {
                 };
                 if failure || delete_error {
                     view = view
-                        .child(div().text_sm().text_color(palette.error).child(if failure {
+                        .child(div().text_sm().text_color(palette.error).child(tr_static(if failure {
                         "Не удалось сохранить все страницы. Проверьте соединение и свободное место."
                     } else {
                         "Не удалось удалить оффлайн-копию."
-                    }));
+                    })));
                 }
                 // Экспорт CBZ (этап 9a): страницы — оригинальные байты через
                 // `load_raw`, архив — в выбранную папку.
@@ -853,7 +869,10 @@ impl Render for DetailsView {
                         actions.child(
                             Button::new("details-continue")
                                 .primary()
-                                .label(format!("Продолжить со стр. {page}"))
+                                .label(tr_format!(
+                                    "Продолжить со стр. {page}",
+                                    "Continue from page {page}"
+                                ))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.read_from = Some(page);
                                     this.read = true;
@@ -872,7 +891,7 @@ impl Render for DetailsView {
                     let path = self.export_path();
                     let replace = path.as_ref().is_some_and(|path| path.exists());
                     let destination = path.as_ref().map_or_else(
-                        || "Выберите папку для архива".into(),
+                        || tr("Выберите папку для архива"),
                         |p| p.display().to_string(),
                     );
                     view = view.child(
@@ -884,14 +903,14 @@ impl Render for DetailsView {
                             .child(
                                 div()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child("Куда сохранить работу?"),
+                                    .child(tr("Куда сохранить работу?")),
                             )
                             .child(div().text_sm().child(destination))
                             .when(self.folder_error, |e| {
                                 e.child(
                                     div()
                                         .text_color(palette.error)
-                                        .child("Не удалось открыть выбор папки."),
+                                        .child(tr("Не удалось открыть выбор папки.")),
                                 )
                             })
                             .when(replace, |e| {
@@ -899,7 +918,7 @@ impl Render for DetailsView {
                                     div()
                                         .text_sm()
                                         .text_color(palette.error)
-                                        .child("Архив уже существует. Заменить его?"),
+                                        .child(tr("Архив уже существует. Заменить его?")),
                                 )
                             })
                             .child(
@@ -907,8 +926,9 @@ impl Render for DetailsView {
                                     .gap_2()
                                     .flex_wrap()
                                     .child(
-                                        Button::new("cbz-folder").label("Выбрать папку…").on_click(
-                                            cx.listener(|_, _, _, cx| {
+                                        Button::new("cbz-folder")
+                                            .label(tr("Выбрать папку…"))
+                                            .on_click(cx.listener(|_, _, _, cx| {
                                                 super::settings::choose_folder(
                                                     cx,
                                                     |this, dir, cx| {
@@ -919,24 +939,23 @@ impl Render for DetailsView {
                                                         cx.notify();
                                                     },
                                                 );
-                                            }),
-                                        ),
+                                            })),
                                     )
                                     .when(path.is_some(), |el| {
                                         el.child(
                                             Button::new("cbz-save")
                                                 .primary()
-                                                .label(if replace {
+                                                .label(tr_static(if replace {
                                                     "Заменить"
                                                 } else {
                                                     "Сохранить"
-                                                })
+                                                }))
                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                     this.start_export(cx)
                                                 })),
                                         )
                                     })
-                                    .child(Button::new("cbz-cancel").label("Отмена").on_click(
+                                    .child(Button::new("cbz-cancel").label(tr("Отмена")).on_click(
                                         cx.listener(|this, _, _, cx| {
                                             this.confirm_export = false;
                                             cx.notify();
@@ -950,29 +969,25 @@ impl Render for DetailsView {
                             div()
                                 .text_sm()
                                 .text_color(palette.success)
-                                .child(format!("Сохранено: {}", path.display())),
+                                .child(tr_format!("Сохранено: {}", "Saved: {}", path.display())),
                         );
                     } else if progress.running
                         && let Some(path) = self.export_path()
                     {
-                        view = view.child(
-                            div()
-                                .text_sm()
-                                .child(format!("Сохранение: {}", path.display())),
-                        );
+                        view = view.child(div().text_sm().child(tr_format!(
+                            "Сохранение: {}",
+                            "Saving: {}",
+                            path.display()
+                        )));
                     }
                 }
                 // Ошибка экспорта CBZ (этап 9a) — под панелью действий.
-                if let Some(error) = self
-                    .export
-                    .as_ref()
-                    .and_then(|progress| progress.error.as_deref())
-                {
+                if let Some(error) = self.export.as_ref().and_then(|progress| progress.error) {
                     view = view.child(
                         div()
                             .text_sm()
                             .text_color(palette.error)
-                            .child(error.to_string()),
+                            .child(tr_static(error)),
                     );
                 }
 
@@ -998,20 +1013,20 @@ impl Render for DetailsView {
                                         cx.notify();
                                     })),
                             )
-                            .when(has_comma, |el| el.child(div().text_sm().child(",")))
+                            .when(has_comma, |el| el.child(div().text_sm().child(tr(","))))
                     });
                     view = view.child(
                         h_flex()
                             .flex_wrap()
                             .gap_x_1()
                             .gap_y_1()
-                            .child(div().text_sm().child("Теги:"))
+                            .child(div().text_sm().child(tr("Теги:")))
                             .children(tags),
                     );
                 }
 
                 if gallery.pages.is_empty() {
-                    view = view.child(div().text_sm().child("Страниц нет"));
+                    view = view.child(div().text_sm().child(tr("Страниц нет")));
                 } else {
                     let thumbnail_size = if self.previews_large { 200. } else { 100. };
                     let gap = scaled_px(8., cx);
@@ -1024,7 +1039,7 @@ impl Render for DetailsView {
                     );
                     let thumbnail_width = (cell_width - cell_padding * 2.).max(px(1.));
                     let pages = gallery.pages.iter().enumerate().map(|(index, page)| {
-                        let label = format!("Стр. {}", page.number);
+                        let label = tr_format!("Стр. {}", "Page {}", page.number);
                         let page_path = page.path.clone();
                         v_flex()
                             .id(("details-page", index))
@@ -1035,7 +1050,11 @@ impl Render for DetailsView {
                             .rounded_sm()
                             .cursor_pointer()
                             .role(Role::Button)
-                            .aria_label(format!("Открыть страницу {}", page.number))
+                            .aria_label(tr_format!(
+                                "Открыть страницу {}",
+                                "Open page {}",
+                                page.number
+                            ))
                             .hover(|el| el.bg(palette.elevated))
                             .child(
                                 self.previews.render(
@@ -1077,7 +1096,7 @@ impl Render for DetailsView {
                     view = view.child(
                         v_flex()
                             .gap_1()
-                            .child(div().text_sm().child("Страницы:"))
+                            .child(div().text_sm().child(tr("Страницы:")))
                             .child(
                                 div()
                                     .w_full()
@@ -1114,7 +1133,7 @@ impl Render for DetailsView {
             .child(
                 div().px_4().py_2().flex_shrink_0().child(
                     Button::new("details-back")
-                        .label("Назад")
+                        .label(tr("Назад"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.back = true;
                             cx.notify();
@@ -1203,7 +1222,7 @@ mod tests {
             failed: 0,
             running: false,
             path: None,
-            error: Some("Не удалось сохранить архив".into()),
+            error: Some("Не удалось сохранить архив"),
         };
         assert_eq!(
             DetailsView::export_button_label(Some(&failed)),

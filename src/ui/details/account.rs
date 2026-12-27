@@ -1,5 +1,6 @@
 //! Избранное аккаунта и комментарии на странице работы.
 
+use crate::ui::i18n::{tr, tr_static};
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -7,7 +8,7 @@ use gpui_component::{Disableable as _, h_flex, v_flex};
 use secrecy::SecretString;
 
 use crate::api::models::{Comment, PublicProfile};
-use crate::api::{ApiHandle, Pagination};
+use crate::api::{ApiError, ApiHandle, Pagination};
 use crate::ui::{profile, theme::current_palette};
 
 pub(super) struct GalleryAccount {
@@ -15,12 +16,12 @@ pub(super) struct GalleryAccount {
     key: SecretString,
     id: u64,
     favorite: Option<bool>,
-    favorite_error: Option<String>,
+    favorite_error: Option<ApiError>,
     favorite_task: Option<Task<()>>,
     comments: Option<Pagination<Comment>>,
     comments_page: u32,
     comments_requested: u32,
-    comments_error: Option<String>,
+    comments_error: Option<ApiError>,
     comments_task: Option<Task<()>>,
     profile: Option<Entity<profile::ProfileView>>,
 }
@@ -59,7 +60,7 @@ impl GalleryAccount {
                     Ok(state) => view.favorite = Some(state.favorited),
                     Err(error) => {
                         view.favorite = None;
-                        view.favorite_error = Some(error.user_message());
+                        view.favorite_error = Some(error);
                     }
                 }
                 cx.notify();
@@ -87,7 +88,7 @@ impl GalleryAccount {
             .gap_1()
             .child(
                 Button::new("account-favorite")
-                    .label(label)
+                    .label(tr_static(label))
                     .disabled(self.favorite_task.is_some())
                     .on_click(move |_, _, cx| {
                         entity.update(cx, |view, cx| {
@@ -95,12 +96,12 @@ impl GalleryAccount {
                         })
                     }),
             )
-            .when_some(self.favorite_error.clone(), |row, error| {
+            .when_some(self.favorite_error.as_ref(), |row, error| {
                 row.child(
                     div()
                         .text_sm()
                         .text_color(current_palette(cx).error)
-                        .child(error),
+                        .child(error.user_message()),
                 )
             })
     }
@@ -122,7 +123,7 @@ impl GalleryAccount {
                         view.comments = Some(comments);
                         view.profile = None;
                     }
-                    Err(error) => view.comments_error = Some(error.user_message()),
+                    Err(error) => view.comments_error = Some(error),
                 }
                 cx.notify();
             });
@@ -193,20 +194,24 @@ impl Render for GalleryAccount {
             .pt_3()
             .border_t_1()
             .border_color(palette.border)
-            .child(div().font_weight(FontWeight::SEMIBOLD).child("Комментарии"))
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(tr("Комментарии")),
+            )
             .child(
                 h_flex()
                     .gap_2()
                     .flex_wrap()
                     .child(
                         Button::new("comments-load")
-                            .label(if busy {
+                            .label(tr_static(if busy {
                                 "Загрузка…"
                             } else if self.comments.is_some() {
                                 "Обновить"
                             } else {
                                 "Показать комментарии"
-                            })
+                            }))
                             .disabled(busy)
                             .on_click(
                                 cx.listener(move |this, _, _, cx| {
@@ -216,7 +221,7 @@ impl Render for GalleryAccount {
                     )
                     .child(
                         Button::new("comments-write")
-                            .label("Написать комментарий")
+                            .label(tr("Написать комментарий"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 cx.open_url(&format!(
                                     "https://nhentai.net/g/{}/#comments",
@@ -225,14 +230,19 @@ impl Render for GalleryAccount {
                             })),
                     ),
             )
-            .when_some(self.comments_error.clone(), |el, error| {
-                el.child(div().text_sm().text_color(palette.error).child(error))
+            .when_some(self.comments_error.as_ref(), |el, error| {
+                el.child(
+                    div()
+                        .text_sm()
+                        .text_color(palette.error)
+                        .child(error.user_message()),
+                )
             })
             .when_some(self.profile.clone(), |el, profile| {
                 el.child(
                     v_flex().gap_2().child(profile).child(
                         Button::new("comment-close-profile")
-                            .label("Закрыть профиль")
+                            .label(tr("Закрыть профиль"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.profile = None;
                                 cx.notify();
@@ -244,7 +254,7 @@ impl Render for GalleryAccount {
             .when_some(self.comments.as_ref(), |el, comments| {
                 let pages = comments.num_pages.unwrap_or(page).max(1);
                 el.when(comments.result.is_empty(), |el| {
-                    el.child("Комментариев нет.")
+                    el.child(tr("Комментариев нет."))
                 })
                 .when(pages > 1, |el| {
                     el.child(
@@ -252,7 +262,7 @@ impl Render for GalleryAccount {
                             .gap_2()
                             .child(
                                 Button::new("comments-prev")
-                                    .label("←")
+                                    .label(tr("←"))
                                     .disabled(busy || page <= 1)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.load_comments(page.saturating_sub(1).max(1), cx)
@@ -261,7 +271,7 @@ impl Render for GalleryAccount {
                             .child(format!("{page} / {pages}"))
                             .child(
                                 Button::new("comments-next")
-                                    .label("→")
+                                    .label(tr("→"))
                                     .disabled(busy || page >= pages)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.load_comments(page + 1, cx)

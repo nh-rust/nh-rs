@@ -50,10 +50,10 @@ pub enum ExportError {
 
 impl ExportError {
     /// Сообщение для пользователя (без технических деталей, §15 `AGENTS.md`).
-    pub fn user_message(&self) -> String {
+    pub fn user_message_key(&self) -> &'static str {
         match self {
-            Self::NoDownloadDir => "Каталог загрузок недоступен".to_string(),
-            Self::Io(_) | Self::Zip(_) | Self::Closed => "Не удалось сохранить архив".to_string(),
+            Self::NoDownloadDir => "Каталог загрузок недоступен",
+            Self::Io(_) | Self::Zip(_) | Self::Closed => "Не удалось сохранить архив",
         }
     }
 }
@@ -353,10 +353,10 @@ mod tests {
     #[test]
     fn error_messages() {
         assert_eq!(
-            ExportError::NoDownloadDir.user_message(),
+            ExportError::NoDownloadDir.user_message_key(),
             "Каталог загрузок недоступен"
         );
         let io_err = ExportError::Io(std::io::Error::other("detail"));
-        assert_eq!(io_err.user_message(), "Не удалось сохранить архив");
+        assert_eq!(io_err.user_message_key(), "Не удалось сохранить архив");
     }
 }

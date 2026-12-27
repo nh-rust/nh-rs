@@ -18,6 +18,9 @@
 //! [`OnboardingView::new`] не зависит от окна и экран можно пересоздать
 //! при смене бэкенда.
 
+#[cfg(target_os = "linux")]
+use crate::ui::i18n::tr_format;
+use crate::ui::i18n::{tr, tr_static};
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::Disableable as _;
@@ -73,7 +76,7 @@ pub struct OnboardingView {
     /// Сообщение-уведомление над полем ввода (этап 6): «ключ не принят
     /// сервисом», «вы вышли» и т. п. AppView передаёт при пересоздании
     /// экрана.
-    notice: Option<String>,
+    notice: Option<&'static str>,
     /// Поле API-ключа (создаётся лениво в `render`).
     key_input: Option<Entity<InputState>>,
     /// Поле парольной фразы (только для бэкенда passphrase_file, §6.2).
@@ -99,7 +102,7 @@ impl OnboardingView {
         _cx: &mut Context<Self>,
         api: ApiHandle,
         backend: SecretBackend,
-        notice: Option<String>,
+        notice: Option<&'static str>,
     ) -> Self {
         Self {
             api,
@@ -132,7 +135,7 @@ impl OnboardingView {
             let input = cx.new(|cx| {
                 InputState::new(window, cx)
                     .masked(true)
-                    .placeholder("API key")
+                    .placeholder(tr_static("API-ключ"))
             });
             input_behavior::blur_on_enter(&input, window, cx);
             self.key_input = Some(input);
@@ -142,8 +145,9 @@ impl OnboardingView {
             let input = cx.new(|cx| {
                 InputState::new(window, cx)
                     .masked(true)
-                    .placeholder(format!(
+                    .placeholder(tr_format!(
                         "Парольная фраза (мин. {} симв., рекомендуется {}+)",
+                        "Passphrase (at least {} characters, {}+ recommended)",
                         secrets::passphrase_file::MIN_PASSPHRASE_LEN,
                         secrets::passphrase_file::RECOMMENDED_PASSPHRASE_LEN
                     ))
@@ -153,7 +157,7 @@ impl OnboardingView {
             let confirm = cx.new(|cx| {
                 InputState::new(window, cx)
                     .masked(true)
-                    .placeholder("Повторите парольную фразу")
+                    .placeholder(tr("Повторите парольную фразу"))
             });
             input_behavior::blur_on_enter(&confirm, window, cx);
             self.passphrase_confirm = Some(confirm);
@@ -342,8 +346,8 @@ impl Render for OnboardingView {
             .justify_center()
             .p_4()
             .gap_4()
-            .child(div().text_lg().child("nh-rs — Onboarding"))
-            .child(div().text_sm().child("Введите API-ключ для входа"));
+            .child(div().text_lg().child(tr("nh-rs — Первый запуск")))
+            .child(div().text_sm().child(tr("Введите API-ключ для входа")));
         // Уведомление (этап 6): «ключ не принят», «вы вышли» и т. п.
         if let Some(notice) = &self.notice {
             view = view.child(
@@ -352,7 +356,7 @@ impl Render for OnboardingView {
                     .w(rems(22.5))
                     .max_w_full()
                     .text_color(palette.text_secondary)
-                    .child(notice.clone()),
+                    .child(tr_static(notice)),
             );
         }
         if let Some(entity) = &self.key_input {
@@ -368,7 +372,7 @@ impl Render for OnboardingView {
                         div()
                             .text_sm()
                             .w(rems(22.5)).max_w_full()
-                            .child("Защита файла целиком зависит от стойкости вашего пароля. Восстановить фразу нельзя."),
+                            .child(tr("Защита файла целиком зависит от стойкости вашего пароля. Восстановить фразу нельзя.")),
                     );
                 if let Some(entity) = &self.passphrase_input {
                     view = view.child(div().w(rems(20.)).max_w_full().child(
@@ -382,7 +386,7 @@ impl Render for OnboardingView {
                 }
                 view = view.child(
                     Button::new("onboarding-forgot")
-                        .label("Забыл пароль")
+                        .label(tr("Забыл пароль"))
                         .on_click(cx.listener(|this, _, _, cx| this.forgot_password(cx))),
                 );
             }
@@ -391,27 +395,27 @@ impl Render for OnboardingView {
         view.child(
             Button::new("onboarding-check")
                 .primary()
-                .label(if self.busy {
+                .label(tr_static(if self.busy {
                     "Проверка…"
                 } else {
                     "Проверить и сохранить"
-                })
+                }))
                 .disabled(self.busy)
                 .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
         )
         .when_some(self.outcome.as_ref(), |el, outcome| {
             let (text, color): (String, Hsla) = match outcome {
-                OnboardingOutcome::KeySaved => ("Ключ сохранён".into(), palette.success),
+                OnboardingOutcome::KeySaved => (tr("Ключ сохранён"), palette.success),
                 OnboardingOutcome::InvalidKey => (
-                    "Сервис не принял ключ. Проверьте ключ и права доступа.".into(),
+                    tr("Сервис не принял ключ. Проверьте ключ и права доступа."),
                     palette.error,
                 ),
                 OnboardingOutcome::NetworkError => {
-                    ("Сеть недоступна. Ключ не сохранён.".into(), palette.error)
+                    (tr("Сеть недоступна. Ключ не сохранён."), palette.error)
                 }
                 OnboardingOutcome::ValidationError(message) => (message.clone(), palette.error),
                 OnboardingOutcome::StorageUnavailable => (
-                    "Системное хранилище недоступно. Выберите вариант хранения.".into(),
+                    tr("Системное хранилище недоступно. Выберите вариант хранения."),
                     palette.error,
                 ),
                 OnboardingOutcome::PassphraseInvalid => {
@@ -419,19 +423,20 @@ impl Render for OnboardingView {
                     // модуль passphrase_file не компилируется, а исход
                     // PassphraseInvalid невозможен (поля фразы там нет).
                     #[cfg(target_os = "linux")]
-                    let text = format!(
+                    let text = tr_format!(
                         "Парольная фраза слишком короткая (минимум {} символов).",
+                        "The passphrase is too short (at least {} characters required).",
                         secrets::passphrase_file::MIN_PASSPHRASE_LEN
                     );
                     #[cfg(not(target_os = "linux"))]
-                    let text = "Парольная фраза слишком короткая.".to_string();
+                    let text = tr("Парольная фраза слишком короткая.");
                     (text, palette.error)
                 }
                 OnboardingOutcome::PassphraseMismatch => {
-                    ("Парольные фразы не совпадают".into(), palette.error)
+                    (tr("Парольные фразы не совпадают"), palette.error)
                 }
                 OnboardingOutcome::FileDeleted => (
-                    "Файл ключа удалён. Введите API-ключ заново.".into(),
+                    tr("Файл ключа удалён. Введите API-ключ заново."),
                     palette.text_secondary,
                 ),
             };
@@ -468,17 +473,21 @@ impl Render for StorageChoiceView {
             .justify_center()
             .p_4()
             .gap_4()
-            .child(div().text_lg().child("Хранилище недоступно"))
+            .child(div().text_lg().child(tr("Хранилище недоступно")))
             .child(
                 div()
                     .text_sm()
                     .w(rems(22.5)).max_w_full()
-                    .child("Не найдено системное хранилище паролей. Запустите gnome-keyring или KWallet либо выберите другой вариант."),
+                    .child(tr(if cfg!(target_os = "linux") {
+                        "Не найдено системное хранилище паролей. Запустите gnome-keyring или KWallet либо выберите другой вариант."
+                    } else {
+                        "Нет доступа к диспетчеру учётных данных Windows. Повторите попытку."
+                    })),
             )
             .child(
                 Button::new("storage-retry")
                     .primary()
-                    .label("Повторить")
+                    .label(tr("Повторить"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.choice = Some(SecretBackend::Keyring);
                         cx.notify();
@@ -487,7 +496,7 @@ impl Render for StorageChoiceView {
             .when(cfg!(target_os = "linux"), |el| {
                 el.child(
                     Button::new("storage-passphrase")
-                        .label("Зашифрованный файл с паролем")
+                        .label(tr("Зашифрованный файл с паролем"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.choice = Some(SecretBackend::PassphraseFile);
                             cx.notify();
@@ -496,7 +505,7 @@ impl Render for StorageChoiceView {
             })
             .child(
                 Button::new("storage-session")
-                    .label("Не сохранять")
+                    .label(tr("Не сохранять"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.choice = Some(SecretBackend::Session);
                         cx.notify();

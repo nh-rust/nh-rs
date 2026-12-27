@@ -1,5 +1,7 @@
 //! Ошибки API-слоя (§2.1 `AGENTS.md`).
 
+use crate::ui::i18n::{tr, tr_format};
+
 /// Ошибка обращения к API.
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
@@ -31,7 +33,7 @@ pub enum ApiError {
 impl ApiError {
     /// Не доверяем тексту ошибки авторизованного API: сервер может вернуть заголовок целиком.
     pub(super) fn redact_server_details(self) -> Self {
-        let redacted = || "подробности скрыты".to_owned();
+        let redacted = || tr("подробности скрыты");
         match self {
             Self::Unauthorized(_) => Self::Unauthorized(redacted()),
             Self::Http { status, .. } => Self::Http {
@@ -70,16 +72,20 @@ impl ApiError {
     /// текст ошибки сервиса и любые секреты в сообщение не попадают.
     pub fn user_message(&self) -> String {
         match self {
-            Self::Network(_) => {
-                "Сеть недоступна. Проверьте подключение и повторите попытку.".into()
-            }
-            Self::Unauthorized(_) => "Неверный ключ или недостаточно прав.".into(),
+            Self::Network(_) => tr("Сеть недоступна. Проверьте подключение и повторите попытку."),
+            Self::Unauthorized(_) => tr("Неверный ключ или недостаточно прав."),
             Self::RateLimited { retry_after } => match retry_after {
-                Some(secs) => format!("Превышен лимит запросов. Повторите через {secs} с."),
-                None => "Превышен лимит запросов. Повторите позже.".into(),
+                Some(secs) => tr_format!(
+                    "Превышен лимит запросов. Повторите через {secs} с.",
+                    "Rate limit reached. Retry in {secs} s."
+                ),
+                None => tr("Превышен лимит запросов. Повторите позже."),
             },
-            Self::BadResponse(_) => "Неожиданный формат ответа сервиса.".into(),
-            Self::Http { status, .. } => format!("Ошибка сервиса (HTTP {status})."),
+            Self::BadResponse(_) => tr("Неожиданный формат ответа сервиса."),
+            Self::Http { status, .. } => tr_format!(
+                "Ошибка сервиса (HTTP {status}).",
+                "Service error (HTTP {status})."
+            ),
         }
     }
 }

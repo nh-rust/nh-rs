@@ -15,7 +15,11 @@
 //! Ошибки — [`ApiError::user_message`] + «Повторить»; 401/403 поднимают флаг
 //! [`key_rejected`](TagsView::take_key_rejected) (ленивая валидация, §6).
 
-use std::collections::HashSet;
+use crate::ui::i18n::tr_format;
+use crate::ui::i18n::{tr, tr_static};
+use std::{collections::HashSet, rc::Rc};
+
+use super::followed::FollowStatus;
 
 use gpui::prelude::*;
 use gpui::*;
@@ -72,13 +76,13 @@ pub struct TagsView {
     followed: HashSet<u64>,
     follow_request: Option<Tag>,
     follow_busy: bool,
-    follow_status: String,
+    follow_status: Option<Rc<FollowStatus>>,
     sort: TagSort,
 }
 
 impl TagsView {
     pub(crate) fn window_title(&self) -> String {
-        self.tag_type.label_ru().to_string()
+        tr(self.tag_type.label_ru())
     }
 
     /// Создаёт экран и запускает загрузку первой страницы тегов.
@@ -100,7 +104,7 @@ impl TagsView {
             followed: HashSet::new(),
             follow_request: None,
             follow_busy: false,
-            follow_status: String::new(),
+            follow_status: None,
             sort: Settings::load()
                 .tag_sorts
                 .get("tag")
@@ -129,7 +133,12 @@ impl TagsView {
     pub(crate) fn take_follow_request(&mut self) -> Option<Tag> {
         self.follow_request.take()
     }
-    pub(crate) fn sync_followed(&mut self, busy: bool, status: String, cx: &mut Context<Self>) {
+    pub(crate) fn sync_followed(
+        &mut self,
+        busy: bool,
+        status: Option<Rc<FollowStatus>>,
+        cx: &mut Context<Self>,
+    ) {
         self.refresh_followed();
         self.follow_busy = busy;
         self.follow_status = status;
@@ -223,7 +232,9 @@ impl TagsView {
             .insert(self.tag_type.as_str().to_owned(), sort);
         if let Err(error) = settings.save() {
             tracing::warn!(%error, "не удалось сохранить сортировку тегов");
-            self.follow_status = "Не удалось сохранить сортировку".into();
+            self.follow_status = Some(Rc::new(FollowStatus::Message(
+                "Не удалось сохранить сортировку",
+            )));
         }
         cx.notify();
     }
@@ -274,8 +285,7 @@ impl TagsView {
         if self.filter_input.is_some() {
             return;
         }
-        let input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Начало имени · до 50 совпадений"));
+        let input = cx.new(|cx| InputState::new(window, cx));
         cx.subscribe_in(
             &input,
             window,
@@ -307,6 +317,14 @@ impl TagsView {
 impl Render for TagsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_filter_input(window, cx);
+        if let Some(input) = &self.filter_input {
+            input_behavior::localize_placeholder(
+                input,
+                "Начало имени · до 50 совпадений",
+                window,
+                cx,
+            );
+        }
         let palette = current_palette(cx);
         let width = super::shelf::content_width(window, cx);
         let padding = super::scale::scaled_px(16., cx);
@@ -327,20 +345,21 @@ impl Render for TagsView {
             .gap_2()
             .child(
                 Button::new("tags-back")
-                    .label("‹ Назад")
+                    .label(tr("‹ Назад"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.back = true;
                         cx.notify();
                     })),
             )
-            .child(div().text_lg().child("Теги"))
+            .child(div().text_lg().child(tr("Теги")))
             .child(div().flex_1().min_w_0());
         if let TagsState::Loaded(tags) = &self.state {
-            header = header.child(div().text_sm().child(format!(
+            header = header.child(div().text_sm().child(tr_format!(
                 "Показано {}{}",
+                "Showing {}{}",
                 tags.len(),
                 match self.total {
-                    Some(total) => format!(" из {total}"),
+                    Some(total) => tr_format!(" из {total}", " of {total}"),
                     None => String::new(),
                 }
             )));
@@ -368,7 +387,7 @@ impl Render for TagsView {
                             .text_color(palette.text)
                             .hover(|e| e.bg(palette.elevated))
                     })
-                    .child(div().text_sm().child(tag_type.label_ru()))
+                    .child(div().text_sm().child(tr_static(tag_type.label_ru())))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.select_type(*tag_type, cx);
                     }))
@@ -394,7 +413,7 @@ impl Render for TagsView {
                 .flex_wrap()
                 .child(
                     Button::new("tags-sort-alpha")
-                        .label("По алфавиту")
+                        .label(tr("По алфавиту"))
                         .when(self.sort == TagSort::Alphabetical, |b| b.primary())
                         .on_click(
                             cx.listener(|this, _, _, cx| this.set_sort(TagSort::Alphabetical, cx)),
@@ -402,7 +421,7 @@ impl Render for TagsView {
                 )
                 .child(
                     Button::new("tags-sort-popularity")
-                        .label("По популярности")
+                        .label(tr("По популярности"))
                         .when(self.sort == TagSort::Popularity, |b| b.primary())
                         .on_click(
                             cx.listener(|this, _, _, cx| this.set_sort(TagSort::Popularity, cx)),
@@ -410,20 +429,20 @@ impl Render for TagsView {
                 ),
         );
 
-        if !self.follow_status.is_empty()
+        if let Some(status) = &self.follow_status
             && matches!(self.tag_type, TagType::Artist | TagType::Group)
         {
             view = view.child(
                 div()
                     .text_sm()
                     .text_color(palette.text_secondary)
-                    .child(self.follow_status.clone()),
+                    .child(status.text()),
             );
         }
         // Список тегов.
         match &self.state {
             TagsState::Loading => {
-                view = view.child(div().text_sm().child("Загрузка…"));
+                view = view.child(div().text_sm().child(tr("Загрузка…")));
             }
             TagsState::Err(err) => {
                 let message = err.user_message();
@@ -431,7 +450,7 @@ impl Render for TagsView {
                     .child(div().text_sm().text_color(palette.error).child(message))
                     .child(
                         Button::new("tags-retry")
-                            .label("Повторить")
+                            .label(tr("Повторить"))
                             .on_click(cx.listener(|this, _, _, cx| this.retry(cx))),
                     );
             }
@@ -440,7 +459,7 @@ impl Render for TagsView {
                     view = view.child(
                         div()
                             .text_sm()
-                            .child("Совпадений нет. Проверьте начало имени и вкладку."),
+                            .child(tr("Совпадений нет. Проверьте начало имени и вкладку.")),
                     );
                 }
                 // Отслеживание доступно только для авторов и групп (этап 9b).
@@ -495,11 +514,11 @@ impl Render for TagsView {
                                         .debug_selector(|| format!("tag-follow-{}", tag.id))
                                         .small()
                                         .disabled(self.follow_busy)
-                                        .label(if self.followed.contains(&tag.id) {
+                                        .label(tr_static(if self.followed.contains(&tag.id) {
                                             "Не следить"
                                         } else {
                                             "Следить"
-                                        })
+                                        }))
                                         .ghost()
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             cx.stop_propagation();
@@ -555,20 +574,21 @@ impl Render for TagsView {
                 .flex_wrap()
                 .child(
                     Button::new("tags-prev-page")
-                        .label("‹")
+                        .label(tr("‹"))
                         .disabled(!can_prev)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.change_page(false, cx);
                         })),
                 )
-                .child(
-                    div()
-                        .text_sm()
-                        .child(format!("Стр. {} / {}", self.page, self.num_pages)),
-                )
+                .child(div().text_sm().child(tr_format!(
+                    "Стр. {} / {}",
+                    "Page {} / {}",
+                    self.page,
+                    self.num_pages
+                )))
                 .child(
                     Button::new("tags-next-page")
-                        .label("›")
+                        .label(tr("›"))
                         .disabled(!can_next)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.change_page(true, cx);

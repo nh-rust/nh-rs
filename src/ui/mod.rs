@@ -9,6 +9,7 @@ mod components;
 pub(crate) mod confirm;
 pub mod details;
 pub mod followed;
+pub(crate) mod i18n;
 pub(crate) mod input;
 pub mod library;
 pub mod onboarding;

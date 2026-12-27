@@ -1,4 +1,6 @@
 //! Кликабельные имена авторов на карточках и в деталях.
+use crate::ui::i18n::tr_format;
+use crate::ui::i18n::{tr, tr_static};
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -134,11 +136,14 @@ pub(super) fn error_notice(
             div()
                 .text_sm()
                 .text_color(current_palette(cx).text_secondary)
-                .child(format!("Не удалось загрузить часть авторов. {message}")),
+                .child(tr_format!(
+                    "Не удалось загрузить часть авторов. {message}",
+                    "Could not load all artists. {message}"
+                )),
         )
         .child(
             Button::new("retry-artists")
-                .label("Повторить")
+                .label(tr("Повторить"))
                 .on_click(retry),
         )
 }
@@ -157,7 +162,7 @@ pub(super) fn links<T: 'static>(
             return row.into_any_element();
         };
         let tooltip: SharedString = if others.is_empty() {
-            format!("Работы автора {}", first.name)
+            tr_format!("Работы автора {}", "Galleries by {}", first.name)
         } else {
             artists
                 .iter()
@@ -170,7 +175,7 @@ pub(super) fn links<T: 'static>(
             .text_xs()
             .child(link(first.clone(), first.name.clone(), select, cx))
             .when(!others.is_empty(), |row| {
-                let remaining = format!("и ещё {}", others.len());
+                let remaining = tr_format!("и ещё {}", "and {} more", others.len());
                 row.child(
                     div()
                         .flex_shrink_0()
@@ -198,13 +203,13 @@ pub(super) fn links<T: 'static>(
     let count = artists.len();
     row.text_sm()
         .flex_wrap()
-        .child(if count == 1 {
+        .child(tr_static(if count == 1 {
             "Автор:"
         } else {
             "Авторы:"
-        })
+        }))
         .children(artists.into_iter().enumerate().map(|(i, tag)| {
-            let label = format!("Работы автора {}", tag.name);
+            let label = tr_format!("Работы автора {}", "Galleries by {}", tag.name);
             let text = if i + 1 < count {
                 format!("{},", tag.name)
             } else {
@@ -231,7 +236,7 @@ fn link<T: 'static>(
         .max_w_full()
         .truncate()
         .role(Role::Button)
-        .aria_label(format!("Работы автора {}", tag.name))
+        .aria_label(tr_format!("Работы автора {}", "Galleries by {}", tag.name))
         .tab_index(0)
         .cursor_pointer()
         .text_color(palette.accent)

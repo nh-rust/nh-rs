@@ -12,6 +12,36 @@ use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
 use tempfile::NamedTempFile;
 
+use crate::ui::i18n::tr;
+#[cfg(windows)]
+use crate::ui::i18n::tr_format;
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum InstallMessage {
+    #[error("{0}")]
+    Text(&'static str),
+    #[cfg(windows)]
+    #[error("Restore {} from {}", target.display(), backup.display())]
+    Restore { target: PathBuf, backup: PathBuf },
+}
+
+impl InstallMessage {
+    pub(crate) fn user_message(&self) -> String {
+        match self {
+            Self::Text(key) => tr(key),
+            #[cfg(windows)]
+            Self::Restore { target, backup } => tr_format!(
+                "Восстановите файл {} из резервной копии {}.",
+                "Restore {} from the backup at {}.",
+                target.display(),
+                backup.display()
+            ),
+        }
+    }
+}
+
+use InstallMessage::Text;
+
 const MAX_BYTES: u64 = 256 * 1024 * 1024;
 const MARKER: &str = "nh-rs-portable.txt";
 const MARKER_CONTENTS: &[u8] = b"nh-rs portable v1\n";
@@ -183,9 +213,9 @@ pub(crate) async fn install(plan: InstallPlan) -> Result<()> {
     let parent = plan
         .target
         .parent()
-        .context("Не найден каталог установки.")?;
+        .context(Text("Не найден каталог установки."))?;
     let mut downloaded =
-        NamedTempFile::new_in(parent).context("Нет доступа к каталогу установки.")?;
+        NamedTempFile::new_in(parent).context(Text("Нет доступа к каталогу установки."))?;
     let client = reqwest::Client::builder()
         .user_agent(concat!("nh-rs/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(12))
@@ -202,22 +232,25 @@ pub(crate) async fn install(plan: InstallPlan) -> Result<()> {
         .get(plan.url.clone())
         .send()
         .await
-        .context("Не удалось загрузить файл обновления.")?
+        .context(Text("Не удалось загрузить файл обновления."))?
         .error_for_status()
-        .context("GitHub не выдал файл обновления.")?;
+        .context(Text("GitHub не выдал файл обновления."))?;
     let mut digest = Sha256::new();
     let mut received = 0;
-    while let Some(chunk) = response.chunk().await.context("Загрузка прервалась.")?
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .context(Text("Загрузка прервалась."))?
     {
         received += chunk.len() as u64;
         ensure!(
             received <= plan.size,
-            "Размер файла не совпадает с размером в релизе."
+            Text("Размер файла не совпадает с размером в релизе.")
         );
         digest.update(&chunk);
         downloaded
             .write_all(&chunk)
-            .context("Не удалось записать файл обновления.")?;
+            .context(Text("Не удалось записать файл обновления."))?;
     }
     verify(received, digest, &plan)?;
     install_verified(downloaded, &plan)
@@ -228,21 +261,21 @@ fn install_verified(downloaded: NamedTempFile, plan: &InstallPlan) -> Result<()>
         let parent = plan
             .target
             .parent()
-            .context("Не найден каталог установки.")?;
+            .context(Text("Не найден каталог установки."))?;
         let mut zip =
-            zip::ZipArchive::new(downloaded.reopen()?).context("Некорректный ZIP-архив.")?;
+            zip::ZipArchive::new(downloaded.reopen()?).context(Text("Некорректный ZIP-архив."))?;
         let mut entry = zip
             .by_name(member)
-            .context("В ZIP нет исполняемого файла nh-rs.")?;
+            .context(Text("В ZIP нет исполняемого файла nh-rs."))?;
         ensure!(
             entry.is_file() && !entry.is_symlink() && entry.size() <= MAX_BYTES,
-            "Некорректный исполняемый файл в ZIP."
+            Text("Некорректный исполняемый файл в ZIP.")
         );
         let mut staged = NamedTempFile::new_in(parent)?;
         let copied = io::copy(&mut (&mut entry).take(MAX_BYTES + 1), &mut staged)?;
         ensure!(
             copied == entry.size(),
-            "Неверный размер исполняемого файла в ZIP."
+            Text("Неверный размер исполняемого файла в ZIP.")
         );
         commit(staged, plan)
     } else {
@@ -254,7 +287,7 @@ fn verify(received: u64, digest: Sha256, plan: &InstallPlan) -> Result<()> {
     let digest: [u8; 32] = digest.finalize().into();
     ensure!(
         received == plan.size && digest == plan.digest,
-        "Проверка SHA-256 или размера файла не пройдена."
+        Text("Проверка SHA-256 или размера файла не пройдена.")
     );
     Ok(())
 }
@@ -270,7 +303,7 @@ fn check_binary(file: &mut File, format: Format) -> Result<()> {
     };
     ensure!(
         valid,
-        "Формат исполняемого файла не совпадает с форматом установки."
+        Text("Формат исполняемого файла не совпадает с форматом установки.")
     );
     Ok(())
 }
@@ -284,10 +317,10 @@ fn commit(mut file: NamedTempFile, plan: &InstallPlan) -> Result<()> {
         .truncate(false)
         .open(plan.target.with_file_name(".nh-rs-update.lock"))?;
     lock.try_lock()
-        .context("В этом каталоге уже устанавливается обновление.")?;
+        .context(Text("В этом каталоге уже устанавливается обновление."))?;
     ensure!(
         stamp(&plan.target)? == plan.metadata,
-        "Файл установки изменился. Проверьте обновления заново."
+        Text("Файл установки изменился. Проверьте обновления заново.")
     );
     #[cfg(target_os = "linux")]
     {
@@ -297,7 +330,7 @@ fn commit(mut file: NamedTempFile, plan: &InstallPlan) -> Result<()> {
             .set_permissions(fs::Permissions::from_mode(mode))?;
     }
     file.as_file().sync_all()?;
-    replace(file, &plan.target).context("Не удалось заменить файл установки.")
+    replace(file, &plan.target).context(Text("Не удалось заменить файл установки."))
 }
 
 #[cfg(target_os = "linux")]
@@ -311,16 +344,13 @@ fn replace(file: NamedTempFile, target: &Path) -> Result<()> {
     let backup = target.with_file_name(BACKUP);
     ensure!(
         !backup.exists(),
-        "Предыдущее обновление ещё не завершено. Перезапустите приложение."
+        Text("Предыдущее обновление ещё не завершено. Перезапустите приложение.")
     );
     fs::rename(target, &backup)?;
     if let Err(error) = file.persist_noclobber(target) {
-        fs::rename(&backup, target).with_context(|| {
-            format!(
-                "Восстановите файл {} из резервной копии {}.",
-                target.display(),
-                backup.display()
-            )
+        fs::rename(&backup, target).with_context(|| InstallMessage::Restore {
+            target: target.to_owned(),
+            backup,
         })?;
         return Err(error.into());
     }

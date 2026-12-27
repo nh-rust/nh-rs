@@ -5,6 +5,19 @@ use gpui::{
 };
 use gpui_component::input::{InputEvent, InputState};
 
+/// Updates the placeholder without replacing the input or its draft text.
+pub(crate) fn localize_placeholder(
+    input: &Entity<InputState>,
+    key: &'static str,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) {
+    let label = super::i18n::tr_static(key);
+    if input.read(cx).presentation().placeholder().as_ref() != label {
+        input.update(cx, |state, cx| state.set_placeholder(label, window, cx));
+    }
+}
+
 /// Снимает фокус с поля после Enter, не перехватывая его обычные события.
 pub(crate) fn blur_on_enter<T: 'static>(
     input: &Entity<InputState>,

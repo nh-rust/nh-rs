@@ -1,5 +1,7 @@
 //! Профиль текущего аккаунта и карточки авторов комментариев.
 
+use crate::ui::i18n::tr_format;
+use crate::ui::i18n::{tr, tr_static};
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -7,7 +9,7 @@ use gpui_component::{Disableable as _, IconName, h_flex, v_flex};
 use secrecy::SecretString;
 use std::sync::{Arc, LazyLock};
 
-use crate::api::{ApiHandle, models::PublicProfile};
+use crate::api::{ApiError, ApiHandle, models::PublicProfile};
 use crate::ui::theme::current_palette;
 
 const ACCOUNT_SETTINGS: &str = "https://nhentai.net/user/settings";
@@ -22,7 +24,7 @@ static DEFAULT_AVATAR: LazyLock<Arc<Image>> = LazyLock::new(|| {
 pub(crate) struct ProfileView {
     account: Option<(ApiHandle, SecretString)>,
     profile: Option<PublicProfile>,
-    error: Option<String>,
+    error: Option<ApiError>,
     avatar: Option<Arc<RenderImage>>,
     task: Option<Task<()>>,
 }
@@ -133,7 +135,7 @@ impl ProfileView {
     fn load(&mut self, request: crate::api::AccountFuture<PublicProfile>, cx: &mut Context<Self>) {
         self.error = None;
         self.task = Some(cx.spawn(async move |this: WeakEntity<Self>, cx| {
-            let result = request.await.map_err(|error| error.user_message());
+            let result = request.await;
             let url = this.update(cx, |view, cx| {
                 let url = match result {
                     Ok(profile) => {
@@ -187,11 +189,11 @@ impl Render for ProfileView {
         let own = self.account.is_some();
         let busy = self.task.is_some();
         let card = card
-            .when_some(self.error.clone(), |el, error| {
-                el.child(div().text_color(palette.error).child(error))
+            .when_some(self.error.as_ref(), |el, error| {
+                el.child(div().text_color(palette.error).child(error.user_message()))
             })
             .when(busy && self.profile.is_none(), |el| {
-                el.child("Загрузка профиля…")
+                el.child(tr("Загрузка профиля…"))
             })
             .when_some(self.profile.as_ref(), |el, profile| {
                 let avatar = self
@@ -214,21 +216,22 @@ impl Render for ProfileView {
                 )
                 .when(own || !profile.about.is_empty(), |el| {
                     el.child(div().text_sm().whitespace_normal().child(if own {
-                        format!("О себе: {}", field_value(&profile.about))
+                        tr_format!("О себе: {}", "About: {}", field_value(&profile.about))
                     } else {
                         profile.about.clone()
                     }))
                 })
                 .when(own || !profile.favorite_tags.is_empty(), |el| {
-                    el.child(div().text_sm().whitespace_normal().child(format!(
+                    el.child(div().text_sm().whitespace_normal().child(tr_format!(
                         "Любимые теги: {}",
+                        "Favorite tags: {}",
                         field_value(&profile.favorite_tags)
                     )))
                 })
                 .child(
                     Button::new("open-nhentai-profile")
                         .link()
-                        .label("Профиль на nhentai")
+                        .label(tr("Профиль на nhentai"))
                         .on_click({
                             let url = profile_url(profile);
                             move |_, _, cx| cx.open_url(url.as_str())
@@ -239,23 +242,23 @@ impl Render for ProfileView {
             return card;
         }
         v_flex().w_full().max_w(rems(44.)).p_4().gap_3()
-            .child(div().text_2xl().font_weight(FontWeight::BOLD).child("Профиль"))
+            .child(div().text_2xl().font_weight(FontWeight::BOLD).child(tr("Профиль")))
             .child(card)
             .child(h_flex().gap_2().flex_wrap().child(
-                Button::new("profile-refresh").label(if busy { "Загрузка…" } else { "Обновить профиль" })
+                Button::new("profile-refresh").label(tr_static(if busy { "Загрузка…" } else { "Обновить профиль" }))
                     .disabled(busy).on_click(cx.listener(|view, _, _, cx| view.refresh(cx)))
             ).child(
-                Button::new("profile-account-settings").icon(IconName::ExternalLink).label("Изменить профиль на nhentai")
+                Button::new("profile-account-settings").icon(IconName::ExternalLink).label(tr("Изменить профиль на nhentai"))
                     .on_click(|_, _, cx| cx.open_url(ACCOUNT_SETTINGS))
             ))
             .child(div().text_sm().text_color(palette.text_secondary).whitespace_normal()
-                .child("В настройках nhentai можно загрузить аватар, изменить имя, описание и любимые теги, а также сменить пароль. После сохранения нажмите «Обновить профиль»."))
+                .child(tr("В настройках nhentai можно загрузить аватар, изменить имя, описание и любимые теги, а также сменить пароль. После сохранения нажмите «Обновить профиль».")))
     }
 }
 
 fn field_value(value: &str) -> &str {
     if value.trim().is_empty() {
-        "Не указано"
+        tr_static("Не указано")
     } else {
         value
     }

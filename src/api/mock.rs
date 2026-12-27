@@ -138,7 +138,7 @@ impl MangaApi for MockMangaApi {
                 result: if page == 1 {
                     vec![super::models::Comment {
                         poster: mock_profile(2),
-                        body: "Пример комментария к тестовой работе.".into(),
+                        body: "A sample comment on a demo gallery.".into(),
                         post_date: 1_700_000_000,
                     }]
                 } else {
@@ -385,10 +385,10 @@ impl MangaApi for MockMangaApi {
 fn mock_profile(id: u64) -> super::models::PublicProfile {
     super::models::PublicProfile {
         id,
-        username: format!("Тестовый пользователь {id}"),
+        username: format!("Demo user {id}"),
         slug: format!("tester-{id}"),
         avatar_url: String::new(),
-        about: "Тестовый профиль.".into(),
+        about: "A sample profile.".into(),
         favorite_tags: "demo".into(),
     }
 }
@@ -441,7 +441,7 @@ pub fn mock_tags(tag_type: TagType) -> Vec<Tag> {
             Tag {
                 id: tag_id,
                 tag_type: tag_type.as_str().to_string(),
-                name: format!("{} {} (mock)", tag_type.label_ru(), id),
+                name: format!("{} {} (mock)", tag_type.as_str(), id),
                 slug: format!("{}-{}", tag_type.as_str(), id),
                 url: format!("/tags/{}/{}", tag_type.as_str(), id),
                 count: (id * 7) % 100 + 1,

@@ -68,7 +68,7 @@ pub enum ImageError {
 
 impl ImageError {
     /// Сообщение для пользователя (§8: без технических деталей).
-    pub fn user_message(&self) -> &str {
+    pub fn user_message_key(&self) -> &'static str {
         match self {
             Self::Offline => "Локальный файл недоступен. Удалите копию и скачайте работу заново.",
             Self::Network(_) => "Не удалось загрузить страницу: проверьте соединение",
@@ -651,7 +651,7 @@ mod tests {
             .await
             .expect_err("404");
         assert!(matches!(err, ImageError::Status(404)));
-        assert_eq!(err.user_message(), "Страница не найдена на сервере");
+        assert_eq!(err.user_message_key(), "Страница не найдена на сервере");
     }
 
     /// Битые байты — ошибка декодирования (без паники).

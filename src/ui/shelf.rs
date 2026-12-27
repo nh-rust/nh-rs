@@ -1,7 +1,9 @@
 //! Навигация «Полки» и общие размеры рабочей области.
+use crate::ui::i18n::tr_format;
 use std::time::{Duration, Instant};
 
 use super::{previews::Previews, saved::SavedMode, theme::current_palette};
+use crate::ui::i18n::{tr, tr_static};
 use crate::ui::scale::scaled_px;
 use crate::{AppView, Screen, store::HistoryEntry};
 
@@ -220,7 +222,7 @@ impl AppView {
             h_flex()
                 .id(id)
                 .role(Role::Button)
-                .aria_label(label)
+                .aria_label(tr_static(label))
                 .tab_index(0)
                 .cursor_pointer()
                 .w_full()
@@ -231,7 +233,7 @@ impl AppView {
                 .gap_3()
                 .text_sm()
                 .when(compact, |e| {
-                    e.tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
+                    e.tooltip(move |window, cx| Tooltip::new(tr_static(label)).build(window, cx))
                 })
                 .px(scaled_px(14. - 2. * openness, cx))
                 .text_color(p.text_secondary)
@@ -247,7 +249,12 @@ impl AppView {
                         .child(icon(glyph, cx).when(active, |i| i.text_color(p.accent_hover))),
                 )
                 .when(label_opacity > 0., |e| {
-                    e.child(div().truncate().opacity(label_opacity).child(label))
+                    e.child(
+                        div()
+                            .truncate()
+                            .opacity(label_opacity)
+                            .child(tr_static(label)),
+                    )
                 })
                 .on_click(cx.listener(move |this, _, _, cx| action(this, cx)))
                 .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
@@ -260,10 +267,10 @@ impl AppView {
             .id("app-home")
             .debug_selector(|| "sidebar-logo".into())
             .role(Role::Button)
-            .aria_label("На главную")
+            .aria_label(tr_static("На главную"))
             .cursor_pointer()
             .tab_index(0)
-            .tooltip(move |window, cx| Tooltip::new("На главную").build(window, cx))
+            .tooltip(move |window, cx| Tooltip::new(tr_static("На главную")).build(window, cx))
             .gap_2()
             .h(rems(3.5))
             .min_w_0()
@@ -283,7 +290,7 @@ impl AppView {
                         .opacity(label_opacity)
                         .text_2xl()
                         .font_weight(FontWeight::BOLD)
-                        .child("nh-rs"),
+                        .child(tr("nh-rs")),
                 )
             })
             .on_click(cx.listener(|this, _, _, cx| {
@@ -295,9 +302,9 @@ impl AppView {
                 }
             }));
         let toggle_label = if compact {
-            "Развернуть панель"
+            tr_static("Развернуть панель")
         } else {
-            "Свернуть панель"
+            tr_static("Свернуть панель")
         };
         let toggle = Button::new("sidebar-collapse")
             .icon(icon(if compact { EXPAND } else { COLLAPSE }, cx))
@@ -382,7 +389,12 @@ impl AppView {
         if let Some(entry) = &self.shelf.recent {
             let id = entry.id;
             let page = entry.last_page;
-            let title = format!("Продолжить: {} · стр. {}", entry.title, page);
+            let title = tr_format!(
+                "Продолжить: {} · стр. {}",
+                "Continue: {} · page {}",
+                entry.title,
+                page
+            );
             let resume = h_flex()
                 .id("shelf-resume")
                 .role(Role::Button)
@@ -432,7 +444,7 @@ impl AppView {
                             .child(
                                 div()
                                     .text_color(p.text_secondary)
-                                    .child(format!("Продолжить · {page}")),
+                                    .child(format!("{} · {page}", tr("Продолжить"))),
                             )
                             .child(
                                 div()

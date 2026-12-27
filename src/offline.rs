@@ -4,6 +4,7 @@ use crate::api::Gallery;
 use crate::images::ImageLoaderHandle;
 use crate::settings::{Settings, atomic_write};
 use crate::ui::confirm::confirm_storage;
+use crate::ui::i18n::{tr, tr_format};
 use gpui::{App, Context, Entity, Window};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -321,8 +322,9 @@ impl Downloads {
         let Some(gallery) = entity.read(cx).gallery(id) else {
             return;
         };
-        let detail = format!(
+        let detail = tr_format!(
             "«{}»\nСкачанные страницы и превью будут удалены. История, избранное и архивы CBZ сохранятся.",
+            "“{}”\nDownloaded pages and previews will be deleted. History, favorites, and CBZ archives will be kept.",
             gallery.display_title()
         );
         let entity = entity.clone();
@@ -368,13 +370,19 @@ impl Downloads {
         let (question, detail) = if offline {
             (
                 "Удалить все оффлайн-копии?",
-                format!(
+                tr_format!(
                     "Количество работ: {}. Скачанные страницы и превью будут удалены. История, избранное и архивы CBZ сохранятся.",
+                    "Galleries: {}. Downloaded pages and previews will be deleted. History, favorites, and CBZ archives will be kept.",
                     d.entries.len()
                 ),
             )
         } else {
-            ("Очистить кэш приложения?", "Временные изображения будут удалены из памяти и с диска. Скачанные работы останутся доступны.".to_owned())
+            (
+                "Очистить кэш приложения?",
+                tr(
+                    "Временные изображения будут удалены из памяти и с диска. Скачанные работы останутся доступны.",
+                ),
+            )
         };
         let entity = entity.clone();
         confirm_storage(window, cx, question, detail, "Очистить", move |cx| {

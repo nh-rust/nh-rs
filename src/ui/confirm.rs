@@ -1,4 +1,5 @@
 //! Подтверждения операций с хранилищем в выбранной теме приложения.
+use crate::ui::i18n::{tr, tr_static};
 use crate::ui::scale::scaled_px;
 
 use gpui::prelude::*;
@@ -29,7 +30,7 @@ pub(crate) fn confirm_storage(
             .border_color(palette.border)
             .text_color(palette.text)
             .close_button(false)
-            .title(title)
+            .title(tr_static(title))
             .child(
                 div()
                     .w_full()
@@ -49,13 +50,13 @@ pub(crate) fn confirm_storage(
                     .gap_2()
                     .child(
                         Button::new("storage-cancel")
-                            .label("Отмена")
+                            .label(tr("Отмена"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
                         Button::new("storage-confirm")
                             .primary()
-                            .label(action)
+                            .label(tr_static(action))
                             .on_click(move |_, window, cx| {
                                 window.close_dialog(cx);
                                 confirm(cx);

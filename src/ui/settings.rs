@@ -13,6 +13,7 @@
 
 mod about;
 
+use crate::ui::i18n::{TRANSLATION_PERCENT, tr, tr_format, tr_static};
 use crate::ui::scale::{self, scaled_px};
 
 use gpui::prelude::*;
@@ -23,7 +24,8 @@ use gpui_component::{h_flex, v_flex};
 
 use crate::offline::Downloads;
 use crate::settings::{
-    Filters, PageFilter, PageOp, SaveError, SecretBackend, Settings, ThemeSetting, UiScale,
+    Filters, LanguageSetting, PageFilter, PageOp, SaveError, SecretBackend, Settings, ThemeSetting,
+    UiScale,
 };
 use crate::ui::input as input_behavior;
 use crate::ui::theme::current_palette;
@@ -69,7 +71,7 @@ impl SaveNotice {
             Self::Saved => ("✓ Настройки сохранены", palette.success),
             Self::Failed => ("Не удалось сохранить настройки.", palette.error),
         };
-        div().text_sm().text_color(color).child(text)
+        div().text_sm().text_color(color).child(tr_static(text))
     }
 }
 
@@ -83,6 +85,9 @@ pub struct SettingsView {
     backend: SecretBackend,
     /// Выбрана тема (AppView забирает через `take_theme_pick`).
     theme_pick: Option<ThemeSetting>,
+    language: LanguageSetting,
+    language_pick: Option<LanguageSetting>,
+    language_notice: Option<SaveNotice>,
     /// Запрошена смена ключа (AppView: пересоздать Onboarding).
     change_key: bool,
     /// Запрошен выход (AppView: удалить ключ → Onboarding).
@@ -113,7 +118,7 @@ pub struct SettingsView {
     checking: Option<Task<()>>,
     update: Option<crate::updates::Update>,
     installing: Option<Task<()>>,
-    install_result: Option<Result<(), String>>,
+    install_result: Option<anyhow::Result<()>>,
 }
 
 impl SettingsView {
@@ -132,6 +137,9 @@ impl SettingsView {
         Self {
             downloads,
             theme,
+            language: settings.language,
+            language_pick: None,
+            language_notice: None,
             scale_notice: None,
             backend,
             theme_pick: None,
@@ -171,6 +179,32 @@ impl SettingsView {
         cx.notify();
     }
 
+    pub(crate) fn take_language_pick(&mut self) -> Option<LanguageSetting> {
+        self.language_pick.take()
+    }
+
+    pub(crate) fn show_language_save_result(&mut self, notice: SaveNotice, cx: &mut Context<Self>) {
+        self.language_notice = Some(notice);
+        cx.notify();
+    }
+
+    fn language_button(&self, language: LanguageSetting, cx: &mut Context<Self>) -> Button {
+        let label = match language {
+            LanguageSetting::System => tr_static("Системный"),
+            LanguageSetting::Russian => "Русский",
+            LanguageSetting::English => "English",
+        };
+        let mut button = Button::new(format!("settings-language-{language:?}")).label(label);
+        if self.language == language {
+            button = button.primary();
+        }
+        button.on_click(cx.listener(move |this, _, _, cx| {
+            this.language = language;
+            this.language_pick = Some(language);
+            cx.notify();
+        }))
+    }
+
     /// Забирает запрос смены ключа.
     pub fn take_change_key(&mut self) -> bool {
         std::mem::take(&mut self.change_key)
@@ -204,16 +238,10 @@ impl SettingsView {
             return;
         }
         let filters = Settings::load().filters;
-        self.language_input =
-            Some(cx.new(|cx| InputState::new(window, cx).placeholder("Язык, например english")));
-        self.exclude_input = Some(cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("Исключённые теги через запятую, например tag-1, group-2")
-        }));
-        self.sort_input = Some(cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Сортировка, например popular или date")
-        }));
-        let pages = cx.new(|cx| InputState::new(window, cx).placeholder("Любое число"));
+        self.language_input = Some(cx.new(|cx| InputState::new(window, cx)));
+        self.exclude_input = Some(cx.new(|cx| InputState::new(window, cx)));
+        self.sort_input = Some(cx.new(|cx| InputState::new(window, cx)));
+        let pages = cx.new(|cx| InputState::new(window, cx));
         if let Some(filter) = filters.pages {
             self.op = filter.op;
             pages.update(cx, |state, cx| {
@@ -325,7 +353,7 @@ impl SettingsView {
             ThemeSetting::Dark => "Тёмная",
             ThemeSetting::Light => "Светлая",
         };
-        let mut button = Button::new(id).label(label);
+        let mut button = Button::new(id).label(tr_static(label));
         if self.theme == setting {
             button = button.primary();
         }
@@ -358,6 +386,19 @@ impl SettingsView {
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_filter_inputs(window, cx);
+        for (input, key) in [
+            (&self.language_input, "Язык, например english"),
+            (
+                &self.exclude_input,
+                "Исключённые теги через запятую, например tag-1, group-2",
+            ),
+            (&self.sort_input, "Сортировка, например popular или date"),
+            (&self.pages_input, "Любое число"),
+        ] {
+            if let Some(input) = input {
+                input_behavior::localize_placeholder(input, key, window, cx);
+            }
+        }
         let palette = current_palette(cx);
         let filter_width = scaled_px(420., cx);
 
@@ -371,14 +412,22 @@ impl Render for SettingsView {
             .items_start()
             .p_4()
             .gap_3()
-            .child(div().text_lg().child("Настройки"))
+            .child(div().text_lg().child(tr("Настройки")))
+            .child(div().text_sm().mt_2().child(tr("Язык интерфейса:")))
+            .child(h_flex().gap_2().flex_wrap()
+                .child(self.language_button(LanguageSetting::System, cx))
+                .child(self.language_button(LanguageSetting::Russian, cx))
+                .child(self.language_button(LanguageSetting::English, cx)))
+            .child(div().text_xs().text_color(palette.text_secondary)
+                .child(tr_format!("Английский перевод: {TRANSLATION_PERCENT}%", "English translation: {TRANSLATION_PERCENT}%")))
+            .when_some(self.language_notice, |el, notice| el.child(notice.render(cx)))
             .child(
                 div()
                     .text_sm()
                     .text_color(palette.text_secondary)
-                    .child(format!("Хранилище ключа: {}", backend_label(self.backend))),
+                    .child(format!("{} {}", tr("Хранилище ключа:"), tr(backend_label(self.backend)))),
             )
-            .child(div().text_sm().child("Тема оформления:"))
+            .child(div().text_sm().child(tr("Тема оформления:")))
             .child(
                 h_flex()
                     .w_full()
@@ -388,7 +437,7 @@ impl Render for SettingsView {
                     .child(self.theme_button(ThemeSetting::Light, cx)),
             )
             .when_some(self.theme_notice, |el, notice| el.child(notice.render(cx)))
-            .child(div().text_sm().mt_2().child("Масштаб интерфейса:"))
+            .child(div().text_sm().mt_2().child(tr("Масштаб интерфейса:")))
             .child(
                 h_flex().w_full().gap_2().flex_wrap().children(
                     UiScale::ALL
@@ -397,10 +446,10 @@ impl Render for SettingsView {
                 ),
             )
             .when_some(self.scale_notice, |el, notice| el.child(notice.render(cx)))
-            .child(div().text_sm().mt_2().child("Анимации интерфейса:"))
+            .child(div().text_sm().mt_2().child(tr("Анимации интерфейса:")))
             .child(
                 Checkbox::new("settings-animations")
-                    .label("Плавные переходы между экранами и в боковой панели")
+                    .label(tr("Плавные переходы между экранами и в боковой панели"))
                     .checked(!cx.reduce_motion())
                     .on_click(cx.listener(|this, checked: &bool, _, cx| {
                         this.animations_changed = Some(*checked);
@@ -414,10 +463,9 @@ impl Render for SettingsView {
                 el.child(notice.render(cx))
             })
             // Фильтры (этап 7b): пресет в settings.toml, «на все действия».
-            .child(div().text_sm().child("Фильтры каталога:"))
+            .child(div().text_sm().child(tr("Фильтры каталога:")))
             .child(div().text_sm().text_color(palette.text_secondary).child(
-                "Язык и исключённые теги применяются ко всем спискам; сортировка — \
-                         к поиску и спискам по тегу.",
+                tr("Язык и исключённые теги применяются ко всем спискам; сортировка — к поиску и спискам по тегу."),
             ))
             .child(
                 div()
@@ -473,7 +521,7 @@ impl Render for SettingsView {
             .child(
                 div()
                     .text_sm()
-                    .child("Количество страниц · очистите поле, чтобы снять ограничение"),
+                    .child(tr("Количество страниц · очистите поле, чтобы снять ограничение")),
             )
             .child(
                 h_flex()
@@ -509,30 +557,30 @@ impl Render for SettingsView {
                     div()
                         .text_sm()
                         .text_color(palette.error)
-                        .child("Введите целое неотрицательное число страниц."),
+                        .child(tr("Введите целое неотрицательное число страниц.")),
                 )
             })
             .child(
                 Button::new("settings-save-filters")
-                    .label("Сохранить фильтры")
+                    .label(tr("Сохранить фильтры"))
                     .on_click(cx.listener(|this, _, _, cx| this.save_filters(cx))),
             )
             .when_some(self.filters_notice, |el, notice| {
                 el.child(notice.render(cx))
             })
-            .child(div().text_lg().mt_2().child("Экспорт CBZ"))
+            .child(div().text_lg().mt_2().child(tr("Экспорт CBZ")))
             .child(
                 div()
                     .text_sm()
                     .w_full()
                     .child(self.export_folder.as_ref().map_or_else(
-                        || "Папка не выбрана".into(),
+                        || tr("Папка не выбрана"),
                         |path| path.display().to_string(),
                     )),
             )
             .child(
                 Button::new("settings-folder")
-                    .label("Выбрать папку…")
+                    .label(tr("Выбрать папку…"))
                     .on_click(cx.listener(|_, _, _, cx| {
                         choose_folder(cx, |this, folder, cx| match folder {
                             Some(path) => this.save_export(Some(path), this.skip_prompt, cx),
@@ -546,7 +594,7 @@ impl Render for SettingsView {
             )
             .child(
                 Checkbox::new("settings-skip-prompt")
-                    .label("Больше не спрашивать, куда сохранять")
+                    .label(tr("Больше не спрашивать, куда сохранять"))
                     .checked(self.skip_prompt)
                     .on_click(cx.listener(|this, checked: &bool, _, cx| {
                         this.save_export(this.export_folder.clone(), *checked, cx)
@@ -557,10 +605,10 @@ impl Render for SettingsView {
                 el.child(
                     div()
                         .text_color(palette.error)
-                        .child("Не удалось открыть выбор папки."),
+                        .child(tr("Не удалось открыть выбор папки.")),
                 )
             })
-            .child(div().text_lg().mt_2().child("Хранилище"))
+            .child(div().text_lg().mt_2().child(tr("Хранилище")))
             .child(
                 h_flex()
                     .w_full()
@@ -568,7 +616,7 @@ impl Render for SettingsView {
                     .flex_wrap()
                     .child(
                         Button::new("settings-clear-cache")
-                            .label("Очистить кэш")
+                            .label(tr("Очистить кэш"))
                             .disabled(busy)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 Downloads::confirm_clear(&this.downloads, false, window, cx)
@@ -576,7 +624,7 @@ impl Render for SettingsView {
                     )
                     .child(
                         Button::new("settings-clear-offline")
-                            .label("Очистить оффлайн")
+                            .label(tr("Очистить оффлайн"))
                             .disabled(busy || empty)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 Downloads::confirm_clear(&this.downloads, true, window, cx)
@@ -589,9 +637,9 @@ impl Render for SettingsView {
                         .text_sm()
                         .text_color(palette.text_secondary)
                         .child(if clearing {
-                            "Очистка…"
+                            tr("Очистка…")
                         } else {
-                            "Очистка доступна после завершения операций с файлами."
+                            tr("Очистка доступна после завершения операций с файлами.")
                         }),
                 )
             })
@@ -600,7 +648,7 @@ impl Render for SettingsView {
                     Ok(msg) => (msg, palette.success),
                     Err(msg) => (msg, palette.error),
                 };
-                e.child(div().text_sm().text_color(color).child(msg))
+                e.child(div().text_sm().text_color(color).child(tr_static(msg)))
             })
             .child(
                 h_flex()
@@ -609,7 +657,7 @@ impl Render for SettingsView {
                     .flex_wrap()
                     .child(
                         Button::new("settings-change-key")
-                            .label("Сменить ключ")
+                            .label(tr("Сменить ключ"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.change_key = true;
                                 cx.notify();
@@ -617,7 +665,7 @@ impl Render for SettingsView {
                     )
                     .child(
                         Button::new("settings-logout")
-                            .label("Выйти")
+                            .label(tr("Выйти"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.logout = true;
                                 cx.notify();
@@ -625,7 +673,7 @@ impl Render for SettingsView {
                     )
                     .child(
                         Button::new("settings-back")
-                            .label("Назад")
+                            .label(tr("Назад"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.back = true;
                                 cx.notify();
@@ -650,7 +698,7 @@ pub(super) fn choose_folder<T: 'static>(
         files: false,
         directories: true,
         multiple: false,
-        prompt: Some("Выбрать папку для CBZ".into()),
+        prompt: Some(tr_static("Выбрать папку для CBZ").into()),
     });
     cx.spawn(async move |this, cx| {
         let dir = match prompt.await {
