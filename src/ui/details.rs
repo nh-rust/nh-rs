@@ -649,6 +649,49 @@ impl DetailsView {
         let _ = window;
         Some(overlay)
     }
+
+    fn tag_rows(tags: &[Tag], cx: &mut Context<Self>) -> Vec<Div> {
+        let mut groups = [
+            ("Группа:", Vec::new()),
+            ("Пародия:", Vec::new()),
+            ("Персонажи:", Vec::new()),
+            ("Теги:", Vec::new()),
+        ];
+        for tag in tags.iter().filter(|tag| !tag.name.trim().is_empty()) {
+            let group = match tag.tag_type.as_str() {
+                "artist" => continue,
+                "group" => 0,
+                "parody" => 1,
+                "character" => 2,
+                _ => 3,
+            };
+            groups[group].1.push(tag);
+        }
+        groups
+            .into_iter()
+            .filter(|(_, tags)| !tags.is_empty())
+            .map(|(label, tags)| {
+                let count = tags.len();
+                h_flex()
+                    .flex_wrap()
+                    .gap_x_1()
+                    .gap_y_1()
+                    .text_sm()
+                    .child(tr(label))
+                    .children(tags.into_iter().enumerate().map(|(index, tag)| {
+                        h_flex()
+                            .min_w_0()
+                            .max_w_full()
+                            .child(super::artists::tag_link(
+                                tag.clone(),
+                                |view: &mut Self, tag| view.tag_clicked = Some(tag),
+                                cx,
+                            ))
+                            .when(index + 1 < count, |el| el.child(tr(",")))
+                    }))
+            })
+            .collect()
+    }
 }
 
 /// Смещение определяется на момент публикации, включая сезонный перевод часов.
@@ -737,6 +780,7 @@ impl Render for DetailsView {
                                         cx,
                                     ))
                                 })
+                                .children(Self::tag_rows(&gallery.tags, cx))
                                 .child(div().text_sm().child(tr_format!(
                                     "ID {} · {} страниц",
                                     "ID {} · Pages: {}",
@@ -999,49 +1043,6 @@ impl Render for DetailsView {
                             .child(tr_static(error)),
                     );
                 }
-
-                let mut groups = [
-                    ("Группа:", Vec::new()),
-                    ("Пародия:", Vec::new()),
-                    ("Персонажи:", Vec::new()),
-                    ("Теги:", Vec::new()),
-                ];
-                for tag in gallery
-                    .tags
-                    .iter()
-                    .filter(|tag| !tag.name.trim().is_empty())
-                {
-                    let group = match tag.tag_type.as_str() {
-                        "artist" => continue,
-                        "group" => 0,
-                        "parody" => 1,
-                        "character" => 2,
-                        _ => 3,
-                    };
-                    groups[group].1.push(tag);
-                }
-                view = view.children(groups.into_iter().filter(|(_, tags)| !tags.is_empty()).map(
-                    |(label, tags)| {
-                        let count = tags.len();
-                        h_flex()
-                            .flex_wrap()
-                            .gap_x_1()
-                            .gap_y_1()
-                            .text_sm()
-                            .child(tr(label))
-                            .children(tags.into_iter().enumerate().map(|(index, tag)| {
-                                h_flex()
-                                    .min_w_0()
-                                    .max_w_full()
-                                    .child(super::artists::tag_link(
-                                        tag.clone(),
-                                        |view: &mut DetailsView, tag| view.tag_clicked = Some(tag),
-                                        cx,
-                                    ))
-                                    .when(index + 1 < count, |el| el.child(tr(",")))
-                            }))
-                    },
-                ));
 
                 if gallery.pages.is_empty() {
                     view = view.child(div().text_sm().child(tr("Страниц нет")));

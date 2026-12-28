@@ -86,7 +86,7 @@ The first artist name appears below a card title. With multiple artists, the car
 
 ## 📖 Reading
 
-1. The catalog has a cover thumbnail beside each title. Gallery details show the cover and title. Groups, parodies and characters appear on separate rows when present, with the remaining tags listed below. Select a tag to browse its galleries. **Published on the site** shows the publication date and time in the computer’s time zone when present in service data; the UTC offset for that date is shown in parentheses. The page-preview grid is below; click a thumbnail to open it in the reader.
+1. The catalog has a cover thumbnail beside each title. Gallery details show the cover and title. When present, groups, parodies and characters appear on separate rows beneath the artists, with the remaining tags listed below. Select a tag to browse its galleries. **Published on the site** shows the publication date and time in the computer’s time zone when present in service data; the UTC offset for that date is shown in parentheses. The page-preview grid is below; click a thumbnail to open it in the reader.
 2. **Enlarge page previews** switches to larger thumbnails. The exact size depends on the window width. Select it again to return to normal. The choice applies to all galleries.
 3. Hold the left mouse button on a page preview to inspect it quickly. After 0.5 seconds, a full-size overlay opens over the details page. It remains open while the button is held and closes on release. A release before one second opens the normal reader at that page.
 4. **Read** opens the reader: pages load while scrolling and the next pages are preloaded. Loading pages reserve their expected height, so the scroll position does not jump.
