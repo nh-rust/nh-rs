@@ -39,7 +39,7 @@
 - **Offline and export:** read downloaded works offline and save galleries as CBZ archives.
 - **Appearance:** seven themes with color previews and an optional tint for reader pages.
 - **Settings:** six sections, including key management, reading preferences, offline storage usage, and separate cleanup options.
-- **Proxy:** system, direct, HTTP, HTTPS, and SOCKS5 with remote DNS. Test and apply connection settings before entering a key.
+- **Proxy:** system (including GSettings on Linux), direct, HTTP, HTTPS, and SOCKS5 with remote DNS. Test and apply connection settings before entering a key.
 - **Interface language:** Russian, English or automatic system-language selection; the built-in interface is 100% translated into English.
 - **Security:** the API key is stored in the system keyring; Linux also has the encrypted-file fallback described in the security guide.
 - **Updates:** check GitHub Releases, read the built-in changelog and install verified updates for AppImage and marked portable ZIP files.

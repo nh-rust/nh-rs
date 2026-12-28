@@ -15,6 +15,7 @@ All notable project changes are documented here. The format is based on [Keep a 
 
 ### Changed
 
+- On Linux, System proxy reads manual proxy settings from GSettings, including settings written by FlClashX.
 - Gallery cards show groups, parodies, and characters separately, followed by the remaining tags. Select a tag to browse its galleries.
 - Settings are organized into six sections. Storage shows how much space offline copies use, and the filter and proxy editors indicate unapplied changes.
 

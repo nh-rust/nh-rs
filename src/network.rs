@@ -10,6 +10,9 @@ use uuid::Uuid;
 
 use crate::secrets::{KeyringStore, SecretStore};
 
+#[cfg(target_os = "linux")]
+mod gsettings;
+
 const CHECK_PATH: &str = "galleries/popular";
 pub(crate) const USER_AGENT: &str = concat!("nh-rs/", env!("CARGO_PKG_VERSION"));
 const API_TIMEOUT: Duration = Duration::from_secs(20);
@@ -75,18 +78,8 @@ pub(crate) enum ConnectionError {
 }
 
 impl ProxySettings {
-    fn configure(
-        &self,
-        builder: ClientBuilder,
-        password: Option<&SecretString>,
-    ) -> Result<ClientBuilder, ConnectionError> {
-        let Some(scheme) = self.mode.scheme() else {
-            return Ok(if self.mode == ProxyMode::Direct {
-                builder.no_proxy()
-            } else {
-                builder
-            });
-        };
+    fn proxy_url(&self, password: Option<&SecretString>) -> Result<Url, ConnectionError> {
+        let scheme = self.mode.scheme().ok_or(ConnectionError::Address)?;
         let host = self.host.trim();
         if self.port == 0
             || host.is_empty()
@@ -141,8 +134,46 @@ impl ProxySettings {
             url.set_password(Some(&password))
                 .map_err(|_| ConnectionError::Credentials)?;
         }
-        let proxy = Proxy::all(url).map_err(|_| ConnectionError::Address)?;
-        Ok(builder.proxy(proxy))
+        Ok(url)
+    }
+}
+
+enum Route {
+    System,
+    Direct,
+    Proxies(Vec<Proxy>),
+}
+
+impl Route {
+    fn new(
+        settings: &ProxySettings,
+        password: Option<&SecretString>,
+    ) -> Result<Self, ConnectionError> {
+        match settings.mode {
+            ProxyMode::System => {
+                #[cfg(target_os = "linux")]
+                if let Some(proxies) = gsettings::proxies()? {
+                    return Ok(Self::Proxies(proxies));
+                }
+                Ok(Self::System)
+            }
+            ProxyMode::Direct => Ok(Self::Direct),
+            _ => Ok(Self::Proxies(vec![
+                Proxy::all(settings.proxy_url(password)?).map_err(|_| ConnectionError::Address)?,
+            ])),
+        }
+    }
+
+    fn builder(&self) -> ClientBuilder {
+        let builder = Client::builder().user_agent(USER_AGENT);
+        match self {
+            Self::System => builder,
+            Self::Direct => builder.no_proxy(),
+            Self::Proxies(proxies) => proxies
+                .iter()
+                .cloned()
+                .fold(builder.no_proxy(), ClientBuilder::proxy),
+        }
     }
 }
 
@@ -175,6 +206,7 @@ pub(crate) fn remove_password(id: Uuid) {
 }
 
 struct Clients {
+    route: Route,
     api: Client,
     images: Client,
 }
@@ -197,19 +229,18 @@ impl Connection {
         api_timeout: Duration,
     ) -> Self {
         let clients = (|| {
-            let builder = |timeout| {
-                settings.configure(
-                    Client::builder().user_agent(USER_AGENT).timeout(timeout),
-                    password.as_ref(),
-                )
-            };
-            let api = builder(api_timeout)?
+            let route = Route::new(&settings, password.as_ref())?;
+            let api = route
+                .builder()
+                .timeout(api_timeout)
                 .build()
                 .map_err(|_| ConnectionError::Client)?;
-            let images = builder(Duration::from_secs(30))?
+            let images = route
+                .builder()
+                .timeout(Duration::from_secs(30))
                 .build()
                 .map_err(|_| ConnectionError::Client)?;
-            Ok(Clients { api, images })
+            Ok(Clients { route, api, images })
         })();
         Self {
             settings,
@@ -223,22 +254,19 @@ impl Connection {
     }
 
     pub(crate) async fn check(&self, base: &str) -> CheckResult {
-        if let Err(error) = self.status() {
-            return CheckResult::Configuration(error);
-        }
-        let client = match self
-            .settings
-            .configure(
-                Client::builder()
-                    .user_agent(USER_AGENT)
-                    .timeout(Duration::from_secs(10))
-                    .redirect(reqwest::redirect::Policy::none()),
-                self.password.as_ref(),
-            )
-            .and_then(|builder| builder.build().map_err(|_| ConnectionError::Client))
+        let clients = match &self.clients {
+            Ok(clients) => clients,
+            Err(error) => return CheckResult::Configuration(*error),
+        };
+        let client = match clients
+            .route
+            .builder()
+            .timeout(Duration::from_secs(10))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
         {
             Ok(client) => client,
-            Err(error) => return CheckResult::Configuration(error),
+            Err(_) => return CheckResult::Configuration(ConnectionError::Client),
         };
         match client.get(format!("{}{CHECK_PATH}", base)).send().await {
             Ok(response) if response.status().is_success() => CheckResult::Success,
@@ -354,11 +382,11 @@ impl Network {
 
     pub(crate) fn builder(&self) -> Result<ClientBuilder, ConnectionError> {
         let active = self.0.read().expect("network state");
-        active.status()?;
-        active.settings.configure(
-            Client::builder().user_agent(USER_AGENT),
-            active.password.as_ref(),
-        )
+        active
+            .clients
+            .as_ref()
+            .map(|clients| clients.route.builder())
+            .map_err(|error| *error)
     }
 }
 

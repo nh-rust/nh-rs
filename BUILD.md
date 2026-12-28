@@ -59,7 +59,8 @@ cd nh-rs
 sudo apt update
 sudo apt install git curl ca-certificates build-essential pkg-config \
   libfontconfig-dev libfreetype-dev libwayland-dev libxcb1-dev \
-  libxkbcommon-dev libxkbcommon-x11-dev libdbus-1-dev libvulkan1
+  libxkbcommon-dev libxkbcommon-x11-dev libdbus-1-dev libvulkan1 \
+  libglib2.0-dev gsettings-desktop-schemas dconf-gsettings-backend
 ```
 
 **Fedora**
@@ -67,14 +68,16 @@ sudo apt install git curl ca-certificates build-essential pkg-config \
 ```bash
 sudo dnf install git curl ca-certificates gcc gcc-c++ make pkgconf-pkg-config \
   fontconfig-devel freetype-devel wayland-devel libxcb-devel \
-  libxkbcommon-devel libxkbcommon-x11-devel dbus-devel vulkan-loader
+  libxkbcommon-devel libxkbcommon-x11-devel dbus-devel vulkan-loader \
+  glib2-devel gsettings-desktop-schemas dconf
 ```
 
 **Arch Linux**
 
 ```bash
 sudo pacman -Syu --needed git curl ca-certificates base-devel pkgconf \
-  fontconfig freetype2 wayland libxcb libxkbcommon libxkbcommon-x11 dbus vulkan-icd-loader
+  fontconfig freetype2 wayland libxcb libxkbcommon libxkbcommon-x11 dbus vulkan-icd-loader \
+  glib2-devel gsettings-system-schemas dconf
 ```
 
 Если Rust ещё не установлен, выполните установку от обычного пользователя:
@@ -91,7 +94,7 @@ rustup update stable
 rustup override set stable
 rustc --version
 cargo --version
-pkg-config --modversion dbus-1 fontconfig xkbcommon xkbcommon-x11 wayland-client xcb
+pkg-config --modversion dbus-1 fontconfig gio-2.0 xkbcommon xkbcommon-x11 wayland-client xcb
 bash packaging/build-linux.sh bin
 VERSION=$(grep -m1 '^version =' Cargo.toml | cut -d '"' -f 2)
 ldd "dist/nh-rs-${VERSION}-linux-x86_64.bin"

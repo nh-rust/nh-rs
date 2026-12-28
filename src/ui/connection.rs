@@ -325,7 +325,7 @@ impl Render for ConnectionView {
             #[cfg(windows)]
             let hint = "Используются переменные HTTP_PROXY, HTTPS_PROXY, ALL_PROXY, NO_PROXY и ручные настройки прокси Windows. PAC и автообнаружение не поддерживаются.";
             #[cfg(not(windows))]
-            let hint = "Используются переменные HTTP_PROXY, HTTPS_PROXY, ALL_PROXY и NO_PROXY. Настройки GNOME и KDE отдельно не читаются.";
+            let hint = "Используются переменные прокси окружения или ручной прокси из GSettings. Нажмите «Применить», чтобы перечитать настройки системы.";
             panel = panel.child(
                 div()
                     .text_sm()

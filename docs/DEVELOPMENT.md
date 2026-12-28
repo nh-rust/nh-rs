@@ -10,24 +10,25 @@
 
 ### Linux (разработка)
 
-Нужны dev-пакеты для Wayland/X11, xkbcommon, fontconfig, Vulkan. OpenSSL не нужен (rustls).
-Список взят из документации GPUI (проверено на Ubuntu 24.04):
+Нужны dev-пакеты для Wayland/X11, xkbcommon, fontconfig, Vulkan и GLib/GIO. OpenSSL не нужен (rustls).
+Пакеты GPUI дополнены зависимостями GSettings:
 
 ```bash
 # Debian / Ubuntu
 sudo apt update
 sudo apt install build-essential pkg-config libfontconfig-dev \
   libwayland-dev libxkbcommon-dev libxcb1-dev libxkbcommon-x11-dev libvulkan1 \
-  libdbus-1-dev libfreetype-dev
+  libdbus-1-dev libfreetype-dev libglib2.0-dev gsettings-desktop-schemas dconf-gsettings-backend
 
 # Fedora
 sudo dnf install gcc pkgconf-pkg-config fontconfig-devel \
   wayland-devel libxkbcommon-devel libxcb-devel libxkbcommon-x11-devel \
-  vulkan-loader dbus-devel freetype-devel
+  vulkan-loader dbus-devel freetype-devel glib2-devel gsettings-desktop-schemas dconf
 
 # Arch Linux
 sudo pacman -Syu --needed gcc pkgconf fontconfig \
-  wayland libxkbcommon libxcb libxkbcommon-x11 vulkan-icd-loader dbus freetype2
+  wayland libxkbcommon libxcb libxkbcommon-x11 vulkan-icd-loader dbus freetype2 \
+  glib2-devel gsettings-system-schemas dconf
 ```
 
 > На машине разработчика (Arch Linux, rolling) `cargo build` с `gpui` прошёл без
@@ -350,3 +351,5 @@ PowerShell for VS.
 ## Подключение и проверка прокси
 
 `reqwest 0.12` использует `rustls-tls`, `json` и `socks`; на Windows включён `system-proxy`. `uuid` задаёт отдельные идентификаторы записей паролей в keyring. Тесты подключения запускают локальные прокси и не обращаются к nhentai. Для проверки интерфейса без реального контента используйте `NH_RS_MOCK_API=1`.
+
+На Linux `gio` читает `org.gnome.system.proxy`. Для чтения настроек рабочего стола нужны схема GSettings и доступ к пользовательскому бэкенду (обычно dconf). Если схема отсутствует, остаются переменные окружения.

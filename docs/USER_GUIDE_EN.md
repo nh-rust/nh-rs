@@ -158,7 +158,7 @@ The settings file contains no secrets: `settings.toml` is under the application 
 
 Open **Connection** on the first-launch screen before entering a key, or from Settings. Choose a mode:
 
-- **System proxy** (default): reads `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, and `NO_PROXY` and their lowercase equivalents on both platforms. Windows also reads the user's manual proxy settings; environment variables take precedence. PAC and automatic discovery are unsupported. Linux does not read GNOME/KDE settings separately.
+- **System proxy** (default): reads `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, and `NO_PROXY` and their lowercase equivalents on both platforms. On Linux, when the environment specifies no proxy address, the app reads manual GSettings (`org.gnome.system.proxy`), including settings written by FlClashX and the bypass list. Windows reads the user's manual proxy configuration. PAC and automatic discovery are unsupported. After changing the system proxy, select **Apply** to reload it without restarting.
 - **No proxy:** direct connection; system and environment proxy settings are ignored.
 - **HTTP / HTTPS:** enter a hostname or IP address and port. Enter credentials if the proxy requires Basic authentication. HTTPS uses TLS between the application and proxy.
 - **SOCKS5 (DNS):** the proxy resolves destination hostnames. Enter credentials if required.

@@ -30,6 +30,7 @@ Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 - **Implemented:** Trending now, expanded gallery cards, proxy settings before and after sign-in, six settings sections, and offline storage usage. Russian and English documentation and package metadata were updated.
 - **Linux:** formatting, Clippy, all 175 tests, debug build, and rustdoc passed; no duplicate GPUI versions. Local tests covered HTTP proxying with and without authentication, CONNECT 407, SOCKS5 with remote DNS and rejected credentials, switching routes, and no direct fallback. On XWayland with mock data, checked connection settings before sign-in, trending refresh, tag navigation, both settings menu layouts, and the offline storage display.
 - **Windows:** runtime and build remain unverified. The Linux cross-check `cargo check --target x86_64-pc-windows-msvc` stopped while building `ring` because `lib.exe` from MSVC Build Tools was unavailable.
+- **GSettings on Linux:** System proxy passed the XWayland connection check through FlClashX (`127.0.0.1:7890`) without proxy address environment variables. Apply succeeded before sign-in. A local test verified routing and the bypass list. The build, Clippy, rustdoc, and all 176 tests passed after the change; packages were not rebuilt.
 
 ## Version 1.5.2 (2026-12-27)
 

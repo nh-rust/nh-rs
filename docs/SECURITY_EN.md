@@ -67,3 +67,5 @@ The keyring service ID is `com.skadi-project.nh-rs`; the entry name is `api-key`
 ## Proxy credentials
 
 The proxy password is separate from the API key. Opt in to Credential Manager or Secret Service storage, or keep it in memory for the current session. `settings.toml` records the mode, address, port, username, and credential ID. Connection diagnostics do not send the API key. A failed manual proxy does not fall back to a direct connection. HTTP Basic credentials are not separately encrypted on the hop to an HTTP proxy; HTTPS uses TLS to the proxy. SOCKS5 authentication does not encrypt its credentials on its own.
+
+In System mode on Linux, nh-rs reads GSettings without copying desktop-configured proxy credentials to its settings or keyring.

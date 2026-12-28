@@ -148,6 +148,7 @@ tempfile = "3"
 ### 4.3 Сеть и данные
 
 - `reqwest` (`default-features = false`, фичи `rustls-tls`, `json`, `stream`) — HTTP.
+- `gio` (только Linux) — чтение GSettings для системного прокси.
 - `async-compat` — запуск tokio-зависимых фьючерсов reqwest на исполнителе GPUI.
 - `serde`, `serde_json`, `url`, `chrono` (или `time`).
 
@@ -341,23 +342,25 @@ src/
 
 ### Linux (разработка)
 
-Нужны dev-пакеты для Wayland/X11, xkbcommon, fontconfig, Vulkan, OpenSSL не нужен (rustls).
-**Точный список взят из документации GPUI (проверено на Ubuntu 24.04)**:
+Нужны dev-пакеты для Wayland/X11, xkbcommon, fontconfig, Vulkan и GLib/GIO. OpenSSL не нужен (rustls).
+Пакеты GPUI дополнены зависимостями GSettings:
 
 ```
 # Debian / Ubuntu
 sudo apt update
 sudo apt install build-essential pkg-config libfontconfig-dev \
-  libwayland-dev libxkbcommon-dev libxcb1-dev libxkbcommon-x11-dev libvulkan1
+  libwayland-dev libxkbcommon-dev libxcb1-dev libxkbcommon-x11-dev libvulkan1 \
+  libglib2.0-dev gsettings-desktop-schemas dconf-gsettings-backend
 
 # Fedora
 sudo dnf install gcc pkgconf-pkg-config fontconfig-devel \
   wayland-devel libxkbcommon-devel libxcb-devel libxkbcommon-x11-devel \
-  vulkan-loader
+  vulkan-loader glib2-devel gsettings-desktop-schemas dconf
 
 # Arch Linux
 sudo pacman -Syu --needed gcc pkgconf fontconfig \
-  wayland libxkbcommon libxcb libxkbcommon-x11 vulkan-icd-loader
+  wayland libxkbcommon libxcb libxkbcommon-x11 vulkan-icd-loader \
+  glib2-devel gsettings-system-schemas dconf
 ```
 
 ### Windows (разработка)
@@ -715,3 +718,4 @@ README создаётся на этапе 0 (скелет) и обновляет
 | 2026-12-27 | Версия 1.5.0: встроенный интерфейс переведён полностью; форматируемые сообщения имеют отдельные шаблоны для русского и английского | Ошибки, статусы и подсказки следуют выбранному языку без сброса состояния экранов |
 | 2026-12-27 | Версия 1.5.1: пять палитр из `docs/THEMES.md` используют стандартную светлую или тёмную схему GPUI; круг предпросмотра показывает акцент и фон выбранной палитры | Новые темы переиспользуют механизм мгновенного переключения и сохраняются в `settings.toml` |
 | 2026-12-28 | Версия 1.6.0: «Популярно сейчас» сохраняет порядок сервиса и применяет фильтры локально; прокси настраивается до входа, а пароль хранится отдельно в keyring или в памяти на сеанс | Эндпоинт популярного не принимает фильтры; API, изображения и обновления используют единое подключение |
+| 2026-12-28 | Системный режим Linux читает ручной прокси из `org.gnome.system.proxy`, когда адрес не задан переменными окружения | FlClashX записывает прокси в GSettings, не меняя окружение запущенных приложений |

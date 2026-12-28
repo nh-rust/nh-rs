@@ -140,8 +140,8 @@ fn english(text: &str) -> Option<&'static str> {
         "Используются переменные HTTP_PROXY, HTTPS_PROXY, ALL_PROXY, NO_PROXY и ручные настройки прокси Windows. PAC и автообнаружение не поддерживаются." => {
             "Uses HTTP_PROXY, HTTPS_PROXY, ALL_PROXY, NO_PROXY, and manual Windows proxy settings. PAC and automatic discovery are not supported."
         }
-        "Используются переменные HTTP_PROXY, HTTPS_PROXY, ALL_PROXY и NO_PROXY. Настройки GNOME и KDE отдельно не читаются." => {
-            "Uses HTTP_PROXY, HTTPS_PROXY, ALL_PROXY, and NO_PROXY. GNOME and KDE settings are not read separately."
+        "Используются переменные прокси окружения или ручной прокси из GSettings. Нажмите «Применить», чтобы перечитать настройки системы." => {
+            "Uses proxy environment variables or the manual proxy from GSettings. Select Apply to reload system settings."
         }
         "Имена сайтов разрешает SOCKS5-прокси." => {
             "The SOCKS5 proxy resolves destination hostnames."

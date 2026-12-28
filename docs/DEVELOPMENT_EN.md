@@ -10,23 +10,24 @@ Step-by-step dependency, build and packaging instructions are in [BUILD_EN.md](.
 
 ### Linux development
 
-Install development packages for Wayland/X11, xkbcommon, fontconfig and Vulkan. OpenSSL is not required because HTTP uses rustls. The list below follows the GPUI documentation and was checked against Ubuntu 24.04.
+Install development packages for Wayland/X11, xkbcommon, fontconfig, Vulkan, and GLib/GIO. OpenSSL is not required because HTTP uses rustls.
 
 ```bash
 # Debian / Ubuntu
 sudo apt update
 sudo apt install build-essential pkg-config libfontconfig-dev \
   libwayland-dev libxkbcommon-dev libxcb1-dev libxkbcommon-x11-dev libvulkan1 \
-  libdbus-1-dev libfreetype-dev
+  libdbus-1-dev libfreetype-dev libglib2.0-dev gsettings-desktop-schemas dconf-gsettings-backend
 
 # Fedora
 sudo dnf install gcc pkgconf-pkg-config fontconfig-devel \
   wayland-devel libxkbcommon-devel libxcb-devel libxkbcommon-x11-devel \
-  vulkan-loader dbus-devel freetype-devel
+  vulkan-loader dbus-devel freetype-devel glib2-devel gsettings-desktop-schemas dconf
 
 # Arch Linux
 sudo pacman -Syu --needed gcc pkgconf fontconfig \
-  wayland libxkbcommon libxcb libxkbcommon-x11 vulkan-icd-loader dbus freetype2
+  wayland libxkbcommon libxcb libxkbcommon-x11 vulkan-icd-loader dbus freetype2 \
+  glib2-devel gsettings-system-schemas dconf
 ```
 
 > On the developer’s rolling Arch Linux machine, `cargo build` with GPUI worked without additional installation because the required libraries were already present.
@@ -228,3 +229,5 @@ For [DEB](../BUILD_EN.md#deb), Arch uses Docker with Debian 13 amd64 and Debian/
 ## Connection and proxy tests
 
 `reqwest 0.12` uses `rustls-tls`, `json`, and `socks`; Windows also enables `system-proxy`. `uuid` creates separate keyring credential IDs. Connection tests use local proxies without contacting nhentai. Use `NH_RS_MOCK_API=1` to exercise the UI without live service content.
+
+On Linux, `gio` reads `org.gnome.system.proxy`. Desktop settings require the GSettings schema and access to the user's settings backend (usually dconf). If the schema is missing, proxy environment variables still work.

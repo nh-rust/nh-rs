@@ -232,3 +232,5 @@ macOS is unsupported; do not add `cfg(target_os = "macos")` code.
 Trending now reuses the catalog view as a separate mode without server pagination. `ui/card_tags.rs` groups card metadata. Catalog and account favorites resolve tag IDs in batches; offline copies and saved entries with complete tags use local metadata. Legacy saved entries with missing tags can load them from gallery details.
 
 `network.rs` holds the active connection for the API, images, avatars, and updates. Applying a proxy changes the clients used by new requests while retaining the cache and API rate limiter. `ui/connection.rs` is shared between onboarding and the adaptive Settings sections; credential storage and connection checks run in the background.
+
+On Linux, `network/gsettings.rs` reads `org.gnome.system.proxy` through GIO. The manual route and bypass list are read at startup, during connection checks, and when applying settings. The API, images, and updates use the same applied route snapshot.
