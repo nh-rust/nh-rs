@@ -308,7 +308,17 @@ impl ImageLoader {
     /// декодируемым изображением (например, GIF-страницы), а ридеру нужны
     /// именно исходные данные. Вызывать в `background_executor` (§7).
     pub async fn load_raw(&self, path: &str) -> Result<Vec<u8>, ImageError> {
-        let url = self.page_url(path);
+        self.load_raw_from(&self.hosts, path).await
+    }
+
+    /// Raw cover or thumbnail bytes, reusing the desktop preview cache.
+    #[cfg(feature = "local-web")]
+    pub(crate) async fn load_raw_preview(&self, path: &str) -> Result<Vec<u8>, ImageError> {
+        self.load_raw_from(&self.preview_hosts, path).await
+    }
+
+    async fn load_raw_from(&self, hosts: &[String], path: &str) -> Result<Vec<u8>, ImageError> {
+        let url = Self::image_url(hosts, path);
 
         if let Some(bytes) = self.local_bytes(path)? {
             return Ok(bytes);
@@ -320,7 +330,7 @@ impl ImageLoader {
 
         // 2. Сеть: семафор ограничивает параллельные загрузки (§7).
         let _permit = self.permits.acquire().await.expect("semaphore closed");
-        let bytes = self.fetch(&self.hosts, path).await?;
+        let bytes = self.fetch(hosts, path).await?;
 
         // Диск: Best effort — ошибка записи не ломает загрузку.
         if let Some(disk) = &self.disk

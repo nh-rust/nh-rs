@@ -1,6 +1,6 @@
 [package]
 name = "nh-rs"
-version = "1.6.0"
+version = "1.7.0"
 edition = "2024"
 description = "Desktop manga browser for the nhentai API, built with Rust and GPUI"
 license = "MIT"
@@ -24,21 +24,29 @@ strip = true
 [dependencies]
 anyhow = "1.0.105"
 async-compat = "0.2.7"
+axum = { version = "0.8.9", default-features = false, features = ["json", "query"], optional = true }
+base64 = { version = "0.22", default-features = false, optional = true }
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 directories = "6.0.0"
 fast_image_resize = "6.2.0"
+getrandom = { version = "0.4", default-features = false, optional = true }
 gpui = "=0.3.0"
 gpui-component = "=1.0.0"
 gpui-kit-assets = "=1.0.0"
 http = "1.6.0"
+hyper = { version = "1.13.1", default-features = false, features = ["server", "http1"], optional = true }
+hyper-util = { version = "0.1.22", default-features = false, features = ["tokio", "service"], optional = true }
+if-addrs = { version = "0.16.0", default-features = false, optional = true }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 moka = { version = "0.12.16", features = ["sync"] }
+qrcode = { version = "0.15.0", default-features = false, optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "socks"] }
 secrecy = "0.10.3"
 semver = "1.0.28"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "^0.10"
+subtle = { version = "2.6", default-features = false, optional = true }
 sys-locale = "0.3.2"
 tempfile = "3"
 thiserror = "2.0.21"
@@ -70,6 +78,12 @@ wiremock = "0.6.5"
 
 [build-dependencies]
 embed-resource = "3.0.12"
+
+[features]
+local-web = [
+  "dep:axum", "dep:base64", "dep:getrandom", "dep:hyper", "dep:hyper-util",
+  "dep:if-addrs", "dep:qrcode", "dep:subtle", "tokio/net", "tokio/rt", "tokio/macros",
+]
 
 # Метаданные пакета deb (§10 `AGENTS.md`, этап 10): бинарник, desktop-файл
 # и иконка. Сборка в dist/: `bash packaging/build-linux.sh deb`.

@@ -43,19 +43,30 @@ fn read_library(root: &Path) -> Vec<CopyInfo> {
             continue;
         };
         let path = root.join(id.to_string());
-        let Some(mut info) = fs::read(path.join("gallery.json"))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<CopyInfo>(&bytes).ok())
-        else {
+        let Some(mut info) = read_copy(&path, id) else {
             continue;
         };
-        if info.gallery.id == id && !info.gallery.pages.is_empty() {
-            info.bytes = copy_bytes(&path, info.gallery.pages.len()).ok();
-            copies.push(info);
-        }
+        info.bytes = copy_bytes(&path, info.gallery.pages.len()).ok();
+        copies.push(info);
     }
     copies.sort_by_key(|e| std::cmp::Reverse(e.saved_at));
     copies
+}
+
+fn read_copy(path: &Path, id: u64) -> Option<CopyInfo> {
+    let bytes = fs::read(path.join("gallery.json")).ok()?;
+    let info: CopyInfo = serde_json::from_slice(&bytes).ok()?;
+    (info.gallery.id == id && !info.gallery.pages.is_empty()).then_some(info)
+}
+
+/// Find saved metadata by numeric ID without relying on a UI entity.
+#[cfg(feature = "local-web")]
+pub(crate) fn local_gallery(id: u64) -> Option<Gallery> {
+    let dir = Settings::project_dirs()?
+        .data_dir()
+        .join("offline")
+        .join(id.to_string());
+    read_copy(&dir, id).map(|info| info.gallery)
 }
 
 fn copy_bytes(dir: &Path, pages: usize) -> io::Result<u64> {

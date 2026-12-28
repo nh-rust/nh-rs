@@ -12,6 +12,10 @@
 //! - «Выйти» → удаление ключа согласно бэкенду (§6.2) и Onboarding.
 
 mod about;
+#[cfg(feature = "local-web")]
+mod local_access;
+#[cfg(feature = "local-web")]
+pub(crate) use local_access::LocalAccess;
 
 use crate::ui::i18n::{TRANSLATION_PERCENT, tr, tr_format, tr_static};
 use crate::ui::scale::{self, scaled_px};
@@ -81,6 +85,8 @@ pub struct SettingsView {
     scroll: ScrollHandle,
     downloads: Entity<Downloads>,
     connection: Entity<super::connection::ConnectionView>,
+    #[cfg(feature = "local-web")]
+    local_access: Option<Entity<LocalAccess>>,
     network: crate::network::Network,
     /// Текущая тема (для подсветки активного варианта).
     theme: ThemeSetting,
@@ -134,16 +140,20 @@ enum Section {
     Reading,
     Storage,
     Connection,
+    #[cfg(feature = "local-web")]
+    LocalAccess,
     Account,
     About,
 }
 
 impl Section {
-    const ALL: [Self; 6] = [
+    const ALL: &'static [Self] = &[
         Self::Interface,
         Self::Reading,
         Self::Storage,
         Self::Connection,
+        #[cfg(feature = "local-web")]
+        Self::LocalAccess,
         Self::Account,
         Self::About,
     ];
@@ -154,6 +164,8 @@ impl Section {
             Self::Reading => "Чтение и каталог",
             Self::Storage => "Загрузки и хранилище",
             Self::Connection => "Подключение",
+            #[cfg(feature = "local-web")]
+            Self::LocalAccess => "Локальный доступ",
             Self::Account => "Аккаунт",
             Self::About => "О приложении",
         })
@@ -180,6 +192,8 @@ impl SettingsView {
             scroll: ScrollHandle::new(),
             downloads,
             connection,
+            #[cfg(feature = "local-web")]
+            local_access: None,
             network,
             theme,
             language: settings.language,
@@ -214,6 +228,22 @@ impl SettingsView {
             installing: None,
             install_result: None,
         }
+    }
+
+    /// Use the listener owned by the application rather than by this screen.
+    #[cfg(feature = "local-web")]
+    pub(crate) fn attach_local_access(&mut self, listener: Entity<LocalAccess>) {
+        self.local_access = Some(listener);
+    }
+
+    /// Update the selected appearance after a web change.
+    #[cfg(feature = "local-web")]
+    pub(crate) fn sync_appearance(&mut self, settings: &Settings, cx: &mut Context<Self>) {
+        self.theme = settings.theme;
+        self.language = settings.language;
+        self.language_notice = None;
+        self.theme_notice = None;
+        cx.notify();
     }
 
     /// Забирает выбранную тему (AppView: применить и записать в настройки).
@@ -863,7 +893,7 @@ impl Render for SettingsView {
             .p_4()
             .when(wide, |nav| nav.flex_col().w(rems(13.5)))
             .when(!wide, |nav| nav.flex_wrap())
-            .children(Section::ALL.map(|section| {
+            .children(Section::ALL.iter().copied().map(|section| {
                 Button::new(section.label())
                     .label(section.label())
                     .when(section == self.section, |button| button.primary())
@@ -879,6 +909,10 @@ impl Render for SettingsView {
             Section::Storage => self.storage_section(cx),
             Section::Connection => {
                 section_panel(self.section.label(), cx).child(self.connection.clone())
+            }
+            #[cfg(feature = "local-web")]
+            Section::LocalAccess => {
+                section_panel(self.section.label(), cx).children(self.local_access.clone())
             }
             Section::Account => self.account_section(cx),
             Section::About => self.about(cx),

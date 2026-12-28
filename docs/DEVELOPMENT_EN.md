@@ -54,6 +54,19 @@ cargo run            # run the application
 cargo build --release
 ```
 
+To build and test the optional local web access module:
+
+```bash
+cargo build --features local-web
+cargo test --features local-web
+cargo clippy --features local-web --all-targets -- -D warnings
+```
+
+The ordinary build without `--features local-web` excludes the listener, web
+assets and QR generator. There is no separate frontend build: HTML, CSS and JS
+are embedded from `src/local_web/web/`. Standard packaging scripts build the
+version without the module.
+
 For `cargo build`, `cargo run` and `cargo test`, Cargo preserves line numbers in nh-rs for stack traces and disables dependency debug information. If local variables are needed in a debugger, temporarily change `debug = "line-tables-only"` to `debug = 2` in `[profile.dev]`. To debug dependencies too, remove the `[profile.dev.package."*"]` override. Cargo recompiles affected packages after a profile change.
 
 JPEG, PNG, GIF and WebP are explicitly enabled in `image`. GPUI adds its own formats, but the AVIF encoder (`ravif` and `rav1e`) is no longer compiled. To see build time per package, use `cargo build --locked --timings`; the report is written to `target/cargo-timings/cargo-timing.html`. See the [clean-build comparison](BUILD_BENCHMARK_EN.md).

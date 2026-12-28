@@ -2,7 +2,7 @@
 
 [Русская версия](PROGRESS.md)
 
-**Current source version:** 1.6.0 · Windows verification pending
+**Current source version:** 1.7.0
 **Updated:** 2026-12-28
 
 | Stage | Name                                     | Status | Tag                               | Date       |
@@ -27,8 +27,16 @@
 | 1.5.1 | Appearance themes                        | ✅      | `v1.5.1`                          | 2026-12-27 |
 | 1.5.2 | Single-page mode fix                     | ✅      | `v1.5.2`                          | 2026-12-27 |
 | 1.6.0 | Trending, galleries, reader, and proxies | ✅      | `v1.6.0`                          | 2026-12-28 |
+| 1.7.0 | Local web access                         | ✅      | `v1.7.0`                          | 2026-12-28 |
 
 Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
+
+### Version 1.7.0 — local web access (2026-12-28)
+
+- **Implemented:** optional `local-web` module with catalog, search, details, reader and shared bookmarks, history, theme and language. HTTP on a selected private IPv4 subnet, two-minute one-time pairing, revoke-all sessions, Host/Origin/CSRF checks. The API key and proxy password stay on the PC.
+- **Linux:** formatting, Clippy, build and rustdoc in both configurations; 178 tests without the module and 183 with it. No duplicate GPUI; Axum, `if-addrs` and `qrcode` are absent from the ordinary build. AppStream metadata passed validation.
+- **End-to-end:** XWayland and Chromium at phone viewport width, with mock API and local test images. Verified QR pairing, search, reader, bookmarks, history, desktop theme/language updates, replay rejection, session revocation and listener shutdown.
+- **Windows:** `cargo check` for `x86_64-pc-windows-gnu` with and without the module. Native Windows, a build with the official MSVC SDK and a physical phone were not verified.
 
 ## Version 1.6.0 (2026-12-28)
 

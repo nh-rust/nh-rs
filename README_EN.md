@@ -10,7 +10,7 @@
 ![GPUI](https://img.shields.io/badge/GUI-GPUI-5B8DEF?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-lightgrey?style=for-the-badge)
 ![API](https://img.shields.io/badge/API-nhentai%20v2-ED2553?style=for-the-badge)
-![Version](https://img.shields.io/badge/Version-v1.6.0-success?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-v1.7.0-blue?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 ![Audience](https://img.shields.io/badge/Service%20content-18%2B-critical?style=for-the-badge)
 
@@ -48,6 +48,7 @@
 - **Animations:** smooth screen transitions and sidebar collapsing can be disabled in Settings.
 - **nhentai account:** synchronized account favorites, comment reading and a browser link for publishing comments, plus a separate Profile section. Local bookmarks remain separate.
 - **Linux uninstall:** `bash packaging/uninstall-linux.sh` removes a selected installation and its application-menu and desktop shortcuts. DEB installations are handed to APT.
+- **Local access** (optional `local-web` build): mobile catalog and reader, one-time QR pairing, shared bookmarks, history and appearance. [User guide](docs/USER_GUIDE_EN.md#local-access).
 
 ## 📦 Installation
 
@@ -59,7 +60,7 @@ To interactively install the latest Linux release (DEB, AppImage, ZIP or Flatpak
 
 ## 🚀 Project status
 
-The source version is **1.6.0**. See the [changelog](CHANGELOG_EN.md#160---2026-12-28) for changes and the [releases page](https://github.com/nh-rust/nh-rs/releases) for published packages.
+The source version is **1.7.0**. See the [changelog](CHANGELOG_EN.md#170---2026-12-28) for changes and the [releases page](https://github.com/nh-rust/nh-rs/releases) for published packages.
 
 - [What's new](CHANGELOG_EN.md)
 - [Report a problem](https://github.com/nh-rust/nh-rs/issues)

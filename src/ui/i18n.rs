@@ -82,6 +82,48 @@ fn english(text: &str) -> Option<&'static str> {
         "Чтение и каталог" => "Reading and library",
         "Загрузки и хранилище" => "Downloads and storage",
         "Подключение" => "Connection",
+        #[cfg(feature = "local-web")]
+        "Локальный доступ" => "Local access",
+        #[cfg(feature = "local-web")]
+        "Используйте только доверенную локальную сеть. HTTP не шифрует страницы и данные сессии: другие участники сети могут их перехватить." => {
+            "Use only a trusted local network. HTTP does not encrypt pages or session data: other devices on the network may intercept them."
+        }
+        #[cfg(feature = "local-web")]
+        "Копировать одноразовую ссылку" => "Copy one-time link",
+        #[cfg(feature = "local-web")]
+        "Новая ссылка и QR-код" => "New link and QR code",
+        #[cfg(feature = "local-web")]
+        "Отключить все устройства" => "Disconnect all devices",
+        #[cfg(feature = "local-web")]
+        "Выключить локальный доступ" => "Turn off local access",
+        #[cfg(feature = "local-web")]
+        "Включить локальный доступ" => "Turn on local access",
+        #[cfg(feature = "local-web")]
+        "Проверка локальной сети…" => "Checking the local network…",
+        #[cfg(feature = "local-web")]
+        "Выберите адрес сети, к которой подключён телефон." => {
+            "Select the address on the network your phone is connected to."
+        }
+        #[cfg(feature = "local-web")]
+        "Не найден подходящий частный IPv4-адрес." => {
+            "No suitable private IPv4 address found."
+        }
+        #[cfg(feature = "local-web")]
+        "Не удалось определить локальные адреса." => {
+            "Could not determine local addresses."
+        }
+        #[cfg(feature = "local-web")]
+        "Не удалось запустить локальный сервер." => {
+            "Could not start the local server."
+        }
+        #[cfg(feature = "local-web")]
+        "Локальный сервер остановился. Проверьте подключение к сети." => {
+            "The local server stopped. Check the network connection."
+        }
+        #[cfg(feature = "local-web")]
+        "Не удалось создать одноразовую ссылку." => {
+            "Could not create a one-time link."
+        }
         "Аккаунт" => "Account",
         "Изменения в этом разделе применяются сразу." => {
             "Changes in this section take effect immediately."

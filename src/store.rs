@@ -31,6 +31,10 @@ const HISTORY_FILE: &str = "history.json";
 /// Имя файла отслеживаемых тегов в `data_dir`.
 const FOLLOWED_FILE: &str = "followed.json";
 
+// Lock the whole read-modify-write, including writes from the background reader.
+static BOOKMARK_WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static HISTORY_WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Закладка (избранное): галерея, добавленная пользователем (§3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BookmarkEntry {
@@ -183,6 +187,9 @@ pub fn save_bookmarks_in(dir: &Path, entries: &[BookmarkEntry]) -> std::io::Resu
 /// Объединяет импортированные закладки с локальными, сохраняя порядок
 /// импортированного списка впереди и исключая совпадения по ID.
 pub fn import_bookmarks_in(dir: &Path, incoming: Vec<BookmarkEntry>) -> std::io::Result<usize> {
+    let _write = BOOKMARK_WRITES
+        .lock()
+        .unwrap_or_else(|err| err.into_inner());
     let mut existing = load_bookmarks_in(dir);
     let mut ids: std::collections::HashSet<_> = existing.iter().map(|entry| entry.id).collect();
     let mut imported = Vec::new();
@@ -224,6 +231,9 @@ pub fn toggle_bookmark_in(
 }
 
 fn toggle_bookmark_entry(dir: &Path, entry: BookmarkEntry) -> std::io::Result<bool> {
+    let _write = BOOKMARK_WRITES
+        .lock()
+        .unwrap_or_else(|err| err.into_inner());
     let mut entries = load_bookmarks_in(dir);
     let id = entry.id;
     let position = entries.iter().position(|entry| entry.id == id);
@@ -243,12 +253,43 @@ fn toggle_bookmark_entry(dir: &Path, entry: BookmarkEntry) -> std::io::Result<bo
 
 /// Удаляет закладку по id в `dir` (нет записи — no-op).
 pub fn remove_bookmark_in(dir: &Path, id: u64) -> std::io::Result<()> {
+    let _write = BOOKMARK_WRITES
+        .lock()
+        .unwrap_or_else(|err| err.into_inner());
     let mut entries = load_bookmarks_in(dir);
     let len = entries.len();
     entries.retain(|entry| entry.id != id);
     if entries.len() == len {
         return Ok(());
     }
+    save_bookmarks_in(dir, &entries)
+}
+
+/// Add a bookmark only if absent, so retrying a web request does not undo it.
+#[cfg(feature = "local-web")]
+pub(crate) fn add_bookmark(gallery: &crate::api::Gallery) -> std::io::Result<()> {
+    let path =
+        data_path(BOOKMARKS_FILE).ok_or_else(|| std::io::Error::other("no data directory"))?;
+    let dir = path.parent().expect("file has parent");
+    let _write = BOOKMARK_WRITES
+        .lock()
+        .unwrap_or_else(|err| err.into_inner());
+    let mut entries = load_bookmarks_in(dir);
+    if entries.iter().any(|entry| entry.id == gallery.id) {
+        return Ok(());
+    }
+    entries.insert(
+        0,
+        BookmarkEntry {
+            id: gallery.id,
+            title: gallery.display_title().to_owned(),
+            num_pages: gallery.num_pages.max(gallery.pages.len() as u32),
+            added_at: now_secs(),
+            thumbnail: gallery.preview_path().map(str::to_owned),
+            artists: gallery.artists(),
+            tags: Some(gallery.tags.clone()),
+        },
+    );
     save_bookmarks_in(dir, &entries)
 }
 
@@ -339,6 +380,7 @@ pub fn record_reading_in(
 }
 
 fn record_history_entry(dir: &Path, mut entry: HistoryEntry) -> std::io::Result<HistoryEntry> {
+    let _write = HISTORY_WRITES.lock().unwrap_or_else(|err| err.into_inner());
     let mut entries = load_history_in(dir);
     let id = entry.id;
     if let Some(previous) = entries.iter().find(|entry| entry.id == id) {

@@ -129,6 +129,26 @@ pub struct GalleryDelegate {
 }
 
 impl RequestPlan {
+    /// Chooses the service endpoint using the desktop catalog's search and filter rules.
+    pub(crate) fn catalog(query: &str, tag: Option<&Tag>, filters: &Filters) -> Self {
+        let compiled = filters.compile();
+        let sort = filters.sort_param();
+        if !query.is_empty() {
+            let query = match compiled {
+                Some(filter_query) => format!("{filter_query} {query}"),
+                None => query.to_owned(),
+            };
+            return Self::Search { query, sort };
+        }
+        if let Some(tag) = tag {
+            return Self::for_tag(tag, filters);
+        }
+        match compiled {
+            Some(query) => Self::Search { query, sort },
+            None => Self::Catalog,
+        }
+    }
+
     /// Одна и та же выборка в каталоге и при проверке подписок.
     pub(super) fn for_tag(tag: &Tag, filters: &Filters) -> Self {
         let sort = filters.sort_param();
@@ -145,7 +165,7 @@ impl RequestPlan {
             }
         }
     }
-    pub(super) fn request(
+    pub(crate) fn request(
         &self,
         api: &ApiHandle,
         page: u32,
@@ -306,22 +326,7 @@ impl GalleryDelegate {
         if self.popular {
             return RequestPlan::Popular;
         }
-        let compiled = self.filters.compile();
-        let sort = self.filters.sort_param();
-        if !self.query.is_empty() {
-            let query = match compiled {
-                Some(filter_query) => format!("{filter_query} {}", self.query),
-                None => self.query.clone(),
-            };
-            return RequestPlan::Search { query, sort };
-        }
-        if let Some(tag) = &self.tag {
-            return RequestPlan::for_tag(tag, &self.filters);
-        }
-        match compiled {
-            Some(query) => RequestPlan::Search { query, sort },
-            None => RequestPlan::Catalog,
-        }
+        RequestPlan::catalog(&self.query, self.tag.as_ref(), &self.filters)
     }
 
     /// Текущая страница (1-based).

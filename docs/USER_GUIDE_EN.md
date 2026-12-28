@@ -167,6 +167,30 @@ Open **Connection** on the first-launch screen before entering a key, or from Se
 
 If password saving is enabled, the password goes into the system credential store. If the store is unavailable, turn off saving and apply; re-enter the password after restarting. A failed manual proxy connection never falls back to a direct connection.
 
+### Local access
+
+In a build with `local-web`, open **Settings → Local access** and select
+**Turn on local access**. If the PC lists several addresses, pick the network
+your phone is connected to. Both devices must be on the same private IPv4
+subnet. Scan the QR code with your phone or open the full one-time link from
+Settings on it. The QR and link share one use and expire after two minutes.
+Select **New link and QR code** for another device or after expiration.
+
+The browser provides the catalog, search, gallery details and reader as well
+as bookmarks, history and appearance shared with the PC. The reader follows
+the desktop's scrolling or single-page setting, including RTL page turns.
+Theme and language changes in the browser also apply on the PC. API-key
+management remains in the desktop app.
+
+**Disconnect all devices** revokes active sessions and the one-time link.
+**Turn off local access** also stops the server, as does closing the app or
+signing out. Sessions expire after 30 minutes without data requests or 8 hours
+after pairing. If the phone cannot connect, check that you selected the correct
+subnet and that your private-network firewall allows inbound app connections.
+
+Use it only on a trusted network: HTTP is unencrypted. Ordinary builds exclude
+this feature; see [build instructions](DEVELOPMENT_EN.md#build-and-run).
+
 ## 🔐 Security in brief
 
 - The key is stored only in protected form: system keyring / Credential Manager, or an optional Linux `api-key.age` file encrypted with a passphrase. It is never stored or logged in plaintext.

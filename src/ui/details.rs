@@ -211,7 +211,12 @@ impl DetailsView {
     }
 
     /// Перечитывает состояние, когда детали восстанавливаются из истории навигации.
-    pub(crate) fn refresh_account(&self, cx: &mut Context<Self>) {
+    pub(crate) fn refresh_account(&mut self, cx: &mut Context<Self>) {
+        #[cfg(feature = "local-web")]
+        {
+            self.last_page = store::last_page_for(self.id).or(self.last_page);
+            self.sync_web_bookmark(cx);
+        }
         if let Some(account) = &self.account {
             account.update(cx, |view, cx| view.refresh_favorite(cx));
         }
@@ -225,6 +230,26 @@ impl DetailsView {
     /// Обновляет позицию без ожидания записи истории на диск.
     pub(crate) fn set_last_page(&mut self, page: usize) {
         self.last_page = Some(page);
+    }
+
+    /// Refresh the displayed bookmark after a change made through local access.
+    #[cfg(feature = "local-web")]
+    pub(crate) fn sync_web_bookmark(&mut self, cx: &mut Context<Self>) {
+        self.bookmarked = store::is_bookmarked(self.id);
+        cx.notify();
+    }
+
+    /// Update the resume button when a web reader saves progress for this work.
+    #[cfg(feature = "local-web")]
+    pub(crate) fn sync_web_progress(
+        &mut self,
+        entry: &store::HistoryEntry,
+        cx: &mut Context<Self>,
+    ) {
+        if entry.id == self.id {
+            self.set_last_page(entry.last_page);
+            cx.notify();
+        }
     }
 
     /// Запускает (или перезапускает) загрузку деталей.

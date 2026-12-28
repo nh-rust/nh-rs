@@ -25,6 +25,12 @@
     <content_attribute id="sex-themes">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="1.7.0" date="2026-12-28">
+      <description>
+        <p>Build with the optional local-web feature to browse and read on a phone over the local network. Pair using a one-time QR code and share bookmarks, reading history and appearance with the desktop app.</p>
+        <p xml:lang="ru">В сборке с опциональным модулем local-web каталог и ридер доступны с телефона по локальной сети. Подключайтесь по одноразовому QR-коду и используйте общие с ПК закладки, историю чтения и оформление.</p>
+      </description>
+    </release>
     <release version="1.6.0" date="2026-12-28">
       <description>
         <p>Browse Trending now, configure a proxy before signing in or in Settings, and find groups, parodies, and characters on separate rows in gallery details. Single-page reading highlights the available page-turn areas in every theme.</p>

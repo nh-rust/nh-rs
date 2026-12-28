@@ -10,7 +10,7 @@
 ![GPUI](https://img.shields.io/badge/GUI-GPUI-5B8DEF?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-lightgrey?style=for-the-badge)
 ![API](https://img.shields.io/badge/API-nhentai%20v2-ED2553?style=for-the-badge)
-![Version](https://img.shields.io/badge/Version-v1.6.0-success?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-v1.7.0-blue?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 ![Audience](https://img.shields.io/badge/Service%20content-18%2B-critical?style=for-the-badge)
 
@@ -47,6 +47,7 @@
 - **Анимации:** плавные переходы между экранами и сворачивание боковой панели отключаются в настройках.
 - **Аккаунт nhentai:** синхронизируемое избранное, чтение комментариев и переход к публикации в браузере по умолчанию, отдельный раздел «Профиль». Закладки остаются локальными.
 - **Удаление Linux:** `bash packaging/uninstall-linux.sh` удаляет выбранную установку и её ярлыки из меню приложений пользователя и с рабочего стола. Для DEB используется APT.
+- **Локальный доступ** (опциональная сборка с `local-web`): каталог и ридер на телефоне, одноразовое QR-подключение, общие закладки, история и оформление. [Инструкция](docs/USER_GUIDE.md#локальный-доступ).
 
 ## 📦 Установка
 
@@ -58,7 +59,7 @@
 
 ## 🚀 Статус проекта
 
-Версия исходников — **1.6.0**. Что изменилось, описано в [журнале изменений](CHANGELOG.md#160---2026-12-28). Опубликованные сборки доступны на [странице релизов](https://github.com/nh-rust/nh-rs/releases).
+Версия исходников — **1.7.0**. Что изменилось, описано в [журнале изменений](CHANGELOG.md#170---2026-12-28). Опубликованные сборки доступны на [странице релизов](https://github.com/nh-rust/nh-rs/releases).
 
 - [Что нового](CHANGELOG.md)
 - [Сообщить о проблеме](https://github.com/nh-rust/nh-rs/issues)

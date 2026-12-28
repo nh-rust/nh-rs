@@ -6,6 +6,14 @@
 
 All notable project changes are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
+## [1.7.0] - 2026-12-28
+
+### Added
+
+- Builds with `local-web` have a Local access section with a responsive mobile interface for catalog, search, gallery details, reading and shared bookmarks, history, theme and language. Ordinary builds exclude the module.
+- Pair with a one-time link or QR code valid for two minutes. The HTTP server is reachable only on the selected private IPv4 subnet; Settings warn about unencrypted traffic and let you revoke all sessions in one action.
+- Browser writes require an authorized session and CSRF protection. The API key and proxy password stay on the PC.
+
 ## [1.6.0] - 2026-12-28
 
 ### Added

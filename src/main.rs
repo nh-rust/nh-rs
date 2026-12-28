@@ -57,6 +57,8 @@ use gpui_component::button::Button;
 mod api;
 mod export;
 mod images;
+#[cfg(feature = "local-web")]
+mod local_web;
 mod network;
 mod offline;
 mod secrets;
@@ -97,6 +99,8 @@ struct AppView {
     shelf: Shelf,
     downloads: Entity<offline::Downloads>,
     connection: Entity<ui::connection::ConnectionView>,
+    #[cfg(feature = "local-web")]
+    local_access: Entity<ui::settings::LocalAccess>,
     details_origin: Screen,
     onboarding: Entity<OnboardingView>,
     storage_choice: Entity<StorageChoiceView>,
@@ -322,12 +326,30 @@ impl AppView {
             DEFAULT_MEMORY_LIMIT_BYTES,
             network.clone(),
         ));
+        #[cfg(feature = "local-web")]
+        let local_access = {
+            let (tx, mut rx) = tokio::sync::mpsc::channel(32);
+            cx.spawn(async move |this, cx| {
+                while let Some(event) = rx.recv().await {
+                    if this
+                        .update(cx, |app, cx| app.on_local_web(event, cx))
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            })
+            .detach();
+            cx.new(|_| ui::settings::LocalAccess::new(api.clone(), loader.clone(), tx))
+        };
         let mut this = Self {
             api,
             account_key: None,
             shelf: Shelf::new(loader.clone(), cx),
             downloads: cx.new(|cx| offline::Downloads::new(loader.clone(), cx)),
             connection,
+            #[cfg(feature = "local-web")]
+            local_access,
             details_origin: Screen::Library,
             loader,
             backend,
@@ -472,6 +494,8 @@ impl AppView {
     /// валидация, «Выйти», смена ключа). Наблюдатель старого экрана отвязался
     /// вместе с сущностью; подписываемся на новый.
     fn reset_to_onboarding(&mut self, notice: Option<&'static str>, cx: &mut Context<Self>) {
+        #[cfg(feature = "local-web")]
+        self.local_access.update(cx, |view, cx| view.stop(cx));
         self.account_key = None;
         self.saved = None;
         self.settings = None;
@@ -691,6 +715,10 @@ impl AppView {
                 self.loader.network().clone(),
                 cx,
             )
+        });
+        #[cfg(feature = "local-web")]
+        view.update(cx, |view, _| {
+            view.attach_local_access(self.local_access.clone())
         });
         cx.observe(&view, Self::on_settings_notify).detach();
         self.settings = Some(view);
@@ -944,11 +972,70 @@ impl AppView {
         let mut settings = Settings::load();
         settings.theme = setting;
         let notice = SaveNotice::from_result(settings.save());
+        Self::render_theme(setting, cx);
+        notice
+    }
+
+    fn render_theme(setting: ThemeSetting, cx: &mut Context<Self>) {
         gpui_component::Theme::change(theme_mode(setting), None, cx);
         set_palette(Palette::selected(setting), cx);
         ui::scale::refresh_theme(cx);
         cx.notify();
-        notice
+    }
+
+    #[cfg(feature = "local-web")]
+    fn on_local_web(&mut self, event: local_web::UiEvent, cx: &mut Context<Self>) {
+        use local_web::UiEvent;
+        match event {
+            UiEvent::Bookmarks => {
+                if let Some(library) = &self.library {
+                    library.update(cx, |view, cx| view.sync_bookmarks(cx));
+                }
+                if let Some(details) = &self.details {
+                    details.update(cx, |view, cx| view.sync_web_bookmark(cx));
+                }
+                if let Some(saved) = &self.saved
+                    && saved.read(cx).mode() == SavedMode::Bookmarks
+                {
+                    saved.update(cx, |view, cx| view.refresh(cx));
+                }
+            }
+            UiEvent::History(entry) => {
+                if let Some(details) = &self.details {
+                    details.update(cx, |view, cx| view.sync_web_progress(&entry, cx));
+                }
+                if let Some(saved) = &self.saved
+                    && saved.read(cx).mode() == SavedMode::History
+                {
+                    saved.update(cx, |view, cx| view.refresh(cx));
+                }
+                self.shelf.update_recent(entry, cx);
+                cx.notify();
+            }
+            UiEvent::Appearance(write) => {
+                write.apply(|change| {
+                    let mut settings = Settings::load();
+                    if let Some(theme) = change.theme {
+                        settings.theme = theme;
+                    }
+                    if let Some(language) = change.language {
+                        settings.language = language;
+                    }
+                    settings.save().map_err(std::io::Error::other)?;
+                    if change.theme.is_some() {
+                        Self::render_theme(settings.theme, cx);
+                    }
+                    if change.language.is_some() {
+                        i18n::set_language(settings.language);
+                        cx.refresh_windows();
+                    }
+                    if let Some(view) = &self.settings {
+                        view.update(cx, |view, cx| view.sync_appearance(&settings, cx));
+                    }
+                    Ok(())
+                });
+            }
+        }
     }
 
     /// Открывает ридер (экран Reader, этап 5): страницы загруженной

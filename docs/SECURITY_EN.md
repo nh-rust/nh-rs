@@ -56,6 +56,30 @@ The keyring service ID is `com.skadi-project.nh-rs`; the entry name is `api-key`
 - For `passphrase_file`, the encryption strength depends entirely on the passphrase; offline guessing is possible if the file is stolen.
 - Traffic to the service is protected only by TLS (rustls). The application intentionally does not bypass Cloudflare or content protections.
 
+## Local web access
+
+- In a `local-web` build, the server is enabled manually for the current run.
+  It binds to one active interface address and verifies that the TCP client's
+  private IPv4 address is in the selected subnet without trusting proxy headers.
+  Losing or changing the address stops the server. Traffic can still be
+  redirected or tampered with within the network.
+- The one-time link contains 256 random bits and is valid for two minutes. The
+  browser clears the fragment before exchanging it for a separate session.
+  The server keeps sessions and their CSRF tokens in memory. The session cookie
+  uses `HttpOnly`, `SameSite=Strict` and `Path=/api/`. Sessions are tied to the
+  client's IP and expire after 30 minutes without data requests or 8 hours
+  overall. Status checks do not extend the idle lifetime.
+- Requests require an exact `Host` match. Writes require an exact `Origin`,
+  JSON and the session's CSRF token. CORS is disabled; the browser receives
+  only allowlisted UI preferences from settings. Responses are
+  not cached; the listener keeps no request log and writes no tokens or cookies
+  to disk.
+- Revoking access closes current HTTP connections and invalidates sessions and
+  the link, but cannot remove pages the browser has already shown. HTTP does
+  not guarantee confidentiality or integrity: a network observer can intercept
+  pairing, content or session data. The API key and proxy password are never
+  transmitted on this connection.
+
 ## Security tests (stage 2, all passing)
 
 - Key leakage: `Debug`/`Display` for API models, API errors (`ApiError`, `SecretsError`), `SecretString` and the authenticated client do not contain the key value; tests search their string representations for a fake key phrase.

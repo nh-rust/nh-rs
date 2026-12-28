@@ -166,6 +166,23 @@ Offline copies: `src/offline.rs` manages the shared `Downloads` entity. Backgrou
 
 Input fields (`InputState`) are created lazily in `render` because they need `&mut Window`, allowing screens to be recreated without a window. **Forgot password** resets the input entities. `LibraryView` is also created lazily because its `ListState` requires a window.
 
+## Local web access (1.7.0)
+
+The `local-web` Cargo feature includes `src/local_web/`, embedded web assets and
+the Settings panel. `AppView` owns the `LocalAccess` entity, which starts an
+HTTP/1.1 listener on a dedicated Tokio thread and closes connections on
+revocation. `auth` handles one-time pairing and sessions, `network` restricts
+the listener to one subnet, and `routes` serves a limited JSON API and embedded
+HTML/CSS/JS. The browser talks only to this server. Routes reuse `MangaApi`,
+`ImageLoader`, offline copies and `store`. Colors come from the GPUI palette;
+the web catalog uses the desktop app's query rules and filters.
+
+JSON stores are accessed through background tasks; bookmark and history locks
+cover the read–modify–write operation to preserve concurrent changes. Channel
+messages refresh open GPUI screens. Theme and language updates run on the GPUI
+thread with a fresh authorization check. The listener does not handle the
+account key or provide a general API proxy.
+
 ## Data flow
 
 At the bottom of Settings, `ui::settings::about` shows Cargo metadata and the embedded changelog. Manual update checks call `updates::check` in the background through async-compat. A separate HTTP client without a nhentai key requests `GET https://api.github.com/repos/skadi-project/nh-rs/releases/latest`. Versions are compared by `tag_name`; the release URL opens in a browser.

@@ -63,6 +63,19 @@ cargo run            # запуск приложения
 cargo build --release
 ```
 
+Для сборки с локальным веб-доступом и проверки модуля:
+
+```bash
+cargo build --features local-web
+cargo test --features local-web
+cargo clippy --features local-web --all-targets -- -D warnings
+```
+
+Обычная сборка без `--features local-web` не компилирует сервер, веб-ресурсы
+и QR-код. Отдельная сборка фронтенда не нужна: HTML, CSS и JS встраиваются
+из `src/local_web/web/`. Стандартные команды и скрипты упаковки собирают
+версию без модуля.
+
 Для `cargo build`, `cargo run` и `cargo test` Cargo сохраняет номера строк
 в коде nh-rs для трассировок стека и отключает отладочную информацию для
 зависимостей. Если нужны значения локальных переменных в отладчике, временно

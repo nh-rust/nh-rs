@@ -428,3 +428,29 @@ The stage is split into substages, each with its own commit and tag (§12).
 - [x] Bump the version and synchronize Russian and English documentation.
 
 **Acceptance criteria:** verify trending order and filters, tag grouping, local proxies, settings persistence, and page-turn highlights in every theme. Platform verification is recorded in the [progress log](PROGRESS_EN.md).
+
+## Version 1.7.0 — local web access
+
+**Goal:** on explicit user request, run a LAN HTTP server on the PC with a responsive web UI, without including its dependencies in the ordinary build.
+
+**Approved scope:** the web UI follows the app's theme and language and provides catalog, search, details, reading, local bookmarks and history, theme and language. Secrets and API-key changes are unavailable on the web; desktop performs API requests that need the key. Proxy passwords and other secret settings are not sent. The server runs only while explicitly enabled, and session data is in memory. HTTP on LAN is accepted with a clear warning about unencrypted traffic, short sessions and revocation.
+
+**Tasks:**
+
+- [x] Add `local-web` as an opt-in Cargo feature, disabled by default; make server and QR dependencies optional and guard module/UI with `#[cfg(feature = "local-web")]`.
+- [x] Integrate web operations with existing API and local stores without copying or exposing the API key to the browser.
+- [x] Implement explicit server start/stop and safe LAN address binding; check the TCP client's private IPv4 address against the selected interface subnet and disable CORS. If several interfaces qualify, wait for the user to choose.
+- [x] Implement one-time pairing: 256-bit cryptographically random token, 2-minute lifetime, atomic one-time exchange for a session; place the token in the QR URL fragment, never log it, and remove it from the address bar before exchange.
+- [x] Implement in-memory sessions: HttpOnly/SameSite=Strict cookie, 30 minutes idle, 8-hour maximum; revoke-all button invalidates every session and pairing token. Server stop revokes all.
+- [x] Protect mutating routes with session, exact Host/Origin checks, CSRF token, expected methods and JSON Content-Type; disallow mutating GET and CORS.
+- [x] Build a responsive frontend with shared theme and localization; show address, QR, countdown, session count, stop/revoke controls and warning about unencrypted LAN HTTP. Do not expose secrets or key-change operations.
+- [x] Test pairing, session expiration and revocation, LAN restrictions, Host/Origin/CSRF, and the public settings schema without credentials.
+- [x] Verify ordinary build without `local-web` and build with `--features local-web`; update Russian/English architecture, security and user guides, changelog, README, version metadata and plan/progress logs.
+
+**Definition of done:** feature is disabled by default and ordinary build excludes its optional dependencies; pairing is one-time and expires; revocation immediately closes all sessions; API key is absent from browser/logs/URLs; mutating requests are protected; access is LAN-restricted; tests and builds pass, with Linux/Windows results recorded.
+
+**Dependencies:** version 1.6.0.
+
+**Platform checks:** end-to-end flow verified on Linux with mocks; Windows cross-compilation checked, with native Windows and physical phone runs still unverified. See the [progress log](PROGRESS_EN.md).
+
+**User decisions:** web feature scope approved; transport is HTTP on LAN with UI warning, 30-minute idle / 8-hour maximum sessions and a revoke-all button.
