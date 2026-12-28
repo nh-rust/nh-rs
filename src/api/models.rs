@@ -318,6 +318,17 @@ pub enum TagType {
 }
 
 impl TagType {
+    /// Порядок групп тегов в сведениях о галерее на ПК и в браузере.
+    pub(crate) const GALLERY_ORDER: [Self; 7] = [
+        Self::Artist,
+        Self::Group,
+        Self::Parody,
+        Self::Character,
+        Self::Tag,
+        Self::Category,
+        Self::Language,
+    ];
+
     /// Все типы в порядке отображения (вкладки экрана «Теги»).
     pub const ALL: [TagType; 7] = [
         TagType::Tag,

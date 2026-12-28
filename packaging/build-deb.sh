@@ -2,6 +2,12 @@
 # Компиляция и упаковка DEB без доступа контейнера к рабочему дереву Arch.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+variant=${2:-minimum}
+case $variant in
+  minimum) name=nh-rs ;;
+  local-web) name=nh-rs-local-web ;;
+  *) echo 'Вариант DEB: minimum или local-web.' >&2; exit 2 ;;
+esac
 mkdir -p target dist
 work=$(mktemp -d "$PWD/target/deb.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
@@ -20,9 +26,9 @@ case ${1:-docker} in
       --mount "type=bind,src=$work,dst=/build" \
       --mount "type=bind,src=$cache/target,dst=/build/target" \
       --mount "type=bind,src=$cache/cargo,dst=/cache" \
-      "$image"
+      "$image" /build/out "$variant"
     ;;
-  native) bash packaging/debian/build.sh "$work/out" ;;
-  *) echo 'Использование: bash packaging/build-deb.sh [docker|native]' >&2; exit 2 ;;
+  native) bash packaging/debian/build.sh "$work/out" "$variant" ;;
+  *) echo 'Использование: bash packaging/build-deb.sh [docker|native] [minimum|local-web]' >&2; exit 2 ;;
 esac
-mv -v "$work/out"/nh-rs_*_amd64.deb dist/
+mv -v "$work/out"/"$name"_*_amd64.deb dist/

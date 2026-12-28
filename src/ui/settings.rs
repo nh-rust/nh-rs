@@ -71,9 +71,18 @@ impl SaveNotice {
 
     pub(crate) fn render(self, cx: &App) -> Div {
         let palette = current_palette(cx);
-        let (text, color) = match self {
-            Self::Saved => ("✓ Настройки сохранены", palette.success),
-            Self::Failed => ("Не удалось сохранить настройки.", palette.error),
+        let color = match self {
+            Self::Saved => palette.success,
+            Self::Failed => palette.error,
+        };
+        self.render_with_color(color)
+    }
+
+    /// Render the message with an explicit foreground, for the reader's AMOLED palette.
+    pub(crate) fn render_with_color(self, color: Hsla) -> Div {
+        let text = match self {
+            Self::Saved => "✓ Настройки сохранены",
+            Self::Failed => "Не удалось сохранить настройки.",
         };
         div().text_sm().text_color(color).child(tr_static(text))
     }
@@ -140,7 +149,6 @@ enum Section {
     Reading,
     Storage,
     Connection,
-    #[cfg(feature = "local-web")]
     LocalAccess,
     Account,
     About,
@@ -152,7 +160,6 @@ impl Section {
         Self::Reading,
         Self::Storage,
         Self::Connection,
-        #[cfg(feature = "local-web")]
         Self::LocalAccess,
         Self::Account,
         Self::About,
@@ -164,7 +171,6 @@ impl Section {
             Self::Reading => "Чтение и каталог",
             Self::Storage => "Загрузки и хранилище",
             Self::Connection => "Подключение",
-            #[cfg(feature = "local-web")]
             Self::LocalAccess => "Локальный доступ",
             Self::Account => "Аккаунт",
             Self::About => "О приложении",
@@ -894,14 +900,20 @@ impl Render for SettingsView {
             .when(wide, |nav| nav.flex_col().w(rems(13.5)))
             .when(!wide, |nav| nav.flex_wrap())
             .children(Section::ALL.iter().copied().map(|section| {
-                Button::new(section.label())
+                let button = Button::new(section.label())
                     .label(section.label())
-                    .when(section == self.section, |button| button.primary())
-                    .on_click(cx.listener(move |view, _, _, cx| {
+                    .when(section == self.section, |button| button.primary());
+                if section == Section::LocalAccess && !cfg!(feature = "local-web") {
+                    button
+                        .disabled(true)
+                        .tooltip(tr("Обновите на версию с поддержкой local-web"))
+                } else {
+                    button.on_click(cx.listener(move |view, _, _, cx| {
                         view.section = section;
                         view.scroll.set_offset(point(px(0.), px(0.)));
                         cx.notify();
                     }))
+                }
             }));
         let content = match self.section {
             Section::Interface => self.interface_section(cx),
@@ -910,9 +922,11 @@ impl Render for SettingsView {
             Section::Connection => {
                 section_panel(self.section.label(), cx).child(self.connection.clone())
             }
-            #[cfg(feature = "local-web")]
             Section::LocalAccess => {
-                section_panel(self.section.label(), cx).children(self.local_access.clone())
+                let panel = section_panel(self.section.label(), cx);
+                #[cfg(feature = "local-web")]
+                let panel = panel.children(self.local_access.clone());
+                panel
             }
             Section::Account => self.account_section(cx),
             Section::About => self.about(cx),

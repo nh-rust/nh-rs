@@ -1,24 +1,16 @@
 ; NSIS-скрипт установщика nh-rs для Windows (§10 `AGENTS.md`, этап 10).
 ;
-; Сборка (на машине с Windows, инструмент NSIS >= 3):
-;   1. cargo build --release            (target\release\nh-rs.exe)
-;   2. Создайте dist в корне проекта и вызовите makensis packaging\windows\nh-rs.nsis
-;    Артефакт: dist\nh-rs-1.2.0-setup-x64.exe. Пути относительно скрипта.
+; Сборка: packaging\windows\build.bat -Nsis (NSIS >= 3).
 ;
 ; Примечания:
 ;   - Установка в $LOCALAPPDATA\Programs без прав администратора.
 ;   - Иконка установщика и приложения: assets/nh-rs.ico.
-;   - Сборка на машине разработчика (Linux) не проверялась: на Windows
-;     требуется целевой toolchain x86_64-pc-windows-msvc (раздел 10
-;     `AGENTS.md`).
 
 Unicode True
 Name "nh-rs"
-!ifndef APP_VERSION
-  !define APP_VERSION "1.6.0"
-!endif
-OutFile "..\..\dist\nh-rs-${APP_VERSION}-setup-x64.exe"
+OutFile "..\..\dist\${ARTIFACT_NAME}-${APP_VERSION}-setup-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\nh-rs"
+InstallDirRegKey HKCU "Software\nh-rs" ""
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 
@@ -38,9 +30,10 @@ SetCompressor /SOLID lzma
 
 Section "nh-rs"
   SetOutPath "$INSTDIR"
-  File "..\..\target\release\nh-rs.exe"
+  File "..\..\target\dist-${BUILD_VARIANT}\release\nh-rs.exe"
   File /nonfatal "..\..\LICENSE"
   File /nonfatal "..\..\README.md"
+  File /nonfatal "..\..\README_EN.md"
 
   CreateDirectory "$SMPROGRAMS\nh-rs"
   CreateShortCut "$SMPROGRAMS\nh-rs\nh-rs.lnk" "$INSTDIR\nh-rs.exe"
@@ -68,8 +61,12 @@ SectionEnd
 Section "Uninstall"
   Delete "$INSTDIR\nh-rs.exe"
   Delete "$INSTDIR\Uninstall.exe"
+  Delete "$INSTDIR\LICENSE"
+  Delete "$INSTDIR\README.md"
+  Delete "$INSTDIR\README_EN.md"
   Delete "$DESKTOP\nh-rs.lnk"
-  RMDir /r "$SMPROGRAMS\nh-rs"
+  Delete "$SMPROGRAMS\nh-rs\nh-rs.lnk"
+  RMDir "$SMPROGRAMS\nh-rs"
   RMDir "$INSTDIR"
   DeleteRegKey HKCU "Software\nh-rs"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nh-rs"

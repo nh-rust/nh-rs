@@ -227,6 +227,10 @@ impl Auth {
         self.with_access(access, |session| session.csrf.clone())
     }
 
+    pub(super) fn is_authorized(&self, access: Access) -> bool {
+        self.with_access(access, |_| ()).is_ok()
+    }
+
     /// Serialize a local write with revocation; a queued write must still have access at commit.
     pub(super) fn commit<T>(
         &self,

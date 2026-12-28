@@ -2,21 +2,21 @@
 
 [English version](BUILD_EN.md)
 
-Инструкция для **nh-rs 1.6.0**, архитектура **x86-64**. Собирайте Linux-версию на Linux, Windows-версию — на Windows 10/11 x64. Если нужен только запускаемый файл, достаточно раздела [Linux](#linux) или [Windows](#windows).
+Инструкция для **nh-rs 1.7.0**, архитектура **x86-64**. Собирайте Linux-версию на Linux, Windows-версию — на Windows 10/11 x64. Если нужен только запускаемый файл, достаточно раздела [Linux](#linux) или [Windows](#windows).
 
 | ОС      | Формат                       | Что нужно сверх базовой сборки                   | Результат                           |
 | ------- | ---------------------------- | ------------------------------------------------ | ----------------------------------- |
-| Linux   | [Бинарник](#linux)           | —                                                | `dist/nh-rs-1.6.0-linux-x86_64.bin` |
-| Linux   | [Portable ZIP](#linux-zip)   | Bash, Python 3                                   | `dist/nh-rs-1.6.0-linux-x86_64.zip` |
-| Linux   | [DEB](#deb)                  | Docker на Arch или нативный Debian/Ubuntu        | `dist/nh-rs_1.6.0-1_amd64.deb`      |
-| Linux   | [AppImage](#appimage)        | curl, desktop-file-utils, file, binutils         | `dist/nh-rs-1.6.0-x86_64.AppImage`  |
-| Linux   | [Flatpak](#flatpak)          | Flatpak, flatpak-builder, Freedesktop SDK и Rust | `dist/nh-rs-1.6.0-x86_64.flatpak`   |
-| Windows | [EXE](#windows)              | —                                                | `dist\nh-rs-1.6.0-windows-x64.exe`  |
-| Windows | [Portable ZIP](#windows-zip) | PowerShell, `Compress-Archive`                   | `dist\nh-rs-1.6.0-windows-x64.zip`  |
-| Windows | [Установщик EXE](#nsis)      | NSIS 3                                           | `dist\nh-rs-1.6.0-setup-x64.exe`    |
-| Windows | [MSI](#msi)                  | .NET SDK, WiX Toolset                            | `dist\nh-rs-1.6.0-x64.msi`          |
+| Linux   | [Бинарник](#linux)           | —                                                | `dist/nh-rs-1.7.0-linux-x86_64.bin` |
+| Linux   | [Portable ZIP](#linux-zip)   | Bash, Python 3                                   | `dist/nh-rs-1.7.0-linux-x86_64.zip` |
+| Linux   | [DEB](#deb)                  | Docker на Arch или нативный Debian/Ubuntu        | `dist/nh-rs_1.7.0-1_amd64.deb`      |
+| Linux   | [AppImage](#appimage)        | curl, desktop-file-utils, file, binutils         | `dist/nh-rs-1.7.0-x86_64.AppImage`  |
+| Linux   | [Flatpak](#flatpak)          | Flatpak, flatpak-builder, Freedesktop SDK и Rust | `dist/nh-rs-1.7.0-x86_64.flatpak`   |
+| Windows | [EXE](#windows)              | —                                                | `dist\nh-rs-1.7.0-windows-x64.exe`  |
+| Windows | [Portable ZIP](#windows-zip) | PowerShell, `Compress-Archive`                   | `dist\nh-rs-1.7.0-windows-x64.zip`  |
+| Windows | [Установщик EXE](#nsis)      | NSIS 3                                           | `dist\nh-rs-1.7.0-setup-x64.exe`    |
+| Windows | [MSI](#msi)                  | .NET SDK, WiX Toolset                            | `dist\nh-rs-1.7.0-x64.msi`          |
 
-Таблица показывает ожидаемые имена артефактов 1.6.0. [English build guide](BUILD_EN.md).
+В таблице — обычные артефакты. В сборке с веб-сервером префикс `nh-rs` заменяется на `nh-rs-local-web`, например `nh-rs-local-web-1.7.0-x86_64.AppImage` или `nh-rs-local-web_1.7.0-1_amd64.deb`. Имя исполняемого файла внутри пакетов остаётся `nh-rs` / `nh-rs.exe`. [English build guide](BUILD_EN.md).
 
 ## Куда попадают сборки
 
@@ -32,7 +32,17 @@ bash packaging/build-linux.sh bin zip deb appimage flatpak
 .\packaging\windows\build.bat -Zip -Nsis -Msi
 ```
 
-Оставьте только нужные форматы. Без параметров скрипт собирает один бинарник. Одинаковые версии одного формата заменяются, остальные файлы сохраняются. Обычный `cargo build` использует `target/` для разработки и промежуточных файлов; для выпуска в `dist/` запускайте скрипты выше. `cargo clean` не затрагивает готовые пакеты.
+Без флагов варианта каждый выбранный формат собирается в двух вариантах. Без указания форматов скрипты собирают только бинарники. Чтобы собрать один вариант, добавьте `--minimum` или `--local-web` на Linux либо `-Minimum` или `-LocalWeb` на Windows. Например:
+
+```bash
+bash packaging/build-linux.sh --local-web zip appimage
+```
+
+```powershell
+.\packaging\windows\build.bat -Minimum -Zip
+```
+
+Результаты находятся в `dist/`; обычный `cargo build` по-прежнему собирает вариант без `local-web`. Flatpak использует ветку `stable` для обычной сборки и `local-web` для веб-сборки. Пакеты DEB двух вариантов заменяют друг друга.
 
 ## Исходники и общие условия
 
@@ -47,7 +57,7 @@ git clone https://github.com/nh-rust/nh-rs.git
 cd nh-rs
 ```
 
-Все следующие команды выполняйте **из корня проекта**. Примеры рассчитаны на стандартный каталог `target/`, без `CARGO_TARGET_DIR` и `--target`. Используйте `--locked`, чтобы Cargo не менял версии зависимостей. При смене версии проекта сверяйте `Cargo.toml`, `Cargo.lock`, [CHANGELOG.md](CHANGELOG.md), [метаданные AppStream](assets/io.github.skadi_project.nh_rs.metainfo.xml) и `APP_VERSION` в [NSIS-скрипте](packaging/windows/nh-rs.nsis).
+Все следующие команды выполняйте **из корня проекта**. Примеры рассчитаны на стандартный каталог `target/`, без `CARGO_TARGET_DIR` и `--target`. Используйте `--locked`, чтобы Cargo не менял версии зависимостей. При смене версии проекта сверяйте `Cargo.toml`, `Cargo.lock`, оба [журнала изменений](CHANGELOG.md), бейджи README и [метаданные AppStream](assets/io.github.skadi_project.nh_rs.metainfo.xml). Скрипт Windows передаёт `APP_VERSION` в NSIS из метаданных Cargo.
 
 ## Linux
 
@@ -100,12 +110,12 @@ VERSION=$(grep -m1 '^version =' Cargo.toml | cut -d '"' -f 2)
 ldd "dist/nh-rs-${VERSION}-linux-x86_64.bin"
 ```
 
-**Запуск:** `./dist/nh-rs-1.6.0-linux-x86_64.bin`. В выводе `ldd` не должно быть `not found`.
+**Запуск:** `./dist/nh-rs-1.7.0-linux-x86_64.bin`. В выводе `ldd` не должно быть `not found`.
 Для окна нужны X11 или Wayland и рабочий графический драйвер с Vulkan. Установите драйвер для своей видеокарты: одного загрузчика Vulkan недостаточно. Для системного хранения ключа нужны сеансовая шина D-Bus и Secret Service (например, GNOME Keyring или KWallet). Для выбора папки экспорта нужен `xdg-desktop-portal` с подходящим для окружения бэкендом. HTTP использует rustls, заголовки OpenSSL приложению не нужны.
 
 ### Ярлык .desktop для запуска из меню приложений
 
-При установке через `bash packaging/install-linux.sh` AppImage и ZIP получают ярлыки автоматически. DEB и Flatpak поставляют ярлыки в пакетах. Команды ниже нужны, если вы хотите вручную добавить в меню сборку из `dist/`.
+При запуске `bash packaging/install-linux.sh` сначала выберите вариант (`local-web` по Enter), затем формат. Оба варианта используют прежние имена: `nh-rs` для DEB, Flatpak и ZIP, `nh-rs.AppImage` для установленного AppImage. AppImage и ZIP получают ярлыки автоматически; DEB и Flatpak поставляют их в пакетах. Если установлены обе пользовательские ветви Flatpak, `bash packaging/uninstall-linux.sh` предлагает выбрать, какую удалить. Команды ниже нужны, если вы хотите вручную добавить в меню сборку из `dist/`.
 
 Установите пакет `desktop-file-utils` через `apt`, `dnf` или `pacman`. Затем выполните из корня проекта:
 
@@ -132,7 +142,7 @@ update-desktop-database "$APPS"
 
 ### Linux ZIP
 
-Установите `python3` через `apt` или `dnf`, на Arch — пакет `python`. Скрипт [make-zip.sh](packaging/make-zip.sh) использует стандартный модуль `zipfile`, читает версию из Cargo.toml и упаковывает собранный бинарник, `LICENSE`, `README.md` и метку portable-установки.
+Установите `python3` через `apt` или `dnf`, на Arch — пакет `python`. Скрипт [make-zip.sh](packaging/make-zip.sh) использует стандартный модуль `zipfile`, читает версию из Cargo.toml и упаковывает собранный бинарник, `LICENSE`, `README.md`, `README_EN.md` и метку portable-установки. Оба README также входят в Windows ZIP, NSIS и MSI.
 
 ```bash
 bash packaging/build-linux.sh zip
@@ -276,7 +286,7 @@ rustc -Vv
 «Разработка классических приложений на C++», MSVC v143 для x64/x86 и Windows
 10/11 SDK.
 
-**Запуск:** `& .\dist\nh-rs-1.6.0-windows-x64.exe`. Приложение собрано как
+**Запуск:** `& .\dist\nh-rs-1.7.0-windows-x64.exe`. Приложение собрано как
 графическое: при запуске из Проводника открывается окно `nh-rs` без консоли. Иконка [nh-rs.ico](assets/nh-rs.ico) уже встроена в EXE. Если GPUI не нашёл `fxc.exe`, проверьте установку Windows SDK и перед повторной сборкой укажите путь:
 
 ```powershell
@@ -297,6 +307,8 @@ $env:GPUI_FXC_PATH = $Fxc.FullName
 ```
 
 ### NSIS
+
+Для интерактивной установки последнего опубликованного выпуска запустите `.\packaging\windows\install.bat`. Сначала выберите вариант (`local-web` по Enter), затем NSIS или MSI. При запуске скачанного `.exe` или `.msi` вариант уже задан самим пакетом. Оба варианта устанавливают `nh-rs.exe`.
 
 Установите [NSIS 3](https://nsis.sourceforge.io/Download) с Modern UI 2. Скрипт ищет `makensis.exe` в стандартной папке NSIS или в `PATH`, передаёт версию из Cargo в [nh-rs.nsis](packaging/windows/nh-rs.nsis) и создаёт установщик непосредственно в `dist/`.
 
@@ -326,7 +338,7 @@ dotnet tool install wix --version 5.0.2 --tool-path .\target\wix --allow-roll-fo
 Если окно установки исчезает, запустите MSI из PowerShell с журналом:
 
 ```powershell
-$Msi = (Resolve-Path '.\dist\nh-rs-1.6.0-x64.msi').Path
+$Msi = (Resolve-Path '.\dist\nh-rs-1.7.0-x64.msi').Path
 $Log = Join-Path $env:TEMP 'nh-rs-install.log'
 $ArgsMsi = '/i "{0}" /L*v "{1}" /norestart' -f $Msi, $Log
 $Install = Start-Process msiexec.exe -ArgumentList $ArgsMsi -Wait -PassThru
@@ -345,5 +357,5 @@ $Log
 ## Публикация на GitHub
 
 1. Соберите артефакты из одной ревизии исходников. В обоих portable ZIP рядом с бинарником должен лежать `nh-rs-portable.txt`.
-2. Используйте тег `v1.6.0` для той же ревизии и раздел `1.6.0` из [русского](CHANGELOG.md#160---2026-12-28) или [английского](CHANGELOG_EN.md#160---2026-12-28) журнала изменений как описание релиза. Загрузите собранные файлы из `dist/` с именами из таблицы выше, отдельными ассетами. Встроенное обновление использует точные имена обоих ZIP и AppImage и поля `size` и `digest` (`sha256:…`) этих ассетов в GitHub Releases API.
-3. Опубликуйте выпуск как стабильный. Убедитесь, что [страница последнего релиза](https://github.com/nh-rust/nh-rs/releases/latest) открывает нужную версию, и проверьте загрузки, которые предлагает Linux-установщик.
+2. Используйте тег `v1.7.0` для той же ревизии и раздел [1.7.0](CHANGELOG.md#170---2026-12-28) как описание релиза. Загрузите оба варианта каждого формата отдельными ассетами из `dist/`. Обычные файлы оставьте с прежними именами для совместимости со старыми версиями. Для встроенного обновления нужны точные имена ZIP, AppImage и отдельных BIN/EXE, а также поля `size` и `digest` (`sha256:…`) в GitHub Releases API.
+3. Опубликуйте выпуск как стабильный. Убедитесь, что [страница последнего релиза](https://github.com/nh-rust/nh-rs/releases/latest) открывает нужную версию, и проверьте загрузки, которые предлагают скрипты установки Linux и Windows.

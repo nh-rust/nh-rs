@@ -2,6 +2,24 @@
 set -euo pipefail
 
 REPO="${NH_RS_REPO:-nh-rust/nh-rs}"
+case ${1-} in
+  '')
+    printf '%s\n' 'Вариант установки nh-rs:' \
+      '  1) Без local-web' \
+      '  2) С local-web (по умолчанию)'
+    while true; do
+      IFS= read -r -p 'Выберите вариант [2]: ' choice || exit 0
+      case "$choice" in
+        1) VARIANT=minimum; break ;;
+        2|'') VARIANT=local-web; break ;;
+        *) echo 'Выберите 1 или 2.' ;;
+      esac
+    done
+    ;;
+  minimum|--minimum) VARIANT=minimum ;;
+  local-web|--local-web) VARIANT=local-web ;;
+  *) echo 'Использование: bash packaging/install-linux.sh [--minimum|--local-web]' >&2; exit 2 ;;
+esac
 API="https://api.github.com/repos/${REPO}/releases/latest"
 APP_ID="io.github.skadi_project.nh_rs"
 TMP_DIR="$(mktemp -d)"
@@ -44,19 +62,27 @@ PY
 }
 
 echo "Формат установки последнего релиза nh-rs:"
+FORMAT=''
 select FORMAT in deb appimage zip flatpak; do
   case "$FORMAT" in deb|appimage|zip|flatpak) break ;; *) echo "Выберите 1–4" ;; esac
 done
+[[ -n $FORMAT ]] || exit 0
 
 curl -fsSL "$API" -o "$TMP_DIR/release.json"
-ASSET="$(python3 - "$TMP_DIR/release.json" "$FORMAT" <<'PY'
+ASSET="$(python3 - "$TMP_DIR/release.json" "$FORMAT" "$VARIANT" <<'PY'
 import json, sys
 release = json.load(open(sys.argv[1], encoding="utf-8"))
-kind = sys.argv[2]
+kind, variant = sys.argv[2:]
+prefix = 'nh-rs-local-web' if variant == 'local-web' else 'nh-rs'
+version = release['tag_name'].removeprefix('v')
 suffix = {"deb": "_amd64.deb", "appimage": "-x86_64.AppImage", "zip": "-linux-x86_64.zip", "flatpak": "-x86_64.flatpak"}[kind]
-assets = [a for a in release.get("assets", []) if a["name"].endswith(suffix)]
+start = f'{prefix}_{version}-' if kind == 'deb' else f'{prefix}-{version}'
+assets = [a for a in release.get('assets', []) if (
+    a['name'].startswith(start) and a['name'].endswith(suffix) if kind == 'deb'
+    else a['name'] == start + suffix
+)]
 if not assets:
-    raise SystemExit(f"В последнем релизе нет артефакта формата {kind}")
+    raise SystemExit(f"В последнем релизе нет варианта {variant} формата {kind}")
 print(assets[0]["browser_download_url"])
 PY
 )"
@@ -77,21 +103,22 @@ case "$FORMAT" in
   zip)
     DEST="${HOME}/.local/opt/nh-rs"
     mkdir -p "$DEST"
-    python3 - "$FILE" "$DEST" <<'PY'
+    python3 - "$FILE" "$DEST" "$VARIANT" <<'PY'
 import re, shutil, sys, zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 root = Path(sys.argv[2])
 package = Path(sys.argv[1]).stem
-if not re.fullmatch(r'nh-rs-[0-9A-Za-z.+-]+-linux-x86_64', package):
+prefix = 'nh-rs-local-web' if sys.argv[3] == 'local-web' else 'nh-rs'
+if not re.fullmatch(rf'{prefix}-[0-9][0-9A-Za-z.+-]*-linux-x86_64', package):
     raise SystemExit('Некорректное имя portable-архива')
 with zipfile.ZipFile(sys.argv[1]) as z, TemporaryDirectory(dir=root) as stage:
     staged = []
-    for name in ('nh-rs', 'LICENSE', 'README.md', 'nh-rs-portable.txt'):
+    for name in ('nh-rs', 'LICENSE', 'README.md', 'README_EN.md', 'nh-rs-portable.txt'):
         member = f'{package}/{name}'
-        if name == 'nh-rs-portable.txt' and member not in z.namelist():
-            continue  # Older ZIPs did not advertise support for in-app updates.
+        if name in ('README_EN.md', 'nh-rs-portable.txt') and member not in z.namelist():
+            continue  # Older ZIPs may lack the translation and portable marker.
         temporary = Path(stage) / name
         with z.open(member) as source, temporary.open('xb') as destination:
             shutil.copyfileobj(source, destination)
@@ -106,5 +133,8 @@ PY
   flatpak)
     command -v flatpak >/dev/null || { echo "Для установки Flatpak требуется flatpak" >&2; exit 1; }
     flatpak install --user --noninteractive "$FILE"
+    branch=stable
+    if [[ $VARIANT == local-web ]]; then branch=local-web; fi
+    flatpak make-current --user "$APP_ID" "$branch"
     ;;
 esac

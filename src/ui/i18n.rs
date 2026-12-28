@@ -72,18 +72,23 @@ pub(crate) use tr_format;
 
 fn english(text: &str) -> Option<&'static str> {
     Some(match text {
+        "подробности скрыты" => "details hidden",
         "Настройки" => "Settings",
-        "Каталог" => "Library",
+        "Каталог" => "Catalog",
         "Популярно сейчас" => "Trending now",
         "Группа:" => "Group:",
         "Пародия:" => "Parody:",
+        "Категория:" => "Category:",
+        "Язык:" => "Language:",
         "Персонажи:" => "Characters:",
         "Интерфейс" => "Interface",
         "Чтение и каталог" => "Reading and library",
         "Загрузки и хранилище" => "Downloads and storage",
         "Подключение" => "Connection",
-        #[cfg(feature = "local-web")]
         "Локальный доступ" => "Local access",
+        "Обновите на версию с поддержкой local-web" => {
+            "Upgrade to a version with local-web support"
+        }
         #[cfg(feature = "local-web")]
         "Используйте только доверенную локальную сеть. HTTP не шифрует страницы и данные сессии: другие участники сети могут их перехватить." => {
             "Use only a trusted local network. HTTP does not encrypt pages or session data: other devices on the network may intercept them."
@@ -264,7 +269,7 @@ fn english(text: &str) -> Option<&'static str> {
         }
         "Язык интерфейса:" => "Interface language:",
         "Системный" => "System",
-        "Фильтры каталога:" => "Library filters:",
+        "Фильтры каталога:" => "Catalog filters:",
         "Язык и исключённые теги применяются ко всем спискам; сортировка — к поиску и спискам по тегу." => {
             "Language and excluded tags apply to all lists; sorting applies to searches and tag lists."
         }
@@ -310,6 +315,16 @@ fn english(text: &str) -> Option<&'static str> {
         "Не сохранять" => "Do not save",
         "О приложении" => "About",
         "Проверить обновления" => "Check for updates",
+        "Перейти на версию с поддержкой local-web" => {
+            "Switch to a version with local-web support"
+        }
+        "Установить версию с поддержкой local-web" => {
+            "Install the version with local-web support"
+        }
+        "В последнем релизе нет подходящей сборки с поддержкой local-web." => {
+            "The latest release has no compatible build with local-web support."
+        }
+        "Открыть релиз (файлы local-web)" => "Open release (local-web files)",
         "Проверяем…" => "Checking…",
         "Открыть релиз" => "Open release",
         "Установить обновление" => "Install update",
@@ -325,6 +340,8 @@ fn english(text: &str) -> Option<&'static str> {
         "Сохранить CBZ" => "Save CBZ",
         "Сохранить CBZ (повтор)" => "Save CBZ (retry)",
         "Режим: прокрутка" => "Mode: scrolling",
+        "Режим чтения" => "Reading focus",
+        "Выйти из режима чтения" => "Exit reading focus",
         "Режим: постранично" => "Mode: single page",
         "У галереи нет доступных страниц." => {
             "This gallery has no available pages."
@@ -406,7 +423,7 @@ fn english(text: &str) -> Option<&'static str> {
             "Unexpected response format from the service."
         }
         "В закладки" => "Add to bookmarks",
-        "Каталог · фильтры" => "Library · filtered",
+        "Каталог · фильтры" => "Catalog · filters",
         "Авторы" => "Artists",
         "Группы" => "Groups",
         "Пародии" => "Parodies",
@@ -422,8 +439,8 @@ fn english(text: &str) -> Option<&'static str> {
             "Keep holding the left mouse button…"
         }
         "дата не указана" => "date unavailable",
-        "★ В локальных закладках" => "★ In local bookmarks",
-        "☆ В локальные закладки" => "☆ Add to local bookmarks",
+        "В локальных закладках" => "In local bookmarks",
+        "В локальные закладки" => "Add to local bookmarks",
         "Уменьшить превью страниц" => "Smaller page previews",
         "Увеличить превью страниц" => "Larger page previews",
         "Не удалось сохранить все страницы. Проверьте соединение и свободное место." => {
@@ -636,6 +653,7 @@ mod tests {
     #[test]
     fn catalog_contains_english_translations() {
         assert_eq!(english("Настройки"), Some("Settings"));
+        assert_eq!(english("Локальный доступ"), Some("Local access"));
         assert_eq!(
             english("Выбрать папку для CBZ"),
             Some("Choose a folder for CBZ files")

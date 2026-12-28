@@ -15,7 +15,7 @@
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="nh-rs">
         <Component Id="Application" Guid="*">
-          <File Id="ApplicationExe" Source="target\release\nh-rs.exe" KeyPath="yes">
+          <File Id="ApplicationExe" Name="nh-rs.exe" Source="$(var.AppBinary)" KeyPath="yes">
             <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="nh-rs"
                       WorkingDirectory="INSTALLFOLDER" Advertise="yes" Icon="ApplicationIcon.exe" />
           </File>
@@ -26,12 +26,16 @@
         <Component Id="ReadmeFile" Guid="*">
           <File Source="README.md" KeyPath="yes" />
         </Component>
+        <Component Id="EnglishReadmeFile" Guid="*">
+          <File Source="README_EN.md" KeyPath="yes" />
+        </Component>
       </Directory>
     </StandardDirectory>
     <Feature Id="Main" Title="nh-rs" Level="1">
       <ComponentRef Id="Application" />
       <ComponentRef Id="LicenseFile" />
       <ComponentRef Id="ReadmeFile" />
+      <ComponentRef Id="EnglishReadmeFile" />
     </Feature>
   </Package>
 </Wix>

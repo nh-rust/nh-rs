@@ -104,7 +104,40 @@ remove_shortcuts() {
 
 deb_installed() {
   command -v dpkg-query >/dev/null &&
-    [[ $(dpkg-query -W -f='${db:Status-Status}' nh-rs 2>/dev/null) == installed ]]
+    [[ $(dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null) == installed ]]
+}
+
+remove_flatpak() {
+  local ref stable='' local_web='' choice
+  if command -v flatpak >/dev/null; then
+    stable=$(flatpak info --user --show-ref "$APP_ID" stable 2>/dev/null) || stable=''
+    local_web=$(flatpak info --user --show-ref "$APP_ID" local-web 2>/dev/null) || local_web=''
+  fi
+  if [[ -n $stable && -n $local_web ]]; then
+    printf '%s\n' 'Оба варианта Flatpak установлены:' \
+      '  1) Без local-web' \
+      '  2) С local-web'
+    while true; do
+      IFS= read -r -p 'Какой вариант удалить? [1/2, Enter — отмена]: ' choice || return 0
+      case "$choice" in
+        1) ref=$stable; break ;;
+        2) ref=$local_web; break ;;
+        '') return 0 ;;
+        *) echo 'Выберите 1 или 2.' ;;
+      esac
+    done
+  else
+    ref=${stable:-$local_web}
+  fi
+  if [[ -z $ref ]]; then
+    echo 'Пользовательская установка Flatpak не найдена.'
+    return
+  fi
+  find_shortcuts flatpak
+  flatpak uninstall --user "$ref"
+  if ! flatpak info --user "$APP_ID" >/dev/null 2>&1 && ! flatpak info --system "$APP_ID" >/dev/null 2>&1; then
+    remove_shortcuts
+  fi
 }
 
 printf '%s\n' 'Удаление nh-rs (пользовательские установки):' \
@@ -143,7 +176,7 @@ case "$choice" in
       read -r -p 'Удалить файлы этих установок и найденные ярлыки? [y/N] ' confirm
       if [[ "$confirm" == y || "$confirm" == Y ]]; then
         for dir in "${installations[@]}"; do
-          rm -f -- "$dir/nh-rs" "$dir/LICENSE" "$dir/README.md" "$dir/nh-rs-portable.txt"
+          rm -f -- "$dir/nh-rs" "$dir/LICENSE" "$dir/README.md" "$dir/README_EN.md" "$dir/nh-rs-portable.txt"
           rmdir -- "$dir" 2>/dev/null || true
         done
         rmdir -- "$PORTABLE_DIR" 2>/dev/null || true
@@ -153,21 +186,17 @@ case "$choice" in
     else echo 'Portable-каталог не найден.'; fi
     ;;
   3)
-    if command -v flatpak >/dev/null && flatpak info --user "$APP_ID" >/dev/null 2>&1; then
-      find_shortcuts flatpak
-      flatpak uninstall --user "$APP_ID"
-      if ! flatpak info --user "$APP_ID" >/dev/null 2>&1 && ! flatpak info --system "$APP_ID" >/dev/null 2>&1; then
-        remove_shortcuts
-      fi
-    else echo 'Пользовательская установка Flatpak не найдена.'; fi
+    remove_flatpak
     ;;
   4)
-    if ! deb_installed; then
+    package=nh-rs
+    if deb_installed nh-rs-local-web; then package=nh-rs-local-web; fi
+    if ! deb_installed "$package"; then
       echo 'Пакет nh-rs не найден.'; exit 1
     fi
     find_shortcuts executable /usr/bin/nh-rs
-    sudo apt remove nh-rs
-    if ! deb_installed; then
+    sudo apt remove "$package"
+    if ! deb_installed "$package"; then
       remove_shortcuts
     fi
     ;;

@@ -2,10 +2,13 @@
 Type=Application
 Name=nh-rs
 GenericName=Manga Browser
+GenericName[ru]=Просмотрщик манги
 Comment=Desktop manga browser for the nhentai API
+Comment[ru]=Просмотр манги через API nhentai
 Exec=nh-rs
 Icon=io.github.skadi_project.nh_rs
 Terminal=false
 Categories=Graphics;Viewer;
 Keywords=manga;reader;gpui;
+Keywords[ru]=манга;чтение;ридер;gpui;
 StartupWMClass=io.github.skadi_project.nh_rs

@@ -1,23 +1,28 @@
 # Build the Windows x64 release and selected packages in dist/.
-param([switch]$Zip, [switch]$Nsis, [switch]$Msi)
+param(
+    [switch]$Zip, [switch]$Nsis, [switch]$Msi,
+    [switch]$Minimum, [Alias('local-web')][switch]$LocalWeb
+)
 $ErrorActionPreference = 'Stop'
-Push-Location (Join-Path $PSScriptRoot '../..')
-try {
-    cargo build --release --locked
-    if ($LASTEXITCODE -ne 0) { throw 'Cargo build failed' }
-    $MetaJson = cargo metadata --locked --no-deps --format-version 1
-    if ($LASTEXITCODE -ne 0) { throw 'Cannot read Cargo metadata' }
-    $Meta = $MetaJson | ConvertFrom-Json
-    $Version = ($Meta.packages | Where-Object name -eq 'nh-rs').version
-    if (-not $Version) { throw 'Cannot read nh-rs version' }
-    New-Item -ItemType Directory -Force dist | Out-Null
-    $Base = ".\dist\nh-rs-$Version-windows-x64"
-    Copy-Item .\target\release\nh-rs.exe "$Base.exe" -Force
+
+function Build-Variant($Variant, $Version) {
+    $Target = ".\target\dist-$Variant"
+    $Features = @('--no-default-features')
+    $Name = 'nh-rs'
+    if ($Variant -eq 'local-web') {
+        $Features += @('--features', 'local-web')
+        $Name = 'nh-rs-local-web'
+    }
+    cargo build --release --locked --target-dir $Target @Features
+    if ($LASTEXITCODE -ne 0) { throw "Cargo build failed ($Variant)" }
+    $Binary = "$Target\release\nh-rs.exe"
+    $Base = ".\dist\$Name-$Version-windows-x64"
+    Copy-Item $Binary "$Base.exe" -Force
     if ($Zip) {
         $Stage = Join-Path (Resolve-Path .\dist) ([guid]::NewGuid().ToString())
         New-Item -ItemType Directory $Stage | Out-Null
         try {
-            Copy-Item .\target\release\nh-rs.exe, .\LICENSE, .\README.md $Stage
+            Copy-Item $Binary, .\LICENSE, .\README.md, .\README_EN.md $Stage
             [IO.File]::WriteAllText((Join-Path $Stage 'nh-rs-portable.txt'), "nh-rs portable v1`n")
             Compress-Archive -Path "$Stage\*" -DestinationPath "$Base.zip" -Force
         } finally {
@@ -31,7 +36,7 @@ try {
             if ($null -eq $MakeNSISCommand) { throw 'NSIS makensis.exe was not found. Install NSIS 3 first.' }
             $MakeNSIS = $MakeNSISCommand.Source
         }
-        & $MakeNSIS "/DAPP_VERSION=$Version" .\packaging\windows\nh-rs.nsis
+        & $MakeNSIS "/DAPP_VERSION=$Version" "/DARTIFACT_NAME=$Name" "/DBUILD_VARIANT=$Variant" .\packaging\windows\nh-rs.nsis
         if ($LASTEXITCODE -ne 0) { throw 'NSIS build failed' }
     }
     if ($Msi) {
@@ -52,8 +57,25 @@ try {
         $Rtf = '{\rtf1\ansi ' + ($License -replace '\r?\n', '\par ') + '}'
         Set-Content .\target\wix\license.rtf $Rtf -Encoding Ascii
         & $Wix build .\packaging\windows\nh-rs.wxs -arch x64 -ext $UI -culture ru-RU `
-            -d "AppVersion=$Version" -pdbtype none -o ".\dist\nh-rs-$Version-x64.msi"
+            -d "AppVersion=$Version" -d "AppBinary=$Binary" -pdbtype none -o ".\dist\$Name-$Version-x64.msi"
         if ($LASTEXITCODE -ne 0) { throw 'WiX build failed' }
+    }
+}
+
+Push-Location (Join-Path $PSScriptRoot '../..')
+try {
+    $MetaJson = cargo metadata --locked --no-deps --format-version 1
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot read Cargo metadata' }
+    $Meta = $MetaJson | ConvertFrom-Json
+    $Version = ($Meta.packages | Where-Object name -eq 'nh-rs').version
+    if (-not $Version) { throw 'Cannot read nh-rs version' }
+    New-Item -ItemType Directory -Force dist | Out-Null
+    $Variants = if ($Minimum -or $LocalWeb) {
+        if ($Minimum) { 'minimum' }
+        if ($LocalWeb) { 'local-web' }
+    } else { 'minimum', 'local-web' }
+    foreach ($Variant in $Variants) {
+        Build-Variant $Variant $Version
     }
     Get-ChildItem .\dist
 } finally {

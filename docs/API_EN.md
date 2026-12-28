@@ -116,6 +116,7 @@ Author names are resolved with `GET /tags/ids`; for cards with no resolved autho
 
 - Errors use a JSON object with an `error` string and optional `details` array; the body message is limited to 200 characters.
 - `ApiError::from_response` classifies responses: 400/422 become `BadResponse`, 401/403 `Unauthorized`, 429 `RateLimited` with `Retry-After` capped at 60 seconds, and 5xx `Http`. Invalid JSON in a successful response becomes `BadResponse`; network failures become `Network`.
+- Connection configuration and proxy authentication have separate errors (`Connection`, `ProxyAuth`). Response details are redacted for requests made with the API key.
 - `ApiError::user_message()` returns a UI-safe human-readable message without technical details (see §6 of `AGENTS.md`).
 - Client rate limiting uses a 120 requests / 60 seconds token bucket, matching the reference nhentaipy default. An empty bucket returns local `RateLimited` without a network request. For a server 429, the client waits for `Retry-After` once and retries when the delay is no more than five seconds; longer delays are shown with a **Retry** button. If `Retry-After` is absent, no retry is made.
 - Official server limits are not documented. The client-side limit does not guarantee that the service will never return 429.
@@ -123,4 +124,4 @@ Author names are resolved with `GET /tags/ids`; for cards with no resolved autho
 
 ## Testing without the live network
 
-Client integration tests (`src/api/client.rs`, wiremock) cover success, 401/403, 429 with and without `Retry-After`, timeouts, connection failures, malformed JSON, 400/422, envelope and bare-array parsing, request parameters, favorites, comments and profiles. Model schemas are additionally checked against recorded responses (`src/api/models.rs`). Actual 1.5.0 checks are listed in the [development log](PROGRESS_EN.md).
+Client integration tests (`src/api/client.rs`, wiremock) cover success, 401/403, 429 with and without `Retry-After`, timeouts, connection failures, malformed JSON, 400/422, envelope and bare-array parsing, request parameters, favorites, comments and profiles. Model schemas are additionally checked against recorded responses (`src/api/models.rs`). The 1.7.0 checks are listed in the [development log](PROGRESS_EN.md).

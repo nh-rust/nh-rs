@@ -40,14 +40,14 @@ use std::sync::Arc;
 
 use gpui::prelude::*;
 use gpui::*;
-use gpui_component::button::Button;
+use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_component::{Icon, IconName, h_flex, v_flex};
 
 use crate::api::models::{Gallery, PageInfo};
 use crate::images::{DecodedImage, ImageLoaderHandle};
-use crate::settings::{ReaderMode, Settings};
+use crate::settings::{ReaderMode, Settings, ThemeSetting};
 use crate::ui::settings::SaveNotice;
-use crate::ui::theme::current_palette;
+use crate::ui::theme::{Palette, current_palette};
 
 /// Страниц к предзагрузке за видимой областью (§8: по умолчанию 3).
 const PRELOAD_PAGES: usize = 3;
@@ -61,6 +61,45 @@ const LIST_OVERDRAW: Pixels = px(600.);
 
 /// Высота плейсхолдера, если размеры страницы неизвестны (px).
 const FALLBACK_PAGE_HEIGHT: Pixels = px(800.);
+
+/// Use the same neutral AMOLED colors for the reader controls in every theme.
+pub(crate) fn reading_palette() -> Palette {
+    Palette::selected(ThemeSetting::Amoled)
+}
+
+/// Apply the reading palette to a button without changing the window's theme.
+pub(crate) fn style_reading_button(button: Button, focus: bool, cx: &App) -> Button {
+    if !focus {
+        return button;
+    }
+    let palette = reading_palette();
+    button
+        .custom(
+            ButtonCustomVariant::new(cx)
+                .color(palette.border)
+                .foreground(palette.text)
+                .hover(palette.surface)
+                .active(palette.elevated),
+        )
+        .outline()
+}
+
+/// Keep the configured page tint, but leave the black margins untouched in reading focus.
+fn page_tint(image: Arc<RenderImage>, tint: Hsla, reading_focus: bool) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, (), window, _| {
+            let bounds = if reading_focus {
+                ObjectFit::Contain.get_bounds(bounds, image.size(0))
+            } else {
+                bounds
+            };
+            window.paint_quad(fill(bounds, tint.opacity(0.08)));
+        },
+    )
+    .absolute()
+    .inset_0()
+}
 
 /// Содержимое одной страницы списка: загруженное изображение, ошибка
 /// загрузки или плейсхолдер «загружается».
@@ -92,6 +131,7 @@ pub struct ReaderView {
     /// кнопок навигации.
     rtl: bool,
     page_tint_enabled: bool,
+    reading_focus: bool,
     save_notice: Option<SaveNotice>,
 }
 
@@ -138,6 +178,7 @@ impl ReaderView {
             mode,
             rtl,
             page_tint_enabled: crate::settings::Settings::load().page_tint_enabled,
+            reading_focus: false,
             save_notice: None,
         };
         view.setup_scroll_handler(cx);
@@ -165,6 +206,17 @@ impl ReaderView {
     /// Текущая страница (1-based) — для записи истории чтения при выходе.
     pub fn current_page(&self) -> usize {
         self.current_page
+    }
+
+    /// Whether the reader is dimming its controls and surrounding interface.
+    pub(crate) fn reading_focus(&self) -> bool {
+        self.reading_focus
+    }
+
+    /// Toggle reading focus without rebuilding the list or changing its position.
+    pub(crate) fn toggle_reading_focus(&mut self, cx: &mut Context<Self>) {
+        self.reading_focus = !self.reading_focus;
+        cx.notify();
     }
 
     /// Снимок для истории и быстрого возврата к чтению.
@@ -352,9 +404,15 @@ impl Render for ReaderView {
         let current = self.current_page;
         let list_state = self.list_state.clone();
         let weak = cx.weak_entity();
-        let palette = current_palette(cx);
         let mode = self.mode;
         let rtl = self.rtl;
+        let reading_focus = self.reading_focus;
+        let palette = if reading_focus {
+            reading_palette()
+        } else {
+            current_palette(cx)
+        };
+        let style_button = |button| style_reading_button(button, reading_focus, cx);
 
         let header = h_flex()
             .px_4()
@@ -373,7 +431,7 @@ impl Render for ReaderView {
                     .text_color(palette.text_secondary),
             )
             // Режим чтения (этап 8b): применяется сразу и сохраняется.
-            .child(
+            .child(style_button(
                 Button::new("reader-mode")
                     .label(tr_static(match mode {
                         ReaderMode::Continuous => "Режим: прокрутка",
@@ -386,16 +444,16 @@ impl Render for ReaderView {
                         };
                         this.set_mode(next, cx);
                     })),
-            )
+            ))
             // RTL (этап 8b): влияет только на порядок кнопок постраничного
             // режима (в прокрутке направление не проявляется).
-            .child(
+            .child(style_button(
                 Button::new("reader-rtl")
                     .label(tr_static(if rtl { "RTL: вкл" } else { "RTL: выкл" }))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.set_rtl(!this.rtl, cx);
                     })),
-            );
+            ));
 
         // Тело (этап 8b): прокрутка — виртуализированный список;
         // постранично — одна страница + кнопки навигации.
@@ -403,6 +461,7 @@ impl Render for ReaderView {
             div()
                 .px_4()
                 .py_2()
+                .text_color(palette.text_secondary)
                 .child(tr("У галереи нет доступных страниц."))
                 .into_any_element()
         } else {
@@ -441,9 +500,25 @@ impl Render for ReaderView {
 
         v_flex()
             .size_full()
-            .child(header.flex_shrink_0())
+            .when(reading_focus, |el| {
+                el.bg(palette.reader_bg).text_color(palette.text)
+            })
+            .child(
+                header
+                    .flex_shrink_0()
+                    .when(reading_focus, |el| el.bg(palette.elevated)),
+            )
             .when_some(self.save_notice, |el, notice| {
-                el.child(div().px_4().child(notice.render(cx)))
+                el.child(
+                    div()
+                        .px_4()
+                        .when(reading_focus, |el| el.bg(palette.elevated))
+                        .child(if reading_focus {
+                            notice.render_with_color(palette.text_secondary)
+                        } else {
+                            notice.render(cx)
+                        }),
+                )
             })
             .child(body)
     }
@@ -479,7 +554,7 @@ impl ReaderView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(highlight.opacity(0.55))
+                .when(!self.reading_focus, |el| el.bg(highlight.opacity(0.55)))
                 .cursor_pointer()
                 .role(Role::Button)
                 .aria_label(tr_static(if next {
@@ -487,24 +562,25 @@ impl ReaderView {
                 } else {
                     "Предыдущая страница"
                 }))
-                .hover(|el| el.bg(highlight))
-                .child(
-                    div()
-                        .size_8()
-                        .rounded_full()
-                        .bg(palette.accent)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(
-                            Icon::new(if right {
-                                IconName::ChevronRight
-                            } else {
-                                IconName::ChevronLeft
-                            })
-                            .text_color(palette.on_accent),
-                        ),
-                )
+                .when(!self.reading_focus, |el| {
+                    el.hover(|el| el.bg(highlight)).child(
+                        div()
+                            .size_8()
+                            .rounded_full()
+                            .bg(palette.accent)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                Icon::new(if right {
+                                    IconName::ChevronRight
+                                } else {
+                                    IconName::ChevronLeft
+                                })
+                                .text_color(palette.on_accent),
+                            ),
+                    )
+                })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if next {
                         this.go_next(cx);
@@ -524,13 +600,13 @@ impl ReaderView {
         if self.gallery.pages.get(ix).is_none() {
             return div().into_any_element();
         }
-        let palette = current_palette(cx);
+        let theme = current_palette(cx);
+        let focus = self.reading_focus;
+        let palette = if focus { reading_palette() } else { theme };
 
         if let Some(decoded) = self.pages.get(&ix).cloned() {
-            let tint = current_palette(cx).page_tint;
-            let tint_enabled = self.page_tint_enabled;
             return div()
-                .bg(current_palette(cx).reader_bg)
+                .bg(palette.reader_bg)
                 .size_full()
                 .flex()
                 .items_center()
@@ -545,8 +621,8 @@ impl ReaderView {
                                 .size_full()
                                 .object_fit(ObjectFit::Contain),
                         )
-                        .when(tint_enabled, |el| {
-                            el.child(div().absolute().inset_0().bg(tint.opacity(0.08)))
+                        .when(self.page_tint_enabled, |el| {
+                            el.child(page_tint(decoded.image.clone(), theme.page_tint, focus))
                         }),
                 )
                 .into_any_element();
@@ -561,10 +637,14 @@ impl ReaderView {
                 .child(
                     div()
                         .text_sm()
-                        .text_color(palette.error)
+                        .text_color(if focus {
+                            palette.text_secondary
+                        } else {
+                            palette.error
+                        })
                         .child(tr_static(message)),
                 )
-                .child(
+                .child(style_reading_button(
                     Button::new("reader-page-retry")
                         .label(tr("Повторить"))
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -572,7 +652,9 @@ impl ReaderView {
                             this.spawn_load(ix, cx);
                             cx.notify();
                         })),
-                )
+                    focus,
+                    cx,
+                ))
                 .into_any_element();
         }
         // Загружается: запустить загрузку текущей страницы (дедупликация
@@ -605,7 +687,14 @@ impl ReaderView {
         let next = Button::new("reader-next")
             .label(tr("Далее ›"))
             .on_click(cx.listener(|this, _, _, cx| this.go_next(cx)));
-        let mut bar = h_flex().justify_center().gap_2().px_4().py_2();
+        let prev = style_reading_button(prev, self.reading_focus, cx);
+        let next = style_reading_button(next, self.reading_focus, cx);
+        let mut bar = h_flex()
+            .justify_center()
+            .gap_2()
+            .px_4()
+            .py_2()
+            .when(self.reading_focus, |el| el.bg(reading_palette().elevated));
         if self.rtl {
             bar = bar.child(next).child(prev);
         } else {
@@ -624,7 +713,7 @@ fn render_page(
     weak: &WeakEntity<ReaderView>,
 ) -> AnyElement {
     let viewport_width = window.viewport_size().width;
-    let Some((height, content)) = weak
+    let Some((height, content, reading_focus, tint_enabled)) = weak
         .read_with(cx, |view, _| {
             let page = view.gallery.pages.get(ix)?;
             let height = placeholder_height(page, viewport_width);
@@ -635,7 +724,7 @@ fn render_page(
             } else {
                 PageContent::Loading
             };
-            Some((height, content))
+            Some((height, content, view.reading_focus, view.page_tint_enabled))
         })
         .ok()
         .flatten()
@@ -644,37 +733,36 @@ fn render_page(
         return div().into_any_element();
     };
 
+    let theme = current_palette(cx);
+    let palette = if reading_focus {
+        reading_palette()
+    } else {
+        theme
+    };
     match content {
-        PageContent::Image(decoded) => {
-            let tint_enabled = weak
-                .read_with(cx, |view, _| view.page_tint_enabled)
-                .unwrap_or(false);
-            div()
-                .h(height)
-                .w_full()
-                .bg(current_palette(cx).reader_bg)
-                .child(
-                    div()
-                        .relative()
-                        .size_full()
-                        .child(
-                            img(decoded.image.clone())
-                                .size_full()
-                                .object_fit(ObjectFit::Contain),
-                        )
-                        .when(tint_enabled, |el| {
-                            el.child(
-                                div()
-                                    .absolute()
-                                    .inset_0()
-                                    .bg(current_palette(cx).page_tint.opacity(0.08)),
-                            )
-                        }),
-                )
-                .into_any_element()
-        }
+        PageContent::Image(decoded) => div()
+            .h(height)
+            .w_full()
+            .bg(palette.reader_bg)
+            .child(
+                div()
+                    .relative()
+                    .size_full()
+                    .child(
+                        img(decoded.image.clone())
+                            .size_full()
+                            .object_fit(ObjectFit::Contain),
+                    )
+                    .when(tint_enabled, |el| {
+                        el.child(page_tint(
+                            decoded.image.clone(),
+                            theme.page_tint,
+                            reading_focus,
+                        ))
+                    }),
+            )
+            .into_any_element(),
         PageContent::Error(message) => {
-            let palette = current_palette(cx);
             let retry_weak = weak.clone();
             div()
                 .h(height)
@@ -686,10 +774,14 @@ fn render_page(
                 .child(
                     div()
                         .text_sm()
-                        .text_color(palette.error)
+                        .text_color(if reading_focus {
+                            palette.text_secondary
+                        } else {
+                            palette.error
+                        })
                         .child(tr_static(message)),
                 )
-                .child(
+                .child(style_reading_button(
                     Button::new(format!("reader-retry-{ix}"))
                         .label(tr("Повторить"))
                         .on_click(move |_event, _window, cx| {
@@ -701,7 +793,9 @@ fn render_page(
                                 })
                                 .ok();
                         }),
-                )
+                    reading_focus,
+                    cx,
+                ))
                 .into_any_element()
         }
         PageContent::Loading => {
@@ -709,7 +803,6 @@ fn render_page(
             // (дедупликация внутри `spawn_load`). Покрывает прыжки по
             // скроллбару и изменение размера окна.
             weak.update(cx, |view, cx| view.spawn_load(ix, cx)).ok();
-            let palette = current_palette(cx);
             div()
                 .h(height)
                 .w_full()
@@ -860,7 +953,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn available_page_edges_are_highlighted_in_every_theme(cx: &mut TestAppContext) {
+    fn reader_uses_theme_for_edges_and_amoled_for_focus(cx: &mut TestAppContext) {
         cx.update(gpui_component::init);
         let dir = test_cache_dir("page-edge-highlight");
         let loader = Arc::new(ImageLoader::for_tests(
@@ -875,7 +968,9 @@ mod tests {
                 .unwrap();
         }
         let (view, cx) = cx.add_window_view(move |_, cx| {
-            ReaderView::new(gallery, loader, 1, ReaderMode::Page, false, cx)
+            let mut reader = ReaderView::new(gallery, loader, 1, ReaderMode::Page, false, cx);
+            reader.page_tint_enabled = false;
+            reader
         });
 
         let themes = [
@@ -890,20 +985,29 @@ mod tests {
         let size = cx.update(|window, _| window.viewport_size());
         let center = point(size.width * 0.5, size.height * 0.5);
         let right_edge = point(size.width - px(8.), center.y);
-        let edge_backgrounds = |cx: &mut gpui::VisualTestContext| {
+        let backgrounds = |cx: &mut gpui::VisualTestContext| {
             cx.update(|window, app| {
                 let _ = window.draw(app);
                 window
                     .painted_quads()
                     .into_iter()
                     .map(|quad| quad.background)
-                    .filter(|bg| bg.as_solid().is_none())
                     .collect::<Vec<_>>()
             })
         };
+        let edge_backgrounds = |cx: &mut gpui::VisualTestContext| {
+            backgrounds(cx)
+                .into_iter()
+                .filter(|bg| bg.as_solid().is_none())
+                .collect::<Vec<_>>()
+        };
+        let mut focus_backgrounds = None;
         for theme in themes {
             let palette = Palette::selected(theme);
-            cx.update(|_, app| set_palette(palette, app));
+            cx.update(|_, app| {
+                gpui_component::Theme::change(crate::theme_mode(theme), None, app);
+                set_palette(palette, app);
+            });
             let highlight = linear_gradient(
                 270.,
                 linear_color_stop(palette.accent.opacity(0.44), 0.),
@@ -913,13 +1017,48 @@ mod tests {
             assert_eq!(edge_backgrounds(cx), [highlight.opacity(0.55)], "{theme:?}");
             cx.simulate_mouse_move(right_edge, None, Modifiers::default());
             assert_eq!(edge_backgrounds(cx), [highlight], "{theme:?}");
+
+            view.update(cx, |view, cx| view.toggle_reading_focus(cx));
+            let actual = backgrounds(cx);
+            let amoled = Palette::selected(ThemeSetting::Amoled);
+            assert!(actual.contains(&amoled.reader_bg.into()), "{theme:?}");
+            assert!(actual.contains(&amoled.elevated.into()), "{theme:?}");
+            assert!(actual.iter().all(|bg| bg.as_solid().is_some()), "{theme:?}");
+            assert_eq!(
+                focus_backgrounds.get_or_insert_with(|| actual.clone()),
+                &actual,
+                "{theme:?}"
+            );
+
+            view.update(cx, |view, cx| view.toggle_reading_focus(cx));
+            assert_eq!(edge_backgrounds(cx), [highlight], "{theme:?}");
         }
+
+        view.update(cx, |view, cx| view.toggle_reading_focus(cx));
+        assert!(edge_backgrounds(cx).is_empty());
+        cx.simulate_click(right_edge, Modifiers::default());
+        assert_eq!(cx.update(|_, app| view.read(app).current_page()), 2);
+        view.update(cx, |view, cx| view.toggle_reading_focus(cx));
+        assert_eq!(cx.update(|_, app| view.read(app).current_page()), 2);
+        assert_eq!(edge_backgrounds(cx).len(), 1);
 
         view.update(cx, |view, cx| {
             view.mode = ReaderMode::Continuous;
             cx.notify();
         });
         assert!(edge_backgrounds(cx).is_empty());
+
+        view.update(cx, |view, cx| view.toggle_reading_focus(cx));
+        let amoled = Palette::selected(ThemeSetting::Amoled);
+        let focus_backgrounds = backgrounds(cx);
+        assert!(focus_backgrounds.contains(&amoled.reader_bg.into()));
+        for theme in [ThemeSetting::Light, ThemeSetting::Sakura] {
+            cx.update(|_, app| {
+                gpui_component::Theme::change(crate::theme_mode(theme), None, app);
+                set_palette(Palette::selected(theme), app);
+            });
+            assert_eq!(backgrounds(cx), focus_backgrounds, "{theme:?}");
+        }
         std::fs::remove_dir_all(&dir).ok();
     }
 

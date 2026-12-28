@@ -1,4 +1,4 @@
-# Clean nh-rs build before and after optimization
+# Clean nh-rs 1.2.0 build before and after optimization
 
 > English translation of [BUILD_BENCHMARK.md](BUILD_BENCHMARK.md). This document is AI-assisted and may contain errors.
 

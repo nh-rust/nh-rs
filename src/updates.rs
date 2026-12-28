@@ -15,18 +15,42 @@ pub(crate) use portable::{InstallMessage, InstallPlan, install};
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 const LATEST: &str = "https://api.github.com/repos/nh-rust/nh-rs/releases/latest";
 
+/// Release variant; the installed variant is determined at compile time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BuildVariant {
+    Minimum,
+    LocalWeb,
+}
+
+impl BuildVariant {
+    pub(crate) const INSTALLED: Self = if cfg!(feature = "local-web") {
+        Self::LocalWeb
+    } else {
+        Self::Minimum
+    };
+
+    fn artifact_prefix(self) -> &'static str {
+        match self {
+            Self::Minimum => "nh-rs",
+            Self::LocalWeb => "nh-rs-local-web",
+        }
+    }
+}
+
 /// Результат проверки. Отсутствие публичного релиза не подтверждает актуальность.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Update {
     Current,
     Available {
         version: Version,
+        variant: BuildVariant,
         install: Option<Box<InstallPlan>>,
     },
     NotFound,
     Limited,
     Invalid,
     Unavailable,
+    LocalWebUnavailable,
 }
 
 #[derive(Deserialize)]
@@ -36,27 +60,31 @@ struct Release {
     assets: Vec<portable::Asset>,
 }
 
-fn compare(current: &str, tag: &str) -> Update {
+fn compare(current: &str, tag: &str, installed: BuildVariant, target: BuildVariant) -> Update {
     let tag = tag.strip_prefix('v').unwrap_or(tag);
     let (Ok(local), Ok(remote)) = (Version::parse(current), Version::parse(tag)) else {
         return Update::Invalid;
     };
-    if remote.pre.is_empty() && remote.cmp_precedence(&local).is_gt() {
+    let order = remote.cmp_precedence(&local);
+    if remote.pre.is_empty() && (order.is_gt() || (order.is_eq() && installed != target)) {
         Update::Available {
             version: remote,
+            variant: target,
             install: None,
         }
+    } else if installed != target {
+        Update::LocalWebUnavailable
     } else {
         Update::Current
     }
 }
 
 /// Запрашивает только метаданные выпуска, без учётных данных сервиса манги.
-pub(crate) async fn check(network: crate::network::Network) -> Update {
-    check_at(LATEST, network).await
+pub(crate) async fn check(network: crate::network::Network, target: BuildVariant) -> Update {
+    check_at(LATEST, network, target).await
 }
 
-async fn check_at(url: &str, network: crate::network::Network) -> Update {
+async fn check_at(url: &str, network: crate::network::Network, target: BuildVariant) -> Update {
     let Ok(builder) = network.builder() else {
         return Update::Unavailable;
     };
@@ -73,14 +101,30 @@ async fn check_at(url: &str, network: crate::network::Network) -> Update {
     };
     match response.status() {
         StatusCode::OK => match response.json::<Release>().await {
-            Ok(release) => match compare(VERSION, &release.tag_name) {
-                Update::Available { version, .. } => {
-                    let install = InstallPlan::detect(&version, &release.tag_name, release.assets)
+            Ok(release) => {
+                match compare(VERSION, &release.tag_name, BuildVariant::INSTALLED, target) {
+                    Update::Available { version, .. } => {
+                        if target == BuildVariant::LocalWeb
+                            && !portable::has_local_web_asset(&version, &release.assets)
+                        {
+                            return Update::LocalWebUnavailable;
+                        }
+                        let install = InstallPlan::detect(
+                            &version,
+                            &release.tag_name,
+                            &release.assets,
+                            target,
+                        )
                         .map(Box::new);
-                    Update::Available { version, install }
+                        Update::Available {
+                            version,
+                            variant: target,
+                            install,
+                        }
+                    }
+                    other => other,
                 }
-                other => other,
-            },
+            }
             Err(_) => Update::Invalid,
         },
         StatusCode::NOT_FOUND => Update::NotFound,
@@ -107,6 +151,8 @@ mod tests {
 
     #[test]
     fn stable_versions_use_numeric_precedence() {
+        let compare =
+            |current, tag| compare(current, tag, BuildVariant::Minimum, BuildVariant::Minimum);
         assert!(matches!(
             compare("1.9.0", "v1.10.0"),
             Update::Available { .. }
@@ -117,14 +163,37 @@ mod tests {
         assert_eq!(compare("1.0.0", "latest"), Update::Invalid);
     }
 
+    #[test]
+    fn switching_to_local_web_accepts_the_same_version_but_never_a_downgrade() {
+        let compare = |tag| compare("2.0.0", tag, BuildVariant::Minimum, BuildVariant::LocalWeb);
+        for tag in ["v2.0.0", "v2.0.1"] {
+            assert!(matches!(
+                compare(tag),
+                Update::Available {
+                    variant: BuildVariant::LocalWeb,
+                    ..
+                }
+            ));
+        }
+        for tag in ["v1.9.0", "v2.1.0-beta.1"] {
+            assert_eq!(compare(tag), Update::LocalWebUnavailable);
+        }
+    }
+
     #[tokio::test]
     async fn public_check_distinguishes_release_from_missing_or_failed_response() {
         let server = MockServer::start().await;
+        let portable_name = if cfg!(windows) {
+            "nh-rs-local-web-99.0.0-windows-x64.zip"
+        } else {
+            "nh-rs-local-web-99.0.0-linux-x86_64.zip"
+        };
         for (code, expected) in [
             (
                 200,
                 Update::Available {
                     version: Version::new(99, 0, 0),
+                    variant: BuildVariant::INSTALLED,
                     install: None,
                 },
             ),
@@ -137,7 +206,11 @@ mod tests {
                 .and(path(&endpoint))
                 .respond_with(
                     ResponseTemplate::new(code)
-                        .set_body_json(serde_json::json!({"tag_name":"v99.0.0"})),
+                        .set_body_json(serde_json::json!({"tag_name":"v99.0.0", "assets": [{
+                            "name": portable_name,
+                            "browser_download_url": format!("{}/releases/download/v99.0.0/{portable_name}", env!("CARGO_PKG_REPOSITORY")),
+                            "size": 100,
+                        }]})),
                 )
                 .expect(1)
                 .mount(&server)
@@ -145,7 +218,8 @@ mod tests {
             assert_eq!(
                 check_at(
                     &format!("{}{endpoint}", server.uri()),
-                    crate::network::Network::for_tests(Duration::from_secs(12))
+                    crate::network::Network::for_tests(Duration::from_secs(12)),
+                    BuildVariant::INSTALLED,
                 )
                 .await,
                 expected

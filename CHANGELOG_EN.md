@@ -13,6 +13,24 @@ All notable project changes are documented here. The format is based on [Keep a 
 - Builds with `local-web` have a Local access section with a responsive mobile interface for catalog, search, gallery details, reading and shared bookmarks, history, theme and language. Ordinary builds exclude the module.
 - Pair with a one-time link or QR code valid for two minutes. The HTTP server is reachable only on the selected private IPv4 subnet; Settings warn about unencrypted traffic and let you revoke all sessions in one action.
 - Browser writes require an authorized session and CSRF protection. The API key and proxy password stay on the PC.
+- Web gallery pages automatically load nhentai comments with pagination below the gallery details.
+- The Linux and Windows release scripts build both the standard and `local-web` editions. On the About page, you can switch to the edition with local access.
+
+### Changed
+
+- The Linux and Windows install scripts ask for an edition before the format; Enter selects `local-web`. Installed filenames stay the same. When both user Flatpak branches are installed, the uninstall script lets you choose which one to remove.
+- In-app updates keep the installed edition and support standalone release BIN/EXE files. Older builds without the web server update to the standard edition. Local access is visible but disabled in standard-edition Settings.
+- The web catalog, search, bookmarks and history show at most two cards per row. Cards mirror the desktop catalog with uncropped covers, titles, artists, page counts and a heart for shared bookmarks.
+- The web header includes the app logo. Gallery details show the cover below the title and collapsible page previews. If a card thumbnail fails to load, the app tries the cover or first page.
+- The browser tab shows the nh-rs icon and mirrors the desktop title format: the current section, gallery title or “Page N of M.”
+- The web reader puts its mode switch, page number and jump control in a bottom bar. In single-page mode, tapping either edge turns pages and respects RTL.
+- Page turns and jumps align the top of the image just below the header. Return links span the content width, and gallery details use even padding.
+- The cover on a gallery's details page matches the width of the panel below it. Tapping it opens the reader at page 1.
+- Pages fill the full screen width without cropping in both web reader modes.
+- The web Appearance section is now Settings and includes a reader mode selector. The browser remembers the choice.
+- Reading focus uses a black AMOLED palette and muted white text in both readers, regardless of the selected theme. The image and reading position stay unchanged.
+- Web gallery details put local bookmarks, nhentai favorites and previews in one toolbar. The preview button fills the remaining width. The desktop buttons use the sidebar icons. Both versions show category and language separately and use the same tag order.
+- Changing the language refreshes the open web screen and preserves the current reader page and search draft. The disabled Local access entry is translated in the standard edition too. ZIP archives and Windows installers include the English README.
 
 ## [1.6.0] - 2026-12-28
 

@@ -10,7 +10,7 @@ use gpui_component::{Disableable as _, Icon, IconName, h_flex, v_flex};
 use super::SettingsView;
 use crate::settings::LanguageSetting;
 use crate::ui::theme::current_palette;
-use crate::updates::{self, InstallMessage, InstallPlan, Update, VERSION};
+use crate::updates::{self, BuildVariant, InstallMessage, InstallPlan, Update, VERSION};
 
 const TELEGRAM: &str = "https://t.me/uly_lehanef";
 const TELEGRAM_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path d="M2 10.5 20.6 3Q23 2 22.5 4.6L19.6 20Q19.3 22 17.4 20.8L11 16.1Q10 15.4 11.2 14.3L18 7.6Q18.8 6.7 17.6 7.4L8 13.6Q7 14.2 5.8 13.8L2 12.5Q-.4 11.7 2 10.5Z"/></svg>"#;
@@ -32,7 +32,7 @@ fn notes(language: LanguageSetting) -> impl Iterator<Item = &'static str> {
 }
 
 impl SettingsView {
-    fn check_version(&mut self, cx: &mut Context<Self>) {
+    fn check_version(&mut self, variant: BuildVariant, cx: &mut Context<Self>) {
         if self.checking.is_some()
             || self.installing.is_some()
             || matches!(self.install_result, Some(Ok(())))
@@ -45,6 +45,7 @@ impl SettingsView {
             .background_executor()
             .spawn(async_compat::Compat::new(updates::check(
                 self.network.clone(),
+                variant,
             )));
         self.checking = Some(cx.spawn(async move |this, cx| {
             let result = request.await;
@@ -86,11 +87,20 @@ impl SettingsView {
         let palette = current_palette(cx);
         let (text, color) = match result {
             Update::Current => (tr("Обновлений нет."), palette.success),
-            Update::Available { version, .. } => (
-                tr_format!(
-                    "Доступна версия {version}.",
-                    "Version {version} is available."
-                ),
+            Update::Available {
+                version, variant, ..
+            } => (
+                if *variant == BuildVariant::LocalWeb {
+                    tr_format!(
+                        "Доступна версия {version} с поддержкой local-web.",
+                        "Version {version} with local-web is available."
+                    )
+                } else {
+                    tr_format!(
+                        "Доступна версия {version}.",
+                        "Version {version} is available."
+                    )
+                },
                 palette.success,
             ),
             Update::NotFound => (
@@ -109,23 +119,40 @@ impl SettingsView {
                 tr("Не удалось связаться с GitHub. Повторите проверку позже."),
                 palette.error,
             ),
+            Update::LocalWebUnavailable => (
+                tr("В последнем релизе нет подходящей сборки с поддержкой local-web."),
+                palette.text_secondary,
+            ),
         };
         h_flex()
             .w_full()
             .flex_wrap()
             .gap_2()
             .child(div().min_w_0().text_sm().text_color(color).child(text))
-            .when(matches!(result, Update::Available { .. }), |row| {
-                row.child(
-                    Button::new("open-release")
-                        .link()
-                        .icon(IconName::ExternalLink)
-                        .label(tr("Открыть релиз"))
-                        .on_click(|_, _, cx| {
-                            cx.open_url(concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest"))
-                        }),
-                )
-            })
+            .when_some(
+                match result {
+                    Update::Available { variant, .. } => Some(*variant),
+                    _ => None,
+                },
+                |row, variant| {
+                    row.child(
+                        Button::new("open-release")
+                            .link()
+                            .icon(IconName::ExternalLink)
+                            .label(tr_static(if variant == BuildVariant::LocalWeb {
+                                "Открыть релиз (файлы local-web)"
+                            } else {
+                                "Открыть релиз"
+                            }))
+                            .on_click(|_, _, cx| {
+                                cx.open_url(concat!(
+                                    env!("CARGO_PKG_REPOSITORY"),
+                                    "/releases/latest"
+                                ))
+                            }),
+                    )
+                },
+            )
             .when_some(
                 match result {
                     Update::Available { install, .. } => install.clone(),
@@ -139,6 +166,15 @@ impl SettingsView {
                             .primary()
                             .label(tr_static(if installing {
                                 "Загрузка и установка…"
+                            } else if matches!(
+                                result,
+                                Update::Available {
+                                    variant: BuildVariant::LocalWeb,
+                                    ..
+                                }
+                            ) && BuildVariant::INSTALLED == BuildVariant::Minimum
+                            {
+                                "Установить версию с поддержкой local-web"
                             } else {
                                 "Установить обновление"
                             }))
@@ -227,7 +263,9 @@ impl SettingsView {
             } else {
                 "Проверить обновления"
             }))
-            .on_click(cx.listener(|this, _, _, cx| this.check_version(cx)));
+            .on_click(
+                cx.listener(|this, _, _, cx| this.check_version(BuildVariant::INSTALLED, cx)),
+            );
         let links = h_flex()
             .w_full()
             .flex_wrap()
@@ -249,6 +287,12 @@ impl SettingsView {
             .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(tr("О приложении")))
             .child(h_flex().w_full().flex_wrap().gap_2().justify_between()
                 .child(version).child(check))
+            .when(BuildVariant::INSTALLED == BuildVariant::Minimum, |el| el.child(
+                Button::new("check-local-web")
+                    .label(tr("Перейти на версию с поддержкой local-web"))
+                    .disabled(busy || self.installing.is_some() || matches!(self.install_result, Some(Ok(()))))
+                    .on_click(cx.listener(|this, _, _, cx| this.check_version(BuildVariant::LocalWeb, cx)))
+            ))
             .when_some(self.update.as_ref(), |el, result| el.child(self.update_notice(result, cx)))
             .when_some(self.install_result.as_ref(), |el, result| {
                 let (text, color) = match result {

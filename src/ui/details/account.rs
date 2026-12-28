@@ -96,6 +96,14 @@ impl GalleryAccount {
             .gap_1()
             .child(
                 Button::new("account-favorite")
+                    .icon(crate::ui::shelf::icon(
+                        if self.favorite == Some(true) {
+                            crate::ui::shelf::FILLED
+                        } else {
+                            crate::ui::shelf::HEART
+                        },
+                        cx,
+                    ))
                     .label(tr_static(label))
                     .disabled(self.favorite_task.is_some())
                     .on_click(move |_, _, cx| {

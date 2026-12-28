@@ -1,6 +1,6 @@
 //! Same-origin routes. The service only sees typed IDs, queries and image paths.
 
-use std::{net::IpAddr, sync::Arc, time::Duration};
+use std::{collections::HashSet, net::IpAddr, sync::Arc, time::Duration};
 
 use axum::{
     Json, Router,
@@ -17,11 +17,11 @@ use tokio::sync::{mpsc, oneshot};
 use zeroize::Zeroizing;
 
 use super::{
-    Appearance, AppearanceWrite, UiEvent,
+    Appearance, AppearanceWrite, CommentsRequest, FavoriteRequest, UiEvent,
     auth::{Access, Auth, Denied},
 };
 use crate::{
-    api::{ApiError, ApiHandle, Gallery},
+    api::{ApiError, ApiHandle, Gallery, GalleryListItem, Tag, TagType},
     images::ImageLoaderHandle,
     settings::{LanguageSetting, ReaderMode, Settings, ThemeSetting},
     store::{self, HistoryEntry},
@@ -37,6 +37,7 @@ pub(super) struct Web {
     ui: mpsc::Sender<UiEvent>,
     // Only keep a small number of gallery details to avoid refetching on every progress update.
     galleries: moka::sync::Cache<u64, Arc<Gallery>>,
+    artist_names: moka::sync::Cache<u64, Option<String>>,
 }
 
 impl Web {
@@ -56,6 +57,10 @@ impl Web {
             ui,
             galleries: moka::sync::Cache::builder()
                 .max_capacity(32)
+                .time_to_live(Duration::from_secs(300))
+                .build(),
+            artist_names: moka::sync::Cache::builder()
+                .max_capacity(4096)
                 .time_to_live(Duration::from_secs(300))
                 .build(),
         }
@@ -80,6 +85,30 @@ impl Web {
         self.galleries.insert(id, gallery.clone());
         Ok(gallery)
     }
+
+    async fn load_card_artists(&self, items: &[GalleryListItem]) {
+        let mut ids = items
+            .iter()
+            .flat_map(|item| item.tag_ids.iter().copied())
+            .filter(|id| !self.artist_names.contains_key(id))
+            .collect::<Vec<_>>();
+        ids.sort_unstable();
+        ids.dedup();
+
+        // Authors are optional: a slow or failed tag lookup must not hide the catalog.
+        let _ = tokio::time::timeout(Duration::from_secs(2), async {
+            for batch in ids.chunks(100) {
+                let Ok(tags) = self.api.tags_by_ids(batch).await else {
+                    break;
+                };
+                for tag in tags {
+                    let name = (tag.is_artist() && !tag.name.trim().is_empty()).then_some(tag.name);
+                    self.artist_names.insert(tag.id, name);
+                }
+            }
+        })
+        .await;
+    }
 }
 
 pub(super) fn router(web: Arc<Web>) -> Router {
@@ -96,15 +125,28 @@ pub(super) fn router(web: Arc<Web>) -> Router {
             "/app.js",
             get(async || asset("text/javascript; charset=utf-8", include_str!("web/app.js"))),
         )
+        .route(
+            "/logo.png",
+            get(async || {
+                (
+                    [(header::CONTENT_TYPE, "image/png")],
+                    &include_bytes!("../../assets/logo.png")[..],
+                )
+            }),
+        )
         .route("/api/pair", post(pair))
         .route("/api/session", get(session))
         .route("/api/appearance", put(appearance))
         .route("/api/catalog", get(catalog))
         .route("/api/gallery/{id}", get(gallery))
+        .route("/api/gallery/{id}/comments", get(comments))
         .route("/api/preview/{media}/{file}", get(preview))
+        .route("/api/cover/{id}", get(gallery_cover))
+        .route("/api/page-preview/{id}/{page}", get(page_preview))
         .route("/api/page/{id}/{page}", get(page))
         .route("/api/bookmarks", get(bookmarks))
         .route("/api/bookmarks/{id}", put(bookmark))
+        .route("/api/favorites/{id}", get(favorite).put(set_favorite))
         .route("/api/history", get(history))
         .route("/api/history/{id}", put(progress))
         .fallback(async || Failure::NotFound)
@@ -174,6 +216,7 @@ fn check(web: &Web, request: &Request) -> Result<Option<Access>, Failure> {
         Method::PUT => {
             path == "/api/appearance"
                 || path.starts_with("/api/bookmarks/")
+                || path.starts_with("/api/favorites/")
                 || path.starts_with("/api/history/")
         }
         _ => read,
@@ -259,7 +302,7 @@ struct Preferences {
     theme: ThemeSetting,
     language: LanguageSetting,
     locale: &'static str,
-    colors: [String; 11],
+    colors: [String; 12],
     light: bool,
     scale: u32,
     reader_mode: ReaderMode,
@@ -287,6 +330,7 @@ fn preferences(settings: Settings) -> Preferences {
         palette.reader_bg,
         palette.page_tint,
         palette.error,
+        palette.accent_hover,
     ];
     Preferences {
         theme: settings.theme,
@@ -360,8 +404,25 @@ struct Card {
     title: String,
     cover: Option<String>,
     pages: u32,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    artists: Vec<String>,
+    bookmarked: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     last_page: Option<usize>,
+}
+
+fn bookmark_ids() -> HashSet<u64> {
+    store::load_bookmarks()
+        .into_iter()
+        .map(|entry| entry.id)
+        .collect()
+}
+
+fn artist_names(tags: Vec<Tag>) -> Vec<String> {
+    tags.into_iter()
+        .filter(|tag| tag.is_artist() && !tag.name.trim().is_empty())
+        .map(|tag| tag.name)
+        .collect()
 }
 
 async fn catalog(
@@ -373,19 +434,31 @@ async fn catalog(
     if page == 0 || q.len() > 400 {
         return Err(Failure::Invalid);
     }
-    let filters = disk(|| Settings::load().filters).await?;
+    let (filters, bookmarked) = disk(|| (Settings::load().filters, bookmark_ids())).await?;
     let list = RequestPlan::catalog(q, None, &filters)
         .request(&web.api, page, 25)
         .await?;
+    web.load_card_artists(&list.result).await;
     let cards = list
         .result
         .into_iter()
-        .map(|item| Card {
-            id: item.id,
-            title: item.display_title().to_owned(),
-            cover: item.thumbnail.as_deref().and_then(cover_url),
-            pages: item.num_pages,
-            last_page: None,
+        .map(|item| {
+            let mut seen = HashSet::new();
+            let artists = item
+                .tag_ids
+                .iter()
+                .filter(|id| seen.insert(**id))
+                .filter_map(|id| web.artist_names.get(id).flatten())
+                .collect();
+            Card {
+                id: item.id,
+                title: item.display_title().to_owned(),
+                cover: item.thumbnail.as_deref().and_then(cover_url),
+                pages: item.num_pages,
+                artists,
+                bookmarked: bookmarked.contains(&item.id),
+                last_page: None,
+            }
         })
         .collect::<Vec<_>>();
     Ok(Json(serde_json::json!({ "cards": cards, "page": page, "pages": list.num_pages.unwrap_or(page) })).into_response())
@@ -395,24 +468,26 @@ async fn gallery(State(web): State<Arc<Web>>, Path(id): Path<u64>) -> Result<Res
     let gallery = web.gallery(id).await?;
     let (bookmarked, last_page) =
         disk(move || (store::is_bookmarked(id), store::last_page_for(id))).await?;
-    let tags = gallery
-        .tags
+    let tags = TagType::GALLERY_ORDER
         .iter()
-        .map(|tag| serde_json::json!({ "kind": tag.tag_type, "name": tag.name }))
+        .filter_map(|kind| {
+            let kind = kind.as_str();
+            let names = gallery
+                .tags
+                .iter()
+                .filter(|tag| tag.tag_type == kind && !tag.name.trim().is_empty())
+                .map(|tag| tag.name.as_str())
+                .collect::<Vec<_>>();
+            (!names.is_empty()).then(|| serde_json::json!({ "kind": kind, "names": names }))
+        })
         .collect::<Vec<_>>();
     let pages = gallery
         .pages
         .iter()
         .map(|page| [page.width, page.height])
         .collect::<Vec<_>>();
-    let cover = gallery
-        .cover
-        .as_ref()
-        .map(|image| image.path.as_str())
-        .or_else(|| gallery.preview_path())
-        .and_then(cover_url);
     Ok(Json(
-        serde_json::json!({ "id": id, "title": gallery.display_title(), "cover": cover,
+        serde_json::json!({ "id": id, "title": gallery.display_title(), "cover": format!("/api/cover/{id}"),
         "pages": pages, "tags": tags, "bookmarked": bookmarked, "last_page": last_page }),
     )
     .into_response())
@@ -428,6 +503,8 @@ async fn bookmarks() -> Result<Json<Vec<Card>>, Failure> {
                     title: entry.title,
                     cover: entry.thumbnail.as_deref().and_then(cover_url),
                     pages: entry.num_pages,
+                    artists: artist_names(entry.tags.unwrap_or(entry.artists)),
+                    bookmarked: true,
                     last_page: None,
                 })
                 .collect()
@@ -439,6 +516,7 @@ async fn bookmarks() -> Result<Json<Vec<Card>>, Failure> {
 async fn history() -> Result<Json<Vec<Card>>, Failure> {
     Ok(Json(
         disk(|| {
+            let bookmarked = bookmark_ids();
             store::load_history()
                 .into_iter()
                 .map(|entry| Card {
@@ -446,6 +524,8 @@ async fn history() -> Result<Json<Vec<Card>>, Failure> {
                     title: entry.title,
                     cover: entry.thumbnail.as_deref().and_then(cover_url),
                     pages: entry.num_pages,
+                    artists: artist_names(entry.tags.unwrap_or(entry.artists)),
+                    bookmarked: bookmarked.contains(&entry.id),
                     last_page: Some(entry.last_page),
                 })
                 .collect()
@@ -456,7 +536,7 @@ async fn history() -> Result<Json<Vec<Card>>, Failure> {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Bookmark {
+struct SavedChange {
     saved: bool,
 }
 
@@ -464,7 +544,7 @@ async fn bookmark(
     State(web): State<Arc<Web>>,
     axum::Extension(access): axum::Extension<Access>,
     Path(id): Path<u64>,
-    Json(change): Json<Bookmark>,
+    Json(change): Json<SavedChange>,
 ) -> Result<StatusCode, Failure> {
     let saved = if change.saved {
         Some(web.gallery(id).await?)
@@ -481,6 +561,107 @@ async fn bookmark(
     .await??;
     let _ = web.ui.send(UiEvent::Bookmarks).await;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn favorite(
+    State(web): State<Arc<Web>>,
+    axum::Extension(access): axum::Extension<Access>,
+    Path(id): Path<u64>,
+) -> Result<Response, Failure> {
+    request_favorite(&web, access, id, None).await
+}
+
+async fn set_favorite(
+    State(web): State<Arc<Web>>,
+    axum::Extension(access): axum::Extension<Access>,
+    Path(id): Path<u64>,
+    Json(change): Json<SavedChange>,
+) -> Result<Response, Failure> {
+    request_favorite(&web, access, id, Some(change.saved)).await
+}
+
+async fn request_favorite(
+    web: &Web,
+    access: Access,
+    id: u64,
+    saved: Option<bool>,
+) -> Result<Response, Failure> {
+    if id == 0 {
+        return Err(Failure::NotFound);
+    }
+    let (reply, result) = oneshot::channel();
+    web.ui
+        .send(UiEvent::Favorite(FavoriteRequest {
+            auth: web.auth.clone(),
+            access,
+            id,
+            saved,
+            reply,
+        }))
+        .await
+        .map_err(|_| Failure::Unavailable)?;
+    let favorite = result.await.map_err(|_| Failure::Unavailable)??;
+    Ok(Json(favorite.map(|state| state.favorited)).into_response())
+}
+
+#[derive(Deserialize)]
+struct CommentsQuery {
+    page: Option<u32>,
+}
+
+#[derive(Serialize)]
+struct CommentRow {
+    author: String,
+    body: String,
+    post_date: i64,
+}
+
+#[derive(Serialize)]
+struct CommentsPage {
+    comments: Vec<CommentRow>,
+    pages: u32,
+}
+
+async fn comments(
+    State(web): State<Arc<Web>>,
+    axum::Extension(access): axum::Extension<Access>,
+    Path(id): Path<u64>,
+    Query(query): Query<CommentsQuery>,
+) -> Result<Json<Option<CommentsPage>>, Failure> {
+    let page = query.page.unwrap_or(1);
+    if id == 0 || page == 0 {
+        return Err(Failure::Invalid);
+    }
+    let (reply, result) = oneshot::channel();
+    web.ui
+        .send(UiEvent::Comments(CommentsRequest {
+            auth: web.auth.clone(),
+            access,
+            id,
+            page,
+            reply,
+        }))
+        .await
+        .map_err(|_| Failure::Unavailable)?;
+    let result = result.await;
+    if !web.auth.is_authorized(access) {
+        return Err(Failure::Unauthorized);
+    }
+    let page = result
+        .map_err(|_| Failure::Unavailable)??
+        .map(|response| CommentsPage {
+            comments: response
+                .result
+                .into_iter()
+                .map(|comment| CommentRow {
+                    author: comment.poster.username,
+                    body: comment.body,
+                    post_date: comment.post_date,
+                })
+                .collect(),
+            pages: response.num_pages.unwrap_or(page).max(1),
+        });
+    Ok(Json(page))
 }
 
 #[derive(Deserialize)]
@@ -522,22 +703,37 @@ async fn progress(
 }
 
 fn cover_url(path: &str) -> Option<String> {
-    let (media, file) = path.strip_prefix("galleries/")?.split_once('/')?;
-    valid_image_path(media, file, true).then(|| format!("/api/preview/{media}/{file}"))
+    let (media, file) = image_parts(path)?;
+    valid_image_path(media, file, ImageKind::Cover).then(|| format!("/api/preview/{media}/{file}"))
 }
 
-fn valid_image_path(media: &str, file: &str, cover: bool) -> bool {
+fn image_parts(path: &str) -> Option<(&str, &str)> {
+    path.trim_start_matches('/')
+        .strip_prefix("galleries/")?
+        .split_once('/')
+}
+
+#[derive(Clone, Copy)]
+enum ImageKind {
+    Cover,
+    Thumbnail,
+    Page,
+}
+
+fn valid_image_path(media: &str, file: &str, kind: ImageKind) -> bool {
     let Some((name, ext)) = file.split_once('.') else {
         return false;
     };
     let digits =
         |value: &str| (1..=24).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_digit());
     digits(media)
-        && matches!(ext, "jpg" | "jpeg" | "png" | "gif" | "webp")
-        && if cover {
-            matches!(name, "thumb" | "cover")
-        } else {
-            digits(name)
+        && ["jpg", "jpeg", "png", "gif", "webp"]
+            .iter()
+            .any(|format| ext.eq_ignore_ascii_case(format))
+        && match kind {
+            ImageKind::Cover => matches!(name, "thumb" | "cover"),
+            ImageKind::Thumbnail => digits(name.strip_suffix('t').unwrap_or(name)),
+            ImageKind::Page => digits(name),
         }
 }
 
@@ -545,15 +741,56 @@ async fn preview(
     State(web): State<Arc<Web>>,
     Path((media, file)): Path<(String, String)>,
 ) -> Result<Response, Failure> {
-    if !valid_image_path(&media, &file, true) {
-        return Err(Failure::NotFound);
+    gallery_image(&web, &format!("galleries/{media}/{file}"), ImageKind::Cover).await
+}
+
+async fn gallery_cover(
+    State(web): State<Arc<Web>>,
+    Path(id): Path<u64>,
+) -> Result<Response, Failure> {
+    let gallery = web.gallery(id).await?;
+    if let Some(image) = local_thumbnail(&web, id, 0).await? {
+        return Ok(image);
     }
-    let bytes = web
-        .images
-        .load_raw_preview(&format!("galleries/{media}/{file}"))
-        .await
-        .map_err(|_| Failure::Upstream)?;
-    render_image(bytes)
+    let mut last_error = Failure::NotFound;
+    for image in [&gallery.cover, &gallery.thumbnail].into_iter().flatten() {
+        match gallery_image(&web, &image.path, ImageKind::Cover).await {
+            Ok(response) => return Ok(response),
+            Err(error) => last_error = error,
+        }
+    }
+    if let Some(first) = gallery.pages.first() {
+        return gallery_image(&web, &first.path, ImageKind::Page).await;
+    }
+    Err(last_error)
+}
+
+async fn page_preview(
+    State(web): State<Arc<Web>>,
+    Path((id, number)): Path<(u64, usize)>,
+) -> Result<Response, Failure> {
+    let gallery = web.gallery(id).await?;
+    let index = number.checked_sub(1).ok_or(Failure::NotFound)?;
+    let item = gallery.pages.get(index).ok_or(Failure::NotFound)?;
+    if let Some(image) = local_thumbnail(&web, id, index).await? {
+        return Ok(image);
+    }
+    if let Some(thumbnail) = &item.thumbnail
+        && let Ok(image) = gallery_image(&web, thumbnail, ImageKind::Thumbnail).await
+    {
+        return Ok(image);
+    }
+    gallery_image(&web, &item.path, ImageKind::Page).await
+}
+
+async fn local_thumbnail(web: &Web, id: u64, index: usize) -> Result<Option<Response>, Failure> {
+    let images = web.images.clone();
+    disk(move || {
+        images
+            .preview_from_offline(id, index)
+            .and_then(|bytes| render_image(bytes).ok())
+    })
+    .await
 }
 
 async fn page(
@@ -562,20 +799,23 @@ async fn page(
 ) -> Result<Response, Failure> {
     let gallery = web.gallery(id).await?;
     let index = number.checked_sub(1).ok_or(Failure::NotFound)?;
-    let path = &gallery.pages.get(index).ok_or(Failure::NotFound)?.path;
-    let (media, file) = path
-        .strip_prefix("galleries/")
-        .and_then(|path| path.split_once('/'))
-        .ok_or(Failure::NotFound)?;
-    if !valid_image_path(media, file, false) {
+    let item = gallery.pages.get(index).ok_or(Failure::NotFound)?;
+    gallery_image(&web, &item.path, ImageKind::Page).await
+}
+
+async fn gallery_image(web: &Web, path: &str, kind: ImageKind) -> Result<Response, Failure> {
+    let (media, file) = image_parts(path).ok_or(Failure::NotFound)?;
+    if !valid_image_path(media, file, kind) {
         return Err(Failure::NotFound);
     }
-    render_image(
-        web.images
-            .load_raw(path)
-            .await
-            .map_err(|_| Failure::Upstream)?,
-    )
+    let bytes = match kind {
+        ImageKind::Page => web.images.load_raw(path).await,
+        ImageKind::Cover | ImageKind::Thumbnail => web.images.load_raw_preview(path).await,
+    };
+    render_image(bytes.map_err(|error| match error {
+        crate::images::ImageError::Status(404) => Failure::NotFound,
+        _ => Failure::Upstream,
+    })?)
 }
 
 fn render_image(bytes: Vec<u8>) -> Result<Response, Failure> {
@@ -774,6 +1014,137 @@ mod tests {
             assert!(body["preferences"].get(forbidden).is_none());
         }
         let csrf = body["csrf"].as_str().unwrap();
+        let gallery = app
+            .call(authenticated(request(Method::GET, "/api/gallery/1")))
+            .await
+            .unwrap();
+        let gallery: serde_json::Value =
+            serde_json::from_slice(&to_bytes(gallery.into_body(), 8192).await.unwrap()).unwrap();
+        let kinds = gallery["tags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|group| group["kind"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            kinds,
+            [
+                "artist",
+                "group",
+                "parody",
+                "character",
+                "tag",
+                "category",
+                "language"
+            ]
+        );
+
+        let comments_path = "/api/gallery/1/comments";
+        assert_eq!(
+            app.call(request(Method::GET, comments_path))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            app.call(authenticated(request(Method::POST, comments_path)))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::METHOD_NOT_ALLOWED
+        );
+        assert_eq!(
+            app.call(authenticated(request(
+                Method::GET,
+                "/api/gallery/1/comments?page=0"
+            )))
+            .await
+            .unwrap()
+            .status(),
+            StatusCode::BAD_REQUEST
+        );
+        for (path, key, expected) in [
+            (comments_path, Some("mock-account-key"), 1),
+            (
+                "/api/gallery/1/comments?page=2",
+                Some("mock-account-key"),
+                0,
+            ),
+            (comments_path, None, 0),
+        ] {
+            let response = app.call(authenticated(request(Method::GET, path)));
+            let desktop = async {
+                let UiEvent::Comments(comments) = events.recv().await.unwrap() else {
+                    panic!("expected comments request")
+                };
+                comments
+                    .run(web.api.clone(), key.map(secrecy::SecretString::from))
+                    .await;
+            };
+            let (response, ()) = tokio::join!(response, desktop);
+            let response = response.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = to_bytes(response.into_body(), 2048).await.unwrap();
+            let page: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            if key.is_none() {
+                assert!(page.is_null());
+            } else {
+                assert_eq!(page["pages"], 1);
+                let comments = page["comments"].as_array().unwrap();
+                assert_eq!(comments.len(), expected);
+                for comment in comments {
+                    assert!(comment["author"].is_string());
+                    assert_eq!(comment["body"], "A sample comment on a demo gallery.");
+                    assert_eq!(comment["post_date"], 1_700_000_000);
+                    assert_eq!(comment.as_object().unwrap().len(), 3);
+                }
+            }
+        }
+
+        let favorite_path = "/api/favorites/1";
+        for saved in [None, Some(true), Some(false)] {
+            let mut favorite = authenticated(request(
+                if saved.is_some() {
+                    Method::PUT
+                } else {
+                    Method::GET
+                },
+                favorite_path,
+            ));
+            if let Some(saved) = saved {
+                json(&mut favorite, serde_json::json!({ "saved": saved }));
+                let mut missing_csrf = authenticated(request(Method::PUT, favorite_path));
+                json(&mut missing_csrf, serde_json::json!({ "saved": saved }));
+                assert_eq!(
+                    app.call(missing_csrf).await.unwrap().status(),
+                    StatusCode::FORBIDDEN
+                );
+                favorite
+                    .headers_mut()
+                    .insert("x-nh-csrf", HeaderValue::from_str(csrf).unwrap());
+            }
+            let response = app.call(favorite);
+            let desktop = async {
+                let UiEvent::Favorite(favorite) = events.recv().await.unwrap() else {
+                    panic!("expected favorite request")
+                };
+                let key = secrecy::SecretString::from("mock-account-key");
+                let changed = favorite.run(web.api.clone(), Some(key.clone())).await;
+                assert_eq!(changed, saved.map(|_| 1));
+                assert_eq!(
+                    web.api.favorite(&key, 1, None).await.unwrap().favorited,
+                    saved.unwrap_or(false)
+                );
+            };
+            let (response, ()) = tokio::join!(response, desktop);
+            let response = response.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(
+                to_bytes(response.into_body(), 128).await.unwrap(),
+                saved.unwrap_or(false).to_string()
+            );
+        }
         let change = || {
             let mut request = authenticated(request(Method::PUT, "/api/appearance"));
             json(&mut request, serde_json::json!({ "theme": "matcha" }));
@@ -844,6 +1215,10 @@ mod tests {
             cover_url("galleries/42/thumb.jpg").as_deref(),
             Some("/api/preview/42/thumb.jpg")
         );
+        assert_eq!(
+            cover_url("/galleries/42/thumb.JPG").as_deref(),
+            Some("/api/preview/42/thumb.JPG")
+        );
         for path in [
             "https://example.test/",
             "galleries/42/../thumb.jpg",
@@ -854,7 +1229,10 @@ mod tests {
         ] {
             assert!(cover_url(path).is_none());
         }
-        assert!(valid_image_path("42", "10.webp", false));
+        assert!(valid_image_path("42", "10.webp", ImageKind::Page));
+        assert!(valid_image_path("42", "10t.webp", ImageKind::Thumbnail));
+        assert!(!valid_image_path("42", "10t.webp", ImageKind::Page));
+        assert!(!valid_image_path("42", "10t.webp", ImageKind::Cover));
         assert!(render_image(b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>".to_vec()).is_err());
     }
 }

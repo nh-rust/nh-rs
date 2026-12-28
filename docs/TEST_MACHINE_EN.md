@@ -4,7 +4,9 @@
 
 > English translation of [TEST_MACHINE.md](TEST_MACHINE.md). This document is AI-assisted and may contain errors.
 
-This document records the environment and `nh-rs` 1.6.0 checks captured on December 27, 2026.
+This document records the test environments and historical results from
+December 26–27, 2026. The 1.7.0 results are recorded separately in the
+[development log](PROGRESS_EN.md#version-170--local-web-access-2026-12-28).
 
 ## Summary
 
@@ -20,7 +22,7 @@ This document records the environment and `nh-rs` 1.6.0 checks captured on Decem
 | Graphics session | Wayland                                   |
 | Compositor       | Mango WM 0.19.19                          |
 | Current display  | 2560×1440, 164.998 Hz, Wayland scale 1.25 |
-| Project          | `nh-rs` 1.6.0                             |
+| Project          | `nh-rs` 1.2.0 (initial baseline)          |
 | Project branch   | `dev`                                     |
 
 ## Operating system and graphics
@@ -101,7 +103,7 @@ Installed Linux packaging tools:
 ## Project state when data was collected
 
 - Branch: `dev`.
-- Package version from `Cargo.toml`: `1.6.0`.
+- Package version in `Cargo.toml` for the initial baseline: `1.2.0`.
 - GPUI builds with one `gpui` version (0.3.0) and one `gpui-component` version (1.0.0).
 
 ## Checks performed on this machine
@@ -122,7 +124,7 @@ cargo check: pass
 cargo test: 144 passed; 0 failed
 ```
 
-For preparation of the 1.6.0 sources, `cargo fmt --all -- --check`, `cargo check`, `cargo test` (154 tests), `cargo clippy --all-targets -- -D warnings`, `cargo build` and `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` also passed.
+For preparation of the 1.3.0 sources, `cargo fmt --all -- --check`, `cargo check`, `cargo test` (154 tests), `cargo clippy --all-targets -- -D warnings`, `cargo build` and `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` also passed.
 
 In a separate Mango WM Wayland session using `MockMangaApi`, the 100/125/150% scale controls, catalog grid relayout and scale persistence after theme changes were checked. The nested session’s system scale was 100%. A restart with 150% saved was checked by the input-field width on the first-launch screen.
 
@@ -156,7 +158,7 @@ cargo tree -d
 | GPU driver     | `32.0.16.1692`                                                                             |
 | Display        | 2560×1440, 164 Hz, Windows scale 125%                                                      |
 | Rendering      | GPUI Windows backend; dependency graph builds `gpui_renderer_d3d11` (runtime not profiled) |
-| Project        | `nh-rs` 1.6.0                                                                              |
+| Project        | `nh-rs` 1.2.0                                                                              |
 | Branch         | `dev`                                                                                      |
 | Commit         | `45c180a`                                                                                  |
 
@@ -206,7 +208,7 @@ cargo -V
 | `cargo check`                                                 | pass                                             | 2026-12-26 |
 | `cargo clippy --all-targets -- -D warnings`                   | pass                                             | 2026-12-26 |
 | `cargo test`                                                  | 136 passed; 0 failed                             | 2026-12-26 |
-| `cargo build --release` through `packaging/windows/build.bat` | pass; created `dist/nh-rs-1.6.0-windows-x64.exe` | 2026-12-26 |
+| `cargo build --release` through `packaging/windows/build.bat` | pass; created `dist/nh-rs-1.2.0-windows-x64.exe` | 2026-12-26 |
 | Debug build launch                                            | pass                                             | 2026-12-26 |
 | Release build launch                                          | pass                                             | 2026-12-26 |
 | Embedded EXE icon                                             | pass                                             | 2026-12-26 |

@@ -10,7 +10,7 @@
 ![GPUI](https://img.shields.io/badge/GUI-GPUI-5B8DEF?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-lightgrey?style=for-the-badge)
 ![API](https://img.shields.io/badge/API-nhentai%20v2-ED2553?style=for-the-badge)
-![Version](https://img.shields.io/badge/Version-v1.7.0-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-v1.7.0-green?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 ![Audience](https://img.shields.io/badge/Service%20content-18%2B-critical?style=for-the-badge)
 
@@ -38,25 +38,30 @@
 - **Import and export:** bookmarks and followed artists/groups are stored as JSON and can be imported without duplicates.
 - **Offline and export:** read downloaded works offline and save galleries as CBZ archives.
 - **Appearance:** seven themes with color previews and an optional tint for reader pages.
-- **Settings:** six sections, including key management, reading preferences, offline storage usage, and separate cleanup options.
+- **Settings:** key management, reading preferences, offline storage usage, and separate cleanup options.
 - **Proxy:** system (including GSettings on Linux), direct, HTTP, HTTPS, and SOCKS5 with remote DNS. Test and apply connection settings before entering a key.
 - **Interface language:** Russian, English or automatic system-language selection; the built-in interface is 100% translated into English.
 - **Security:** the API key is stored in the system keyring; Linux also has the encrypted-file fallback described in the security guide.
-- **Updates:** check GitHub Releases, read the built-in changelog and install verified updates for AppImage and marked portable ZIP files.
+- **Updates:** check GitHub Releases and install updates for AppImage, standalone release BIN/EXE and marked portable ZIP files. Updates keep the installed edition; use About to switch to `local-web`.
 - **Navigation:** mouse side buttons move backward and forward, and the catalog has top and bottom pagination with direct page-number entry.
 - **Scaling:** 100%, 125% or 150% for text, controls and the catalog grid.
 - **Animations:** smooth screen transitions and sidebar collapsing can be disabled in Settings.
 - **nhentai account:** synchronized account favorites, comment reading and a browser link for publishing comments, plus a separate Profile section. Local bookmarks remain separate.
 - **Linux uninstall:** `bash packaging/uninstall-linux.sh` removes a selected installation and its application-menu and desktop shortcuts. DEB installations are handed to APT.
-- **Local access** (optional `local-web` build): mobile catalog and reader, one-time QR pairing, shared bookmarks, history and appearance. [User guide](docs/USER_GUIDE_EN.md#local-access).
+- **Local access** (optional `local-web` build): mobile catalog with up to two cards per row, a reader, one-time QR pairing, and shared bookmarks, history and appearance. [User guide](docs/USER_GUIDE_EN.md#local-access).
 
 ## 📦 Installation
 
-1. Download a Linux or Windows package from the [releases page](https://github.com/nh-rust/nh-rs/releases/latest).
+1. Download a Linux or Windows package from the [releases page](https://github.com/nh-rust/nh-rs/releases/latest). For access from a phone, choose a file with `local-web` in its name.
 2. Install or unpack it and start the application.
 3. Enter an API key as described below.
 
-To interactively install the latest Linux release (DEB, AppImage, ZIP or Flatpak), run `bash packaging/install-linux.sh` from the source directory. After installation, nh-rs appears in the application menu.
+To install the latest release interactively, run from the source directory:
+
+- **Linux:** `bash packaging/install-linux.sh` — DEB, AppImage, ZIP or Flatpak.
+- **Windows:** `.\packaging\windows\install.bat` — NSIS or MSI.
+
+Both scripts ask which edition to install before asking for a format. Press Enter for `local-web` or choose `1` for the edition without it. To skip that question, pass `--minimum` / `--local-web` on Linux or `-Minimum` / `-LocalWeb` on Windows.
 
 ## 🚀 Project status
 
@@ -70,21 +75,14 @@ The source version is **1.7.0**. See the [changelog](CHANGELOG_EN.md#170---2026-
 <details>
 <summary>Show screenshots</summary>
 
-**Catalog**
-
-![nh-rs catalog](docs/screenshots/nh-rs-catalog-black.png)
-
-**Gallery details**
-
-![nh-rs gallery](docs/screenshots/nh-rs-manga-black.png)
-
-**Reader**
-
-![nh-rs reader](docs/screenshots/nh-rs-reader-black.png)
-
-**Settings**
-
-![nh-rs settings](docs/screenshots/nh-rs-settings-black.png)
+|                                                                                                                                           |                                                                                                                                        |
+|:-----------------------------------------------------------------------------------------------------------------------------------------:|:--------------------------------------------------------------------------------------------------------------------------------------:|
+| **Catalog** <br><img src="docs/screenshots/nh-rs-catalog-black.png" alt="Desktop catalog" width="600">                                    | **Gallery details** <br><img src="docs/screenshots/nh-rs-manga-black.png" alt="Desktop gallery details" width="600">                   |
+| **Reader** <br><img src="docs/screenshots/nh-rs-reader-black.png" alt="Desktop reader" width="600">                                       | **Settings** <br><img src="docs/screenshots/nh-rs-settings-black.png" alt="Desktop settings" width="600">                              |
+| **Local access off** <br><img src="docs/screenshots/nh-rs-local-web-off.png" alt="Local access settings with the server off" width="600"> | **Local access on** <br><img src="docs/screenshots/nh-rs-local-web-on.png" alt="Local access settings with the server on" width="600"> |
+| **Mobile web catalog** <br> <img src="docs/screenshots/nh-rs-web-catalog.png" alt="Mobile web catalog" width="200">                       | **Mobile web settings** <br> <img src="docs/screenshots/nh-rs-web-settings.png" alt="Mobile web settings" width="200">                 |
+| **Mobile web gallery details** <br> <img src="docs/screenshots/nh-rs-web-manga.png" alt="Mobile web gallery details" width="200">         | **Mobile web reader** <br> <img src="docs/screenshots/nh-rs-web-reader.png" alt="Mobile web reader" width="200">                       |
+| **Mobile web gallery tags** <br> <img src="docs/screenshots/nh-rs-web-tags.png" alt="Mobile web gallery tags" width="200">                | **Mobile web page previews** <br> <img src="docs/screenshots/nh-rs-web-preview.png" alt="Mobile web page previews" width="200">        |
 
 </details>
 
@@ -92,30 +90,12 @@ The source version is **1.7.0**. See the [changelog](CHANGELOG_EN.md#170---2026-
 
 <details>
 <summary>Show screenshots</summary>
-  
-**Light**
 
-![Light](docs/screenshots/nh-rs-settings-white.png)
-  
-**AMOLED**
-
-![AMOLED](docs/screenshots/nh-rs-settings-amoled.png)
-
-**Sepia**
-
-![Sepia](docs/screenshots/nh-rs-settings-sepia.png)
-
-**Midnight**
-
-![Midnight](docs/screenshots/nh-rs-settings-midnight.png)
-
-**Sakura**
-
-![Sakura](docs/screenshots/nh-rs-settings-sakura.png)
-
-**Matcha**
-
-![Matcha](docs/screenshots/nh-rs-settings-matcha.png)
+|                                                                                                      |                                                                                                            |
+|:----------------------------------------------------------------------------------------------------:|:----------------------------------------------------------------------------------------------------------:|
+| **Light** <br><img src="docs/screenshots/nh-rs-settings-white.png" alt="Light theme" width="600">    | **AMOLED** <br><img src="docs/screenshots/nh-rs-settings-amoled.png" alt="AMOLED theme" width="600">       |
+| **Sepia** <br><img src="docs/screenshots/nh-rs-settings-sepia.png" alt="Sepia theme" width="600">    | **Midnight** <br><img src="docs/screenshots/nh-rs-settings-midnight.png" alt="Midnight theme" width="600"> |
+| **Sakura** <br><img src="docs/screenshots/nh-rs-settings-sakura.png" alt="Sakura theme" width="600"> | **Matcha** <br><img src="docs/screenshots/nh-rs-settings-matcha.png" alt="Matcha theme" width="600">       |
 
 </details>
 
@@ -153,7 +133,7 @@ Obtain an API key from nhentai and enter it on the first launch. The application
 
 ## 🔐 Security
 
-The API key is never stored in plaintext: Windows uses Credential Manager, Linux uses Secret Service, and Linux has an optional passphrase-encrypted age file. The key is not logged and is not written to settings or caches. See [docs/SECURITY_EN.md](docs/SECURITY_EN.md).
+The API key is never written in plaintext: Windows uses Credential Manager, Linux uses Secret Service, and Linux has an optional passphrase-encrypted age file. When system storage is unavailable, you can keep the key in memory for the current session. The key is not logged or written to settings or caches. See [docs/SECURITY_EN.md](docs/SECURITY_EN.md).
 
 ## 📚 Documentation
 
@@ -163,9 +143,12 @@ The API key is never stored in plaintext: Windows uses Credential Manager, Linux
 - [User guide](docs/USER_GUIDE_EN.md) — user instructions
 - [Build guide](BUILD_EN.md) — manual builds and package formats
 - [Development](docs/DEVELOPMENT_EN.md) — development environment and tests
+- [Color palettes](docs/THEMES_EN.md) — theme colors and their use
+- [Test machines](docs/TEST_MACHINE_EN.md) — environments and historical results
+- [1.2.0 build benchmark](docs/BUILD_BENCHMARK_EN.md) — clean build measurements
 - [Changelog](CHANGELOG_EN.md) — release history
 - [Contributing](CONTRIBUTING_EN.md) — development, translations and issue reports
-- [Plan and progress](docs/PLAN_EN.md) · [progress details](docs/PROGRESS_EN.md)
+- [Development plan](docs/PLAN_EN.md) · [development log](docs/PROGRESS_EN.md)
 
 The English UI and documentation were prepared with AI assistance and may contain errors. Please report corrections through an issue or pull request.
 

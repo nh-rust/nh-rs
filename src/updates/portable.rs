@@ -12,6 +12,7 @@ use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
 use tempfile::NamedTempFile;
 
+use super::BuildVariant;
 use crate::ui::i18n::tr;
 #[cfg(windows)]
 use crate::ui::i18n::tr_format;
@@ -61,6 +62,7 @@ enum Format {
     LinuxZip,
     WindowsZip,
     AppImage,
+    Standalone,
 }
 
 impl Format {
@@ -69,8 +71,47 @@ impl Format {
             Self::LinuxZip => "-linux-x86_64.zip",
             Self::WindowsZip => "-windows-x64.zip",
             Self::AppImage => "-x86_64.AppImage",
+            Self::Standalone if cfg!(windows) => "-windows-x64.exe",
+            Self::Standalone => "-linux-x86_64.bin",
         }
     }
+
+    fn is_named_binary(self, path: &Path) -> bool {
+        let Some(stem) = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(|name| name.strip_suffix(self.suffix()))
+        else {
+            return false;
+        };
+        [BuildVariant::LocalWeb, BuildVariant::Minimum]
+            .into_iter()
+            .any(|variant| {
+                stem.strip_prefix(variant.artifact_prefix())
+                    .and_then(|version| version.strip_prefix('-'))
+                    .is_some_and(|version| Version::parse(version).is_ok())
+            })
+    }
+}
+
+pub(super) fn has_local_web_asset(version: &Version, assets: &[Asset]) -> bool {
+    let name = format!("{}-{version}", BuildVariant::LocalWeb.artifact_prefix());
+    #[cfg(target_os = "linux")]
+    let compatible = [
+        format!("{name}{}", Format::Standalone.suffix()),
+        format!("{name}-linux-x86_64.zip"),
+        format!("{name}-x86_64.AppImage"),
+        format!("{name}-x86_64.flatpak"),
+        format!("nh-rs-local-web_{version}-1_amd64.deb"),
+    ];
+    #[cfg(windows)]
+    let compatible = [
+        format!("{name}{}", Format::Standalone.suffix()),
+        format!("{name}-windows-x64.zip"),
+        format!("{name}-setup-x64.exe"),
+        format!("{name}-x64.msi"),
+    ];
+    cfg!(target_arch = "x86_64") && assets.iter().any(|asset| compatible.contains(&asset.name))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,11 +164,17 @@ fn current_target() -> Option<(Format, PathBuf)> {
             check_binary(&mut File::open(&image).ok()?, Format::AppImage).ok()?;
             return Some((Format::AppImage, image));
         }
+        if Format::Standalone.is_named_binary(&exe) {
+            return Some((Format::Standalone, exe));
+        }
         (exe.file_name()? == "nh-rs" && marked_portable(&exe)).then_some((Format::LinuxZip, exe))
     }
     #[cfg(windows)]
     {
         let folder = exe.parent()?;
+        if Format::Standalone.is_named_binary(&exe) {
+            return Some((Format::Standalone, exe));
+        }
         (exe.file_name()? == "nh-rs.exe"
             && !folder.join("Uninstall.exe").exists()
             && marked_portable(&exe))
@@ -147,20 +194,26 @@ fn stamp(path: &Path) -> io::Result<(u64, SystemTime)> {
 }
 
 impl InstallPlan {
-    pub(super) fn detect(version: &Version, tag: &str, assets: Vec<Asset>) -> Option<Self> {
+    pub(super) fn detect(
+        version: &Version,
+        tag: &str,
+        assets: &[Asset],
+        variant: BuildVariant,
+    ) -> Option<Self> {
         let (format, target) = current_target()?;
-        Self::from_assets(version, tag, assets, format, target)
+        Self::from_assets(version, tag, assets, format, target, variant)
     }
 
     fn from_assets(
         version: &Version,
         tag: &str,
-        assets: Vec<Asset>,
+        assets: &[Asset],
         format: Format,
         target: PathBuf,
+        variant: BuildVariant,
     ) -> Option<Self> {
-        let name = format!("nh-rs-{version}{}", format.suffix());
-        let asset = assets.into_iter().find(|asset| asset.name == name)?;
+        let name = format!("{}-{version}{}", variant.artifact_prefix(), format.suffix());
+        let asset = assets.iter().find(|asset| asset.name == name)?;
         let expected_url = format!(
             "{}/releases/download/{tag}/{name}",
             env!("CARGO_PKG_REPOSITORY")
@@ -177,9 +230,9 @@ impl InstallPlan {
             *byte = u8::from_str_radix(&digest[index * 2..index * 2 + 2], 16).ok()?;
         }
         let zip_member = match format {
-            Format::LinuxZip => Some(format!("nh-rs-{version}-linux-x86_64/nh-rs")),
+            Format::LinuxZip => Some(format!("{}/nh-rs", name.strip_suffix(".zip")?)),
             Format::WindowsZip => Some("nh-rs.exe".into()),
-            Format::AppImage => None,
+            Format::AppImage | Format::Standalone => None,
         };
         Some(Self {
             metadata: stamp(&target).ok()?,
@@ -301,6 +354,8 @@ fn check_binary(file: &mut File, format: Format) -> Result<()> {
         Format::LinuxZip => header.starts_with(b"\x7fELF"),
         Format::AppImage => header.starts_with(b"\x7fELF") && &header[8..11] == b"AI\x02",
         Format::WindowsZip => header.starts_with(b"MZ"),
+        Format::Standalone if cfg!(windows) => header.starts_with(b"MZ"),
+        Format::Standalone => header.starts_with(b"\x7fELF"),
     };
     ensure!(
         valid,
@@ -361,7 +416,7 @@ fn replace(file: NamedTempFile, target: &Path) -> Result<()> {
 /// После запуска новой Windows-сборки старый исполняемый файл больше не нужен.
 #[cfg(windows)]
 pub(crate) fn clean_backup() {
-    if let Some((Format::WindowsZip, target)) = current_target() {
+    if let Some((Format::WindowsZip | Format::Standalone, target)) = current_target() {
         let _ = fs::remove_file(target.with_file_name(BACKUP));
     }
 }
@@ -374,8 +429,8 @@ mod tests {
     const ELF: &[u8] = b"\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00 test binary";
     const IMAGE: &[u8] = b"\x7fELF\x02\x01\x01\x00AI\x02\x00 test AppImage";
 
-    fn asset(format: Format, bytes: &[u8]) -> Asset {
-        let name = format!("nh-rs-2.0.0{}", format.suffix());
+    fn variant_asset(variant: BuildVariant, format: Format, bytes: &[u8]) -> Asset {
+        let name = format!("{}-2.0.0{}", variant.artifact_prefix(), format.suffix());
         Asset {
             browser_download_url: format!(
                 "{}/releases/download/v2.0.0/{name}",
@@ -387,13 +442,18 @@ mod tests {
         }
     }
 
+    fn asset(format: Format, bytes: &[u8]) -> Asset {
+        variant_asset(BuildVariant::Minimum, format, bytes)
+    }
+
     fn plan(target: &Path, format: Format, asset: Asset) -> Option<InstallPlan> {
         InstallPlan::from_assets(
             &Version::new(2, 0, 0),
             "v2.0.0",
-            vec![asset],
+            &[asset],
             format,
             target.to_owned(),
+            BuildVariant::Minimum,
         )
     }
 
@@ -413,6 +473,47 @@ mod tests {
         missing.digest = None;
         assert!(plan(&target, Format::LinuxZip, missing).is_none());
         assert!(plan(&target, Format::LinuxZip, asset(Format::LinuxZip, ELF)).is_some());
+    }
+
+    #[test]
+    fn standalone_binary_names_keep_working_after_an_in_place_variant_switch() {
+        let format = Format::Standalone;
+        for variant in [BuildVariant::Minimum, BuildVariant::LocalWeb] {
+            let filename = format!("{}-2.0.0{}", variant.artifact_prefix(), format.suffix());
+            assert!(format.is_named_binary(Path::new(&filename)));
+        }
+        assert!(!format.is_named_binary(Path::new("nh-rs-2.0.0-setup-x64.exe")));
+        assert!(!format.is_named_binary(Path::new(&format!("nh-rs{}", format.suffix()))));
+    }
+
+    #[test]
+    fn selects_the_requested_variant_and_its_archive_member_without_fallback() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("nh-rs");
+        fs::write(&target, ELF).unwrap();
+        let version = Version::new(2, 0, 0);
+        let format = Format::LinuxZip;
+        let assets = [
+            variant_asset(BuildVariant::LocalWeb, format, ELF),
+            asset(format, ELF),
+        ];
+        let select = |assets: &[Asset], variant| {
+            InstallPlan::from_assets(&version, "v2.0.0", assets, format, target.clone(), variant)
+        };
+        assert!(select(&assets[..1], BuildVariant::Minimum).is_none());
+        assert!(select(&assets[1..], BuildVariant::LocalWeb).is_none());
+        for (variant, member) in [
+            (BuildVariant::Minimum, "nh-rs-2.0.0-linux-x86_64/nh-rs"),
+            (
+                BuildVariant::LocalWeb,
+                "nh-rs-local-web-2.0.0-linux-x86_64/nh-rs",
+            ),
+        ] {
+            assert_eq!(
+                select(&assets, variant).unwrap().zip_member.as_deref(),
+                Some(member)
+            );
+        }
     }
 
     #[test]

@@ -100,8 +100,16 @@ depends = "$auto, libvulkan1, libfontconfig1, libwayland-client0"
 recommends = "gsettings-desktop-schemas, dconf-gsettings-backend"
 section = "utils"
 priority = "optional"
+conflicts = "nh-rs-local-web"
+replaces = "nh-rs-local-web"
 assets = [
   ["target/release/nh-rs", "usr/bin/nh-rs", "755"],
   ["assets/io.github.skadi_project.nh_rs.desktop", "usr/share/applications/io.github.skadi_project.nh_rs.desktop", "644"],
   ["assets/logo.png", "usr/share/icons/hicolor/512x512/apps/io.github.skadi_project.nh_rs.png", "644"],
 ]
+
+[package.metadata.deb.variants.local-web]
+name = "nh-rs-local-web"
+features = ["local-web"]
+conflicts = "nh-rs"
+replaces = "nh-rs"

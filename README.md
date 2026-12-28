@@ -10,7 +10,7 @@
 ![GPUI](https://img.shields.io/badge/GUI-GPUI-5B8DEF?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-lightgrey?style=for-the-badge)
 ![API](https://img.shields.io/badge/API-nhentai%20v2-ED2553?style=for-the-badge)
-![Version](https://img.shields.io/badge/Version-v1.7.0-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-v1.7.0-green?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 ![Audience](https://img.shields.io/badge/Service%20content-18%2B-critical?style=for-the-badge)
 
@@ -36,26 +36,31 @@
 - **Импорт и экспорт:** закладки и отслеживаемые авторы/группы сохраняются в JSON и импортируются обратно без дублей.
 - **Офлайн и экспорт:** чтение скачанных работ и сохранение в CBZ.
 - **Оформление:** семь тем с предпросмотром цветов и отключаемый оттенок страниц в читалке.
-- **Настройки:** шесть разделов, включая управление ключом, параметры чтения, размер оффлайн-копий и раздельную очистку хранилищ.
+- **Настройки:** управление ключом, параметры чтения, размер оффлайн-копий и раздельная очистка хранилищ.
 - **Прокси:** системный (на Linux — в том числе GSettings), прямой, HTTP, HTTPS и SOCKS5 с DNS через прокси. Режим можно проверить и применить ещё до ввода ключа.
 - **Язык интерфейса:** русский, English или автоматический выбор по языку системы; встроенный интерфейс переведён на английский на 100%.
 - **Безопасность:** API-ключ хранится в системном keyring (в Linux есть запасной вариант с зашифрованным файлом).
-- **Обновления:** проверка через GitHub Releases, встроенный журнал изменений и установка проверенных обновлений для AppImage и portable ZIP с меткой сборки.
+- **Обновления:** проверка через GitHub Releases и установка обновлений для AppImage, отдельных релизных BIN/EXE и portable ZIP с меткой сборки. Вариант сборки сохраняется; в «О приложении» можно отдельно выбрать переход на `local-web`.
 - **Навигация:** боковые клавиши мыши возвращают вперёд и назад, а каталог имеет пагинацию
   сверху и снизу с переходом по введённому номеру страницы.
 - **Масштаб:** 100%, 125% или 150% для текста, элементов управления и сетки каталога.
 - **Анимации:** плавные переходы между экранами и сворачивание боковой панели отключаются в настройках.
 - **Аккаунт nhentai:** синхронизируемое избранное, чтение комментариев и переход к публикации в браузере по умолчанию, отдельный раздел «Профиль». Закладки остаются локальными.
 - **Удаление Linux:** `bash packaging/uninstall-linux.sh` удаляет выбранную установку и её ярлыки из меню приложений пользователя и с рабочего стола. Для DEB используется APT.
-- **Локальный доступ** (опциональная сборка с `local-web`): каталог и ридер на телефоне, одноразовое QR-подключение, общие закладки, история и оформление. [Инструкция](docs/USER_GUIDE.md#локальный-доступ).
+- **Локальный доступ** (опциональная сборка с `local-web`): каталог с максимум двумя карточками в строке и ридер на телефоне, одноразовое QR-подключение, общие закладки, история и оформление. [Инструкция](docs/USER_GUIDE.md#локальный-доступ).
 
 ## 📦 Установка
 
-1. Скачайте сборку Linux или Windows со [страницы релизов](https://github.com/nh-rust/nh-rs/releases/latest).
+1. Скачайте сборку Linux или Windows со [страницы релизов](https://github.com/nh-rust/nh-rs/releases/latest). Если нужен доступ с телефона, выберите файл с `local-web` в имени.
 2. Установите или распакуйте её и запустите приложение.
 3. Введите API-ключ (см. ниже).
 
-Для установки последнего Linux-релиза интерактивно (DEB, AppImage, ZIP или Flatpak) запустите `bash packaging/install-linux.sh` из каталога исходников. После установки nh-rs появится в меню приложений.
+Для интерактивной установки последнего релиза запустите из каталога исходников:
+
+- **Linux:** `bash packaging/install-linux.sh` — DEB, AppImage, ZIP или Flatpak.
+- **Windows:** `.\packaging\windows\install.bat` — NSIS или MSI.
+
+Оба скрипта сначала предлагают выбрать сборку. Нажмите Enter для `local-web` или выберите `1` для сборки без него. Чтобы пропустить этот вопрос, передайте `--minimum` / `--local-web` на Linux или `-Minimum` / `-LocalWeb` на Windows.
 
 ## 🚀 Статус проекта
 
@@ -69,21 +74,14 @@
 <details>
 <summary>Показать скриншоты</summary>
 
-**Каталог**
-
-![Каталог nh-rs](docs/screenshots/nh-rs-catalog-black.png)
-
-**Страница манги**
-
-![Манга nh-rs](docs/screenshots/nh-rs-manga-black.png)
-
-**Ридер**
-
-![Ридер nh-rs](docs/screenshots/nh-rs-reader-black.png)
-
-**Раздел настроек**
-
-![Настройки nh-rs](docs/screenshots/nh-rs-settings-black.png)
+|                                                                                                       |                                                                                                          |
+|:-----------------------------------------------------------------------------------------------------:|:--------------------------------------------------------------------------------------------------------:|
+| **Каталог** <br><img src="docs/screenshots/nh-rs-catalog-black.png" width="600">                      | **Страница манги** <br><img src="docs/screenshots/nh-rs-manga-black.png" width="600">                    |
+| **Ридер** <br><img src="docs/screenshots/nh-rs-reader-black.png" width="600">                         | **Настройки** <br><img src="docs/screenshots/nh-rs-settings-black.png" width="600">                      |
+| **Локальный доступ выключен** <br><img src="docs/screenshots/nh-rs-local-web-off.png" width="600">    | **Локальный доступ включен** <br><img src="docs/screenshots/nh-rs-local-web-on.png" width="600">         |
+| **Каталог мобильной версии** <br> <img src="docs/screenshots/nh-rs-web-catalog.png" width="200">      | **Настройки мобильной версии** <br>  <img src="docs/screenshots/nh-rs-web-settings.png" width="200">     |
+| **Страница манги мобильной версии** <br> <img src="docs/screenshots/nh-rs-web-manga.png" width="200"> | **Ридер мобильной версии** <br>  <img src="docs/screenshots/nh-rs-web-reader.png" width="200">           |
+| **Теги манги мобильной версии** <br> <img src="docs/screenshots/nh-rs-web-tags.png" width="200">      | **Превью страниц мобильной версии** <br>  <img src="docs/screenshots/nh-rs-web-preview.png" width="200"> |
 
 </details>
 
@@ -92,29 +90,11 @@
 <details>
 <summary>Показать скриншоты</summary>
 
-**Белая**
-
-![Белая](docs/screenshots/nh-rs-settings-white.png)
-  
-**AMOLED**
-
-![AMOLED](docs/screenshots/nh-rs-settings-amoled.png)
-
-**Сепия**
-
-![Сепия](docs/screenshots/nh-rs-settings-sepia.png)
-
-**Полночь**
-
-![Полночь](docs/screenshots/nh-rs-settings-midnight.png)
-
-**Сакура**
-
-![Сакура](docs/screenshots/nh-rs-settings-sakura.png)
-
-**Матча**
-
-![Матча](docs/screenshots/nh-rs-settings-matcha.png)
+|                                                                                   |                                                                                      |
+|:---------------------------------------------------------------------------------:|:------------------------------------------------------------------------------------:|
+| **Белая** <br><img src="docs/screenshots/nh-rs-settings-white.png" width="600">   | **AMOLED** <br><img src="docs/screenshots/nh-rs-settings-amoled.png" width="600">    |
+| **Сепия** <br><img src="docs/screenshots/nh-rs-settings-sepia.png" width="600">   | **Полночь** <br><img src="docs/screenshots/nh-rs-settings-midnight.png" width="600"> |
+| **Сакура** <br><img src="docs/screenshots/nh-rs-settings-sakura.png" width="600"> | **Матча** <br><img src="docs/screenshots/nh-rs-settings-matcha.png" width="600">     |
 
 </details>
 
@@ -154,7 +134,7 @@ cargo run
 
 ## 🔐 Безопасность
 
-API-ключ не хранится в открытом виде: Windows — Credential Manager, Linux — Secret Service; для Linux предусмотрен запасной вариант — файл, зашифрованный парольной фразой (формат age). Ключ не логируется и не попадает в настройки/кэш.
+API-ключ не записывается в открытом виде: Windows использует Credential Manager, Linux — Secret Service; в Linux доступен и файл age с парольной фразой. Если системное хранилище недоступно, можно оставить ключ только в памяти на текущий сеанс. Ключ не логируется и не попадает в настройки или кэш.
 Подробнее — [docs/SECURITY.md](docs/SECURITY.md).
 
 ## 📚 Документация
@@ -170,9 +150,12 @@ API-ключ не хранится в открытом виде: Windows — Cre
 - [BUILD.md](BUILD.md) — ручная сборка и форматы поставки ([English](BUILD_EN.md))
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) — окружение разработки и тесты
 - [docs/DEVELOPMENT_EN.md](docs/DEVELOPMENT_EN.md) — development environment and checks in English
+- [Палитры оформления](docs/THEMES.md) ([English](docs/THEMES_EN.md))
+- [Тестовые машины](docs/TEST_MACHINE.md) ([English](docs/TEST_MACHINE_EN.md))
+- [Замеры сборки 1.2.0](docs/BUILD_BENCHMARK.md) ([English](docs/BUILD_BENCHMARK_EN.md))
 - [CHANGELOG.md](CHANGELOG.md) — история изменений ([English](CHANGELOG_EN.md))
 - [CONTRIBUTING.md](CONTRIBUTING.md) — участие в разработке, переводах и создание issue ([English](CONTRIBUTING_EN.md))
-- [docs/PLAN.md](docs/PLAN.md) · [docs/PROGRESS.md](docs/PROGRESS.md) — история разработки
+- [План](docs/PLAN.md) ([English](docs/PLAN_EN.md)) · [журнал разработки](docs/PROGRESS.md) ([English](docs/PROGRESS_EN.md))
 
 ## 📄 Лицензия
 

@@ -1035,6 +1035,31 @@ impl AppView {
                     Ok(())
                 });
             }
+            UiEvent::Comments(request) => {
+                let api = self.api.clone();
+                let key = self.account_key.clone();
+                cx.spawn(async move |_, _| request.run(api, key).await)
+                    .detach();
+            }
+            UiEvent::Favorite(request) => {
+                let api = self.api.clone();
+                let key = self.account_key.clone();
+                cx.spawn(async move |this, cx| {
+                    if let Some(id) = request.run(api, key).await {
+                        let _ = this.update(cx, |app, cx| {
+                            if let Some(details) = &app.details {
+                                details.update(cx, |view, cx| view.sync_web_favorite(id, cx));
+                            }
+                            if let Some(saved) = &app.saved
+                                && saved.read(cx).mode() == SavedMode::Favorites
+                            {
+                                saved.update(cx, |view, cx| view.refresh(cx));
+                            }
+                        });
+                    }
+                })
+                .detach();
+            }
         }
     }
 
@@ -1332,8 +1357,17 @@ impl Render for AppView {
         } else {
             content.into_any_element()
         };
-        let palette = ui::theme::current_palette(cx);
         let reader = self.screen == Screen::Reader;
+        let reading_focus = reader
+            && self
+                .reader
+                .as_ref()
+                .is_some_and(|view| view.read(cx).reading_focus());
+        let palette = if reading_focus {
+            ui::reader::reading_palette()
+        } else {
+            ui::theme::current_palette(cx)
+        };
         let position = match self.screen {
             Screen::Boot => i18n::tr("Проверка хранилища"),
             Screen::Onboarding => i18n::tr("Первый запуск"),
@@ -1403,19 +1437,44 @@ impl Render for AppView {
                 e.child(self.sidebar(window, cx))
             })
             .when(reader, |e| {
+                let style_button =
+                    |button| ui::reader::style_reading_button(button, reading_focus, cx);
                 e.flex_col().child(
                     ui::components::screen_header()
                         .pb_2()
-                        .bg(palette.surface)
+                        .flex_wrap()
+                        .bg(if reading_focus {
+                            palette.elevated
+                        } else {
+                            palette.surface
+                        })
                         .child(
-                            ui::components::back_button("reader-back")
-                                .on_click(cx.listener(|this, _, _, cx| this.back(cx))),
+                            div()
+                                .flex()
+                                .gap_2()
+                                .child(style_button(
+                                    ui::components::back_button("reader-back")
+                                        .on_click(cx.listener(|this, _, _, cx| this.back(cx))),
+                                ))
+                                .child(style_button(
+                                    Button::new("reader-home")
+                                        .label(i18n::tr_static("На главную"))
+                                        .on_click(cx.listener(|this, _, _, cx| this.go_home(cx))),
+                                )),
                         )
-                        .child(
-                            Button::new("reader-home")
-                                .label(i18n::tr_static("На главную"))
-                                .on_click(cx.listener(|this, _, _, cx| this.go_home(cx))),
-                        ),
+                        .child(style_button(
+                            Button::new("reader-focus")
+                                .label(i18n::tr_static(if reading_focus {
+                                    "Выйти из режима чтения"
+                                } else {
+                                    "Режим чтения"
+                                }))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let Some(reader) = &this.reader {
+                                        reader.update(cx, |view, cx| view.toggle_reading_focus(cx));
+                                    }
+                                })),
+                        )),
                 )
             })
             .child(

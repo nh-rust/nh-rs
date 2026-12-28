@@ -4,16 +4,20 @@
 
 > English translation of [USER_GUIDE.md](USER_GUIDE.md). This document is AI-assisted and may contain errors.
 
-Instructions for version `1.6.0`.
+Instructions for version `1.7.0`.
 
 ## 📦 Installation
 
-`bash packaging/install-linux.sh` interactively installs the latest Linux release as DEB, AppImage, portable ZIP or Flatpak. DEB requires `sudo` and APT; AppImage and ZIP are placed under `~/.local`. After installation, nh-rs appears in the application menu. To uninstall, run `bash packaging/uninstall-linux.sh` and select the installed format. The script reports and removes shortcuts for that installation from the user application menu and desktop. Uninstalling does not remove settings, keyring entries or user data.
+To install the latest release interactively, run `bash packaging/install-linux.sh` on Linux or `packaging\windows\install.bat` on Windows. Choose the edition first (Enter for `local-web`, `1` for the edition without it), then the installation format.
 
-- **Linux:** for DEB use `sudo apt install ./nh-rs_1.6.0-1_amd64.deb`. For AppImage, run `chmod +x nh-rs-1.6.0-x86_64.AppImage` and then start it. For portable ZIP, unpack the archive and run `nh-rs`. Flatpak requires Freedesktop Platform 25.08; see [Flatpak installation](../BUILD_EN.md#flatpak).
+On Linux, DEB requires `sudo` and APT; AppImage and ZIP are placed under `~/.local`. After installation, nh-rs appears in the application menu. To uninstall, run `bash packaging/uninstall-linux.sh` and select the installed format. If both Flatpak branches are installed, choose one; shared shortcuts are removed when the last branch is uninstalled. Uninstalling does not remove settings, keyring entries or user data.
+
+- **Linux:** for DEB use `sudo apt install ./nh-rs_1.7.0-1_amd64.deb`. For AppImage, run `chmod +x nh-rs-1.7.0-x86_64.AppImage` and then start it. For portable ZIP, unpack the archive and run `nh-rs`. Flatpak requires Freedesktop Platform 25.08; see [Flatpak installation](../BUILD_EN.md#flatpak).
 - **Windows:** open the MSI, choose a directory in the wizard and confirm the all-users installation. Start **nh-rs** from the Start menu. Use NSIS for a per-user installation, or EXE / unpacked ZIP for a portable run. The app starts without a console. If MSI fails, [create an installer log](../BUILD_EN.md#msi).
 
 After a manual build, packages are in `dist/` at the repository root. Dependencies and format-specific instructions are in the [manual build guide](../BUILD_EN.md).
+When downloading manually, choose a file with `local-web` in its name for local access.
+MSI uses a Russian-language wizard; NSIS supports Russian and English.
 
 ### Interface language
 
@@ -50,10 +54,10 @@ Requirements: Linux (X11/Wayland) or Windows 10/11. Linux system keyring storage
    - network failure, service error or rate limit → the application reports the reason. A key is never saved after a failed validation.
 3. If the system password store is unavailable, the application offers (§6.2 of `AGENTS.md`):
    - **Retry** after starting GNOME Keyring / KWallet;
-   - **Encrypted file with password** (Linux only), which encrypts the key with an age passphrase. Enter the passphrase twice when creating it and on every launch. It cannot be recovered; **Forgot password** deletes the file and returns to key entry. Protection depends entirely on password strength (12+ characters recommended, eight-character minimum);
+   - **Encrypted file with password** (Linux only), which encrypts the key with an age passphrase. With this backend selected, onboarding asks for the API key, passphrase and confirmation, including after a restart. There is no separate file-unlock screen. The passphrase cannot be recovered; **Forgot password** deletes the file and clears the fields. Protection depends entirely on password strength (12+ characters recommended, eight-character minimum);
    - **Do not save**, which keeps the key in memory until exit and requires re-entry on every launch.
 
-Windows uses Credential Manager and has no fallback; if storage fails, select **Retry**.
+Windows uses Credential Manager. If storage fails, select **Retry** or **Do not save**.
 
 The nhentai service issues API keys; see the [API documentation](https://nhentai.net/api/v2/docs).
 
@@ -70,8 +74,8 @@ The nhentai service issues API keys; see the [API documentation](https://nhentai
 - **Catalog filters** are set in Settings and apply to **all actions**: gallery lists, search and tag lists. When filters restrict the result (language, page count or exclusions), the heading becomes **Catalog · filters**.
 - **Search** is the field in the list header. It accepts keywords and service tags, such as `language:...` and `-tag` for exclusions. Automatic search starts after one second without typing; Enter submits immediately. The saved filter preset is added to the query.
 - After Enter, search, tag and settings fields lose focus; a click outside hides the cursor and outline. Clicking another field focuses it.
-- **Tags** opens lists of tags, artists, groups, parodies, characters, categories and languages. It has type tabs, prefix search and pagination. Select **Artists** and enter the beginning of a name without `artist:`; the service returns up to 50 matches. In the catalog search use `artist:"artist name"`. Clicking a tag opens its gallery catalog (**Tag: {name}**); clearing the search in that catalog returns to the tag list. Tags on gallery details are also clickable.
-- Catalog, search and tag collections show up to 25 works in a grid of up to five columns. Scroll to see lower rows. Click a card, or press Enter on a card selected with Tab, to open details.
+- **Tags** opens lists of tags, artists, groups, parodies, characters, categories and languages. It has type tabs, prefix search and pagination. Select **Artists** and enter the beginning of a name without `artist:`; the service returns up to 50 matches. Refine the query if the name is missing. In the catalog search use `artist:"artist name"`. Clicking a tag opens its gallery catalog (**Tag: {name}**); clearing the search in that catalog restores the galleries for the tag. Tags on gallery details are also clickable.
+- Catalog, search and tag collections show up to 25 works in a grid of up to five columns in normal mode. Scroll to see lower rows. Click a card, or press Enter on a card selected with Tab, to open details.
 - Hover over a title in catalog, favorites, history or offline-library cards to see the complete title. The reader header has the same tooltip.
 
 ### Pagination and navigation
@@ -87,9 +91,9 @@ The first artist name appears below a card title. With multiple artists, the car
 ## 📖 Reading
 
 1. The catalog has a cover thumbnail beside each title. Gallery details show the cover and title. When present, groups, parodies and characters appear on separate rows beneath the artists, with the remaining tags listed below. Select a tag to browse its galleries. **Published on the site** shows the publication date and time in the computer’s time zone when present in service data; the UTC offset for that date is shown in parentheses. The page-preview grid is below; click a thumbnail to open it in the reader.
-2. **Enlarge page previews** switches to larger thumbnails. The exact size depends on the window width. Select it again to return to normal. The choice applies to all galleries.
-3. Hold the left mouse button on a page preview to inspect it quickly. After 0.5 seconds, a full-size overlay opens over the details page. It remains open while the button is held and closes on release. A release before one second opens the normal reader at that page.
-4. **Read** opens the reader: pages load while scrolling and the next pages are preloaded. Loading pages reserve their expected height, so the scroll position does not jump.
+2. **Larger page previews** switches to larger thumbnails. The exact size depends on the window width. Select **Smaller page previews** to return to normal. The choice applies to all galleries.
+3. Hold the left mouse button on a page preview to inspect it quickly. After 0.5 seconds, a full-size overlay opens over the details page. It remains open while the button is held and closes on release. A short click opens the regular reader at that page.
+4. **Read** opens the reader in the selected mode. With vertical scrolling, pages load as you scroll and the next pages are preloaded. Loading pages reserve their expected height, so the scroll position does not jump.
 5. A failed page load shows an error and **Retry**.
 6. **← Back** returns to gallery details. **Home** opens the first catalog page with saved filters; leaving the reader records the current page in history.
 
@@ -97,9 +101,10 @@ Pages are cached in memory and on disk under the application cache directory, so
 
 ### Reading modes
 
-The reader header has two switches. Both apply immediately and are saved in `settings.toml` across restarts:
+The switches in the reader header apply immediately. The page layout and RTL settings are saved in `settings.toml` across restarts:
 
-- **Mode: scroll / Mode: page** — vertical scrolling through all pages, or one page at a time with **‹ Back** / **Next ›** buttons. Neighboring pages are preloaded. When switching to scroll mode, the list opens at the current page.
+- **Reading focus** switches the reader interface to a black AMOLED background with muted white text. Image brightness and reading position are preserved. Select it again to return to the selected theme.
+- **Mode: scrolling / Mode: single page** — vertical scrolling through all pages, or one page at a time with **‹ Back** / **Next ›** buttons. Neighboring pages are preloaded. When switching to scroll mode, the list opens at the current page.
 - **RTL: on / off** — swaps the navigation buttons and page-turn areas in single-page mode.
 
 In single-page mode, click the highlighted area on the right to go forward or on the left to go back. RTL swaps the sides. Available areas show arrows in every theme, and the highlight grows stronger on hover. On the first and last pages, only the available direction is shown.
@@ -149,8 +154,10 @@ Open **Settings** from the sidebar. Section tabs are on the left in wide windows
 - **Downloads and storage:** CBZ export folder, offline copy count, and storage use. **Clear cache** removes temporary images; **Clear offline** deletes downloaded copies. Cleanup is available once file operations finish. History, favorites, and CBZ archives are preserved.
 - **[Connection](#connection-and-proxy):** configure the proxy, see the active mode, and test API access.
 - **Account:** see where the key is stored, change it, or log out and return to onboarding.
-- **About:** version, links, and the built-in **What’s new in version 1.6.0** notes, available offline.
-- **Check for updates** compares the current version with the latest stable release. If GitHub provides a compatible file with a checksum, AppImage and portable ZIP installations with `nh-rs-portable.txt` beside the executable show **Install update**. Close and restart after installation. If only **Open release** is available, update manually with the package, installer or package manager.
+- **Local access:** this entry is disabled in the standard edition. Install `local-web` to use it.
+- **About:** version, links, and the built-in release notes, available offline.
+- **Check for updates** compares the current version with the latest stable release. If GitHub provides a compatible file with a checksum, AppImage, standalone BIN/EXE with their release filenames, and portable ZIP installations with `nh-rs-portable.txt` show **Install update**. Close and restart after installation. If only **Open release** is available, update manually with the package, installer or package manager.
+- Updates keep the installed edition. **Local access** is disabled in the standard edition. To enable it, choose **About → Switch to a version with local-web support**. The in-app installer can switch even at the same version. For other formats, open the release and install the asset with `local-web` in its name. The Linux install script also accepts `--local-web`.
 
 The settings file contains no secrets: `settings.toml` is under the application config directory (XDG on Linux, Known Folders on Windows).
 
@@ -177,10 +184,30 @@ Settings on it. The QR and link share one use and expire after two minutes.
 Select **New link and QR code** for another device or after expiration.
 
 The browser provides the catalog, search, gallery details and reader as well
-as bookmarks, history and appearance shared with the PC. The reader follows
-the desktop's scrolling or single-page setting, including RTL page turns.
-Theme and language changes in the browser also apply on the PC. API-key
-management remains in the desktop app.
+as bookmarks and history shared with the PC, plus settings. The browser tab
+shows the nh-rs icon and your current section, gallery title or reader page.
+Lists show at most two cards per row. Tap a cover or title to open the gallery, the artist's name
+to find their work, or the heart to add or remove a bookmark. On the gallery
+page, tap the cover to start at page 1, or expand **Page previews** and tap a
+thumbnail to start reading there. The bookmark icon saves a gallery locally;
+the heart adds or removes it from the nhentai account signed in on the PC.
+**Comments** load automatically below the gallery details, with author names,
+dates, and pagination. The request uses the account signed in on the PC.
+
+Choose **Single page** or **Vertical scrolling** in **Settings → Reading mode**
+or below the reader pages. The reader uses the desktop setting until you choose
+a mode in the browser. The browser remembers your choice for the current local
+access address, and switching modes in the reader keeps your place. The controls
+below the pages also let you see the current page number or jump to another page.
+In single-page mode, tap either edge
+of the reading area to turn pages. The desktop's RTL setting reverses the
+directions. Theme and language changes in the browser also apply on the PC.
+API-key management remains in the desktop app.
+
+**Reading focus** uses a black AMOLED background and muted white text for the
+interface, while preserving the manga and your reading position. Use the button
+above the pages to switch back to your selected theme. In the browser, `Esc`
+also switches back.
 
 **Disconnect all devices** revokes active sessions and the one-time link.
 **Turn off local access** also stops the server, as does closing the app or
@@ -193,13 +220,13 @@ this feature; see [build instructions](DEVELOPMENT_EN.md#build-and-run).
 
 ## 🔐 Security in brief
 
-- The key is stored only in protected form: system keyring / Credential Manager, or an optional Linux `api-key.age` file encrypted with a passphrase. It is never stored or logged in plaintext.
+- The key is saved only in protected form: system keyring / Credential Manager, or an optional Linux `api-key.age` file encrypted with a passphrase. It is never saved or logged in plaintext. With **Do not save**, the key stays in memory until exit.
 - Details: [SECURITY_EN.md](SECURITY_EN.md).
 
 ## ❓ FAQ
 
-**“System storage unavailable” on startup.** On Linux, start GNOME Keyring or KWallet and select **Retry**, or choose another backend. On Windows, check Credential Manager and select **Retry**.
+**“Storage unavailable” on startup.** On Linux, start GNOME Keyring or KWallet and select **Retry**, or choose another backend. On Windows, check Credential Manager and select **Retry** or **Do not save**.
 
 **The key was accepted, but the catalog does not open.** The service may have rejected it later with 401/403. The application returns to Onboarding and deletes the key; enter it again.
 
-**The application does not start without a network.** Onboarding requires key validation, so entering a key is impossible offline. For network-free development, use `NH_RS_MOCK_API=1` with test data (see [DEVELOPMENT_EN.md](DEVELOPMENT_EN.md)).
+**Can I use the app without a network?** Signing in with a new key requires API validation. If the app already loads your key from system storage, downloaded works are available in **Offline** without a network. For network-free development, use `NH_RS_MOCK_API=1` with test data (see [DEVELOPMENT_EN.md](DEVELOPMENT_EN.md)).

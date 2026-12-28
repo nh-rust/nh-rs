@@ -27,8 +27,10 @@
   <releases>
     <release version="1.7.0" date="2026-12-28">
       <description>
-        <p>Build with the optional local-web feature to browse and read on a phone over the local network. Pair using a one-time QR code and share bookmarks, reading history and appearance with the desktop app.</p>
-        <p xml:lang="ru">В сборке с опциональным модулем local-web каталог и ридер доступны с телефона по локальной сети. Подключайтесь по одноразовому QR-коду и используйте общие с ПК закладки, историю чтения и оформление.</p>
+        <p>Choose the local-web edition to browse, read and view comments on a phone over the local network. Pair with a one-time QR code and share bookmarks, reading history and appearance with the desktop app.</p>
+        <p xml:lang="ru">Выберите сборку local-web, чтобы открывать каталог, ридер и комментарии с телефона по локальной сети. Подключайтесь по одноразовому QR-коду и используйте общие с ПК закладки, историю чтения и оформление.</p>
+        <p>In-app updates keep the installed edition. Both readers offer AMOLED reading focus.</p>
+        <p xml:lang="ru">Встроенное обновление сохраняет вариант сборки. В обоих ридерах есть режим чтения с AMOLED-палитрой.</p>
       </description>
     </release>
     <release version="1.6.0" date="2026-12-28">

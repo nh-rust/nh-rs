@@ -2,8 +2,9 @@
 
 [English version](TEST_MACHINE_EN.md)
 
-Документ описывает окружение и результаты проверок `nh-rs` 1.6.0,
-зафиксированные 27 декабря 2026 года. 
+Здесь записаны характеристики тестовых машин и исторические результаты
+проверок от 26–27 декабря 2026 года. Результаты для 1.7.0 приведены отдельно
+в [журнале разработки](PROGRESS.md#версия-170--локальный-веб-доступ-2026-12-28).
 
 ## Краткая информация
 
@@ -19,7 +20,7 @@
 | Графическая сессия | Wayland                                     |
 | Композитор         | Mango WM 0.19.19                            |
 | Текущий монитор    | 2560×1440, 164.998 Гц, масштаб Wayland 1.25 |
-| Проект             | `nh-rs` 1.6.0                               |
+| Проект             | `nh-rs` 1.2.0 (исходный замер)               |
 | Ветка проекта      | `dev`                                       |
 
 ## Операционная система и графика
@@ -105,7 +106,7 @@ VK_KHR_xlib_surface: available
 ## Состояние проекта при сборе данных
 
 - Ветка: `dev`.
-- Версия пакета из `Cargo.toml`: `1.6.0`.
+- Версия пакета из `Cargo.toml` при исходном замере: `1.2.0`.
 - GPUI собирается с одной версией `gpui` 0.3.0 и одной версией
   `gpui-component` 1.0.0.
 
@@ -127,10 +128,10 @@ cargo check: pass
 cargo test: 144 passed; 0 failed
 ```
 
-Для подготовки исходников 1.6.0 на этой Linux-машине дополнительно прошли
+Для подготовки исходников 1.3.0 на этой Linux-машине дополнительно прошли
 `cargo fmt --all -- --check`, `cargo check`, `cargo test` (154 теста),
 `cargo clippy --all-targets -- -D warnings`, `cargo build` и
-`RUSTDOCFLAGS="-D warnings" cargo doc --no-deps`. 
+`RUSTDOCFLAGS="-D warnings" cargo doc --no-deps`.
 
 В отдельной Wayland-сессии Mango WM на `MockMangaApi` проверены переключение
 масштаба 100/125/150% в настройках, перестроение сетки каталога и сохранение
@@ -168,7 +169,7 @@ cargo tree -d
 | Драйвер GPU      | `32.0.16.1692`                                                                                          |
 | Монитор          | 2560×1440, 164 Гц, масштаб Windows 125%                                                                 |
 | Режим рендеринга | GPUI Windows backend; в графе зависимостей собирается `gpui_renderer_d3d11` (runtime не профилировался) |
-| Проект           | `nh-rs` 1.6.0                                                                                           |
+| Проект           | `nh-rs` 1.2.0                                                                                           |
 | Ветка проекта    | `dev`                                                                                                   |
 | Коммит           | `45c180a`                                                                                               |
 
@@ -218,7 +219,7 @@ cargo -V
 | `cargo check`                                               | pass                                            | 2026-12-26 |
 | `cargo clippy --all-targets -- -D warnings`                 | pass                                            | 2026-12-26 |
 | `cargo test`                                                | 136 passed; 0 failed                            | 2026-12-26 |
-| `cargo build --release` через `packaging/windows/build.bat` | pass; создан `dist/nh-rs-1.6.0-windows-x64.exe` | 2026-12-26 |
+| `cargo build --release` через `packaging/windows/build.bat` | pass; создан `dist/nh-rs-1.2.0-windows-x64.exe` | 2026-12-26 |
 | Запуск debug-сборки                                         | pass                                            | 2026-12-26 |
 | Запуск release-сборки                                       | pass                                            | 2026-12-26 |
 | Встроенная иконка EXE                                       | pass                                            | 2026-12-26 |

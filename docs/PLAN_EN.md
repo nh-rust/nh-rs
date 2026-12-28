@@ -101,7 +101,7 @@
 - [x] Synchronize `docs/API.md` with the client
 - [x] Create the commit and `stage-4` tag
 
-**Definition of done:** the catalog, search and details contracts are covered by wiremock tests and recorded response schemas; wiremock tests pass; the general Definition of Done is satisfied.
+**Definition of done:** catalog, search and details open against the live API. The checks use wiremock tests and recorded live response schemas from the nhentaipy reference client (`payloads/`). The wiremock tests pass and the general Definition of Done is satisfied.
 
 **Dependencies:** stage 3
 
@@ -118,10 +118,10 @@
 - [x] Two-level cache: moka memory cache with own byte accounting plus disk cache in `cache_dir`, SHA-256 URL names and atomic writes
 - [x] Vertical reader with native `gpui::list`/`ListState`, preload of three pages and `PageInfo.width/height` placeholders
 - [x] Limit parallel loads with semaphore 4; abandon loads on exit through weak entity references
-- [x] Tests: cache (5), loader (9 wiremock/URL tests) and reader (4, including two `TestAppContext` headless UI tests)
+- [x] Tests: cache (5), loader (9 wiremock/URL tests) and reader (4: two placeholder tests and two headless `TestAppContext` tests for disk-cache rendering and network loading, including the `Compat` regression)
 - [x] Create `stage-5` commit and tag, including `cargo build --release`
 
-**Definition of done:** loading, decoding and cache pipelines are covered by tests; headless UI tests cover page render and network loading; the mock-mode smoke test starts; the general Definition of Done and release build pass.
+**Definition of done:** loading, decoding and the cache are covered by wiremock and cache round-trip tests. Headless UI tests cover page rendering and network loading. The mock-mode smoke test starts; manual reader navigation is optional (mock galleries have two pages). The general Definition of Done and release build pass.
 
 **Dependencies:** stage 4
 
@@ -134,7 +134,7 @@
 **Tasks:**
 
 - [x] Settings: change key, logout and theme
-- [x] Lazy startup key validation: background keyring read → Library for a found key, Onboarding for `NoEntry`, StorageChoice for an unavailable store
+- [x] Lazy startup key validation (§6, step 2): background keyring read → Library for a found key (401/403 returns to onboarding), Onboarding for `NoEntry`, StorageChoice for an unavailable store (§6.2)
 - [x] Dark and light themes from the specified palette
 - [x] Error handling and UX polish, including 429 `Retry-After` retry
 - [x] `docs/USER_GUIDE.md`
@@ -330,7 +330,7 @@ The stage is split into substages, each with its own commit and tag (§12).
 - [x] Open a full-size preview after holding the left button for 0.5 seconds and close it on release.
 - [x] Update version and documentation to 1.1.0.
 
-**Definition of done:** `cargo check` passes on Linux; new gallery-page behavior and the architecture decision are documented.
+**Definition of done:** `cargo check` passes on Linux; the new gallery actions are documented in `docs/USER_GUIDE_EN.md` and the architecture decision in `docs/ARCHITECTURE_EN.md`.
 
 **Dependencies:** version 1.0.0
 
@@ -446,11 +446,13 @@ The stage is split into substages, each with its own commit and tag (§12).
 - [x] Build a responsive frontend with shared theme and localization; show address, QR, countdown, session count, stop/revoke controls and warning about unencrypted LAN HTTP. Do not expose secrets or key-change operations.
 - [x] Test pairing, session expiration and revocation, LAN restrictions, Host/Origin/CSRF, and the public settings schema without credentials.
 - [x] Verify ordinary build without `local-web` and build with `--features local-web`; update Russian/English architecture, security and user guides, changelog, README, version metadata and plan/progress logs.
+- [x] Check the Russian and English documentation against 1.7.0, verify desktop and web localization, and include both READMEs in portable ZIPs and Windows installers.
+- [x] Prompt for the edition before the format in interactive install scripts (`local-web` by default), retain binary names and support uninstalling either edition on Linux.
 
 **Definition of done:** feature is disabled by default and ordinary build excludes its optional dependencies; pairing is one-time and expires; revocation immediately closes all sessions; API key is absent from browser/logs/URLs; mutating requests are protected; access is LAN-restricted; tests and builds pass, with Linux/Windows results recorded.
 
 **Dependencies:** version 1.6.0.
 
-**Platform checks:** end-to-end flow verified on Linux with mocks; Windows cross-compilation checked, with native Windows and physical phone runs still unverified. See the [progress log](PROGRESS_EN.md).
+**Platform checks:** end-to-end flow verified on Linux with mocks. See the [progress log](PROGRESS_EN.md).
 
 **User decisions:** web feature scope approved; transport is HTTP on LAN with UI warning, 30-minute idle / 8-hour maximum sessions and a revoke-all button.

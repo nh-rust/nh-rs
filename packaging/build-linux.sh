@@ -7,23 +7,23 @@ if [[ $(uname -sm) != 'Linux x86_64' ]]; then
   echo 'Скрипт рассчитан на Linux x86-64.' >&2
   exit 1
 fi
-native=false
-if [[ $# == 0 ]]; then native=true; fi
-for format in "$@"; do
-  case "$format" in
-    bin|zip|appimage) native=true ;;
-    deb|deb-docker|deb-native|flatpak) ;;
-    *) echo 'Использование: bash packaging/build-linux.sh [bin] [zip] [deb|deb-docker|deb-native] [appimage] [flatpak]' >&2; exit 2 ;;
+minimum=false
+local_web=false
+formats=()
+for arg in "$@"; do
+  case "$arg" in
+    minimum|--minimum) minimum=true ;;
+    local-web|--local-web) local_web=true ;;
+    bin|zip|deb|deb-docker|deb-native|appimage|flatpak) formats+=("$arg") ;;
+    *) echo 'Использование: bash packaging/build-linux.sh [--minimum] [--local-web] [bin] [zip] [deb|deb-docker|deb-native] [appimage] [flatpak]' >&2; exit 2 ;;
   esac
 done
+if [[ $minimum == false && $local_web == false ]]; then minimum=true; local_web=true; fi
+if [[ ${#formats[@]} == 0 ]]; then formats=(bin); fi
 
 VERSION=$(grep -m1 '^version =' Cargo.toml | cut -d '"' -f 2)
 DIST="$PWD/dist"
 mkdir -p "$DIST" target
-if [[ $native == true ]]; then
-  cargo build --release --locked
-  install -m755 target/release/nh-rs "$DIST/nh-rs-${VERSION}-linux-x86_64.bin"
-fi
 
 ensure_linuxdeploy() {
   local tools=$1 work=$2
@@ -56,7 +56,7 @@ appimage() (
   fi
   desktop-file-validate assets/io.github.skadi_project.nh_rs.desktop
   ensure_linuxdeploy "$tools" "$work"
-  install -Dm755 target/release/nh-rs "$appdir/usr/bin/nh-rs"
+  install -Dm755 "$binary" "$appdir/usr/bin/nh-rs"
   app_id=io.github.skadi_project.nh_rs
   install -m644 assets/io.github.skadi_project.nh_rs.desktop "$work/$app_id.desktop"
   # appimagetool looks for the desktop basename with the .appdata.xml suffix.
@@ -65,7 +65,7 @@ appimage() (
   ln -s "usr/share/icons/hicolor/512x512/apps/$app_id.png" "$appdir/.DirIcon"
   cd "$work"
   linuxdeploy --appimage-extract-and-run --appdir nh-rs --desktop-file "$app_id.desktop" --output appimage
-  install -m755 ./*.AppImage "$DIST/nh-rs-${VERSION}-x86_64.AppImage"
+  install -m755 ./*.AppImage "$DIST/$name-${VERSION}-x86_64.AppImage"
 )
 
 build_flatpak() (
@@ -75,27 +75,54 @@ build_flatpak() (
   mkdir -p "$work/source/.cargo"
   cp -R Cargo.toml Cargo.lock build.rs CHANGELOG.md CHANGELOG_EN.md LICENSE README.md src assets "$work/source/"
   cp packaging/nh-rs.flatpak.json "$work/nh-rs.json"
+  branch=stable
+  if [[ $variant == local-web ]]; then
+    branch=local-web
+    sed -i -e 's/"branch": "stable"/"branch": "local-web"/' \
+      -e 's/cargo build --release --frozen/cargo build --release --frozen --features local-web/' "$work/nh-rs.json"
+  fi
   cd "$work/source"
   cargo vendor --locked vendor > .cargo/config.toml
   cd "$work"
   flatpak-builder --user --repo=repo build nh-rs.json
-  flatpak build-bundle repo "$DIST/nh-rs-${VERSION}-x86_64.flatpak" \
-    io.github.skadi_project.nh_rs stable
+  flatpak build-bundle repo "$DIST/$name-${VERSION}-x86_64.flatpak" \
+    io.github.skadi_project.nh_rs "$branch"
 )
 
-for format in "$@"; do
-  case "$format" in
-    zip) bash packaging/make-zip.sh ;;
-    deb)
-      if [[ -f /etc/debian_version ]]; then
-        bash packaging/build-deb.sh native
-      else
-        bash packaging/build-deb.sh docker
-      fi ;;
-    deb-docker) bash packaging/build-deb.sh docker ;;
-    deb-native) bash packaging/build-deb.sh native ;;
-    appimage) appimage ;;
-    flatpak) build_flatpak ;;
-  esac
-done
+build_variant() {
+  local variant=$1 name=nh-rs format
+  local target="$PWD/target/dist-$variant"
+  local binary="$target/release/nh-rs"
+  local features=(--no-default-features)
+  if [[ $variant == local-web ]]; then
+    name=nh-rs-local-web
+    features+=(--features local-web)
+  fi
+  for format in "${formats[@]}"; do
+    case "$format" in
+      bin|zip|appimage)
+        cargo build --release --locked --target-dir "$target" "${features[@]}"
+        install -m755 "$binary" "$DIST/$name-${VERSION}-linux-x86_64.bin"
+        break ;;
+    esac
+  done
+  for format in "${formats[@]}"; do
+    case "$format" in
+      zip) bash packaging/make-zip.sh "$binary" "$name" ;;
+      deb)
+        if [[ -f /etc/debian_version ]]; then
+          bash packaging/build-deb.sh native "$variant"
+        else
+          bash packaging/build-deb.sh docker "$variant"
+        fi ;;
+      deb-docker) bash packaging/build-deb.sh docker "$variant" ;;
+      deb-native) bash packaging/build-deb.sh native "$variant" ;;
+      appimage) appimage ;;
+      flatpak) build_flatpak ;;
+    esac
+  done
+}
+
+if [[ $minimum == true ]]; then build_variant minimum; fi
+if [[ $local_web == true ]]; then build_variant local-web; fi
 echo "Готово: $DIST/"

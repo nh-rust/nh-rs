@@ -47,6 +47,9 @@ Windows 10 or Windows 11 SDK
 ## Build and run
 
 System locale detection uses `sys-locale`. Settings support `system`, `russian` and `english`. Static translations live in `src/ui/i18n.rs`; dynamic messages use `tr_format!` with complete templates for both languages. Errors and screen statuses are translated when rendered, so existing messages update after a language change.
+The web `labels` dictionary in `src/local_web/web/app.js` contains both locales.
+The browser language selects Russian or English before pairing; after pairing,
+the desktop application supplies the language.
 
 ```bash
 cargo build          # debug build
@@ -64,8 +67,8 @@ cargo clippy --features local-web --all-targets -- -D warnings
 
 The ordinary build without `--features local-web` excludes the listener, web
 assets and QR generator. There is no separate frontend build: HTML, CSS and JS
-are embedded from `src/local_web/web/`. Standard packaging scripts build the
-version without the module.
+are embedded from `src/local_web/web/`. Cargo builds `minimum` by default;
+release scripts build both `minimum` and `local-web` unless a variant is selected.
 
 For `cargo build`, `cargo run` and `cargo test`, Cargo preserves line numbers in nh-rs for stack traces and disables dependency debug information. If local variables are needed in a debugger, temporarily change `debug = "line-tables-only"` to `debug = 2` in `[profile.dev]`. To debug dependencies too, remove the `[profile.dev.package."*"]` override. Cargo recompiles affected packages after a profile change.
 
@@ -78,6 +81,7 @@ Environment variables:
 - `NH_RS_MOCK_API=1` or `true` — use `MockMangaApi` and test data without a network;
 - `NH_RS_API_BASE_URL` — override the API base URL;
 - `NH_RS_IMAGE_HOSTS` — comma-separated image mirrors (by default `https://i1..i4.nhentai.net`), useful for tests and network-free development such as a local mock server.
+- `NH_RS_PREVIEW_HOSTS` — separate mirror list for covers and thumbnails. If only `NH_RS_IMAGE_HOSTS` is set, previews use the same list.
 
 ## Checks
 
@@ -182,7 +186,7 @@ After any dependency change, run `cargo tree -d`; there must be no duplicate GPU
 
 - The virtualized page list uses native `gpui::list`, not `gpui-component::List`: `ListState::new(count, ListAlignment::Top, overdraw)` and a renderer `(ix, &mut Window, &mut App) -> AnyElement`. Scrolling uses `list_state.set_scroll_handler(...)`; `ListScrollEvent.visible_range` supplies visible indexes for preloading.
 - Every list item has a fixed height. The placeholder height is derived from `PageInfo.width/height` multiplied by viewport width (`placeholder_height` in `ui/reader.rs`); the image is `img(Arc<RenderImage>)` in a box of the same height with `ObjectFit::Contain` by default.
-- `ImageLoader` is an `Arc<ImageLoaderHandle>`, one per application in `AppView`, so the cache survives screen recreation. Blocking work runs in `cx.background_executor().spawn(async { ... })`; the result uses `weak.update(cx, ...)`. If the entity was removed, this returns no-op and acts as cancellation on screen exit.
+- `ImageLoader` is an `Arc<ImageLoaderHandle>`, one per application in `AppView`, so the cache survives screen recreation. Blocking work runs in `cx.background_executor().spawn(async { ... })`; the result uses `weak.update(cx, ...)`. The download may still finish after the screen is closed, but it does not update a removed entity.
 - `ImageLoader::for_tests(hosts, limit, disk_dir)` avoids mutating the environment; `std::env::set_var` is unsafe in edition 2024 and races parallel tests. Mirror hosts are wiremock server URLs.
 - Use `tokio::sync::Semaphore`, not `futures::lock`, which has no semaphore in 0.3. Tokio’s normal dependency has the `sync` feature; `rt/macros/net` are dev features.
 - Moka limits the number of entries, not bytes. The byte limit uses own accounting in `images::cache::MemoryCache` (byte counter plus insertion queue). `moka::entry_count()` is eventual; use own accounting immediately after `insert` in tests.
@@ -214,9 +218,9 @@ The release profile is set in `Cargo.toml` (`lto = "thin"`, `codegen-units = 1`,
 
 ### Common release step
 
-The application version comes from `Cargo.toml`. For a new release, synchronize `Cargo.lock`, the NSIS `APP_VERSION` and AppStream metadata. Add `## [version] - YYYY-MM-DD` to both `CHANGELOG.md` and `CHANGELOG_EN.md` with `###` headings and one bullet per line. Settings embeds the section in the selected language. Update checks compare versions using SemVer. Tags, filenames and asset metadata are described in [Publishing on GitHub](../BUILD_EN.md#publishing-on-github).
+The application version comes from `Cargo.toml`. For a new release, synchronize `Cargo.lock` and AppStream metadata. The Windows build script passes the version to NSIS and WiX. Add `## [version] - YYYY-MM-DD` to both `CHANGELOG.md` and `CHANGELOG_EN.md` with `###` headings and one bullet per line. Settings embeds the section in the selected language. Update checks compare versions using SemVer. Tags, filenames and asset metadata are described in [Publishing on GitHub](../BUILD_EN.md#publishing-on-github).
 
-Both scripts write versioned files to `dist/` at the repository root. `target/` is for compilation. Select only formats whose tools are installed (see [BUILD_EN.md](../BUILD_EN.md)).
+Both scripts write versioned files to `dist/` at the repository root. Each selected format is built in both editions by default. Select one with `--minimum` or `--local-web` on Linux, or `-Minimum` or `-LocalWeb` on Windows. Select only formats whose tools are installed (see [BUILD_EN.md](../BUILD_EN.md)).
 
 ```bash
 bash packaging/build-linux.sh bin zip deb appimage flatpak

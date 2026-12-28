@@ -35,7 +35,7 @@ use crate::ui::input as input_behavior;
 use crate::ui::theme::current_palette;
 
 /// Результат попытки onboarding (для отображения и реакции корневого вида).
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum OnboardingOutcome {
     /// Ключ сохранён, переход в приложение (этап 3: Library).
     KeySaved,
@@ -44,7 +44,7 @@ pub enum OnboardingOutcome {
     /// Сеть недоступна — ключ не сохранён (§6).
     NetworkError,
     /// Другая ошибка проверки — показываем безопасное сообщение API-слоя.
-    ValidationError(String),
+    ValidationError(ApiError),
     /// Хранилище недоступно — показать выбор хранилища (§6.2).
     StorageUnavailable,
     /// Парольная фраза слишком короткая (§6.2: минимум 8 символов).
@@ -61,7 +61,7 @@ impl OnboardingOutcome {
             Ok(true) => None,
             Ok(false) | Err(ApiError::Unauthorized(_)) => Some(Self::InvalidKey),
             Err(ApiError::Network(_)) => Some(Self::NetworkError),
-            Err(err) => Some(Self::ValidationError(err.user_message())),
+            Err(err) => Some(Self::ValidationError(err)),
         }
     }
 }
@@ -136,33 +136,16 @@ impl OnboardingView {
     /// Создаёт поля ввода при первом render (нужен `&mut Window`).
     fn ensure_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.key_input.is_none() {
-            let input = cx.new(|cx| {
-                InputState::new(window, cx)
-                    .masked(true)
-                    .placeholder(tr_static("API-ключ"))
-            });
+            let input = cx.new(|cx| InputState::new(window, cx).masked(true));
             input_behavior::blur_on_enter(&input, window, cx);
             self.key_input = Some(input);
         }
         #[cfg(target_os = "linux")]
         if self.passphrase_input.is_none() && self.backend == SecretBackend::PassphraseFile {
-            let input = cx.new(|cx| {
-                InputState::new(window, cx)
-                    .masked(true)
-                    .placeholder(tr_format!(
-                        "Парольная фраза (мин. {} симв., рекомендуется {}+)",
-                        "Passphrase (at least {} characters, {}+ recommended)",
-                        secrets::passphrase_file::MIN_PASSPHRASE_LEN,
-                        secrets::passphrase_file::RECOMMENDED_PASSPHRASE_LEN
-                    ))
-            });
+            let input = cx.new(|cx| InputState::new(window, cx).masked(true));
             input_behavior::blur_on_enter(&input, window, cx);
             self.passphrase_input = Some(input);
-            let confirm = cx.new(|cx| {
-                InputState::new(window, cx)
-                    .masked(true)
-                    .placeholder(tr("Повторите парольную фразу"))
-            });
+            let confirm = cx.new(|cx| InputState::new(window, cx).masked(true));
             input_behavior::blur_on_enter(&confirm, window, cx);
             self.passphrase_confirm = Some(confirm);
         }
@@ -364,6 +347,7 @@ impl Render for OnboardingView {
             );
         }
         if let Some(entity) = &self.key_input {
+            input_behavior::localize_placeholder(entity, "API-ключ", window, cx);
             view = view.child(div().w(rems(20.)).max_w_full().child(
                 input_behavior::blur_on_outside(entity.clone(), Input::new(entity), cx),
             ));
@@ -379,11 +363,24 @@ impl Render for OnboardingView {
                             .child(tr("Защита файла целиком зависит от стойкости вашего пароля. Восстановить фразу нельзя.")),
                     );
                 if let Some(entity) = &self.passphrase_input {
+                    let label = tr_format!(
+                        "Парольная фраза (мин. {} симв., рекомендуется {}+)",
+                        "Passphrase (at least {} characters, {}+ recommended)",
+                        secrets::passphrase_file::MIN_PASSPHRASE_LEN,
+                        secrets::passphrase_file::RECOMMENDED_PASSPHRASE_LEN
+                    );
+                    input_behavior::set_placeholder(entity, label, window, cx);
                     view = view.child(div().w(rems(20.)).max_w_full().child(
                         input_behavior::blur_on_outside(entity.clone(), Input::new(entity), cx),
                     ));
                 }
                 if let Some(entity) = &self.passphrase_confirm {
+                    input_behavior::localize_placeholder(
+                        entity,
+                        "Повторите парольную фразу",
+                        window,
+                        cx,
+                    );
                     view = view.child(div().w(rems(20.)).max_w_full().child(
                         input_behavior::blur_on_outside(entity.clone(), Input::new(entity), cx),
                     ));
@@ -417,7 +414,7 @@ impl Render for OnboardingView {
                 OnboardingOutcome::NetworkError => {
                     (tr("Сеть недоступна. Ключ не сохранён."), palette.error)
                 }
-                OnboardingOutcome::ValidationError(message) => (message.clone(), palette.error),
+                OnboardingOutcome::ValidationError(error) => (error.user_message(), palette.error),
                 OnboardingOutcome::StorageUnavailable => (
                     tr("Системное хранилище недоступно. Выберите вариант хранения."),
                     palette.error,
@@ -525,22 +522,23 @@ mod tests {
 
     #[test]
     fn validation_reports_http_errors_without_rejecting_key() {
-        assert_eq!(
+        assert!(matches!(
             OnboardingOutcome::validation_failure(Err(ApiError::Http {
                 status: 404,
                 message: "private response body".into(),
             })),
-            Some(OnboardingOutcome::ValidationError(
-                "Ошибка сервиса (HTTP 404).".into(),
-            )),
-        );
-        assert_eq!(
+            Some(OnboardingOutcome::ValidationError(ApiError::Http {
+                status: 404,
+                ..
+            }))
+        ));
+        assert!(matches!(
             OnboardingOutcome::validation_failure(Err(ApiError::RateLimited {
                 retry_after: Some(30),
             })),
-            Some(OnboardingOutcome::ValidationError(
-                "Превышен лимит запросов. Повторите через 30 с.".into(),
-            )),
-        );
+            Some(OnboardingOutcome::ValidationError(ApiError::RateLimited {
+                retry_after: Some(30)
+            }))
+        ));
     }
 }

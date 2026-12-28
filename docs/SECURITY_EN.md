@@ -27,10 +27,14 @@ The keyring service ID is `com.skadi-project.nh-rs`; the entry name is `api-key`
 - The passphrase is entered twice on the onboarding screen (passphrase + confirmation) when the backend is created. It must contain at least eight characters; 12 or more are recommended and shown in the placeholder. It exists only as a `SecretString` and is zeroized on drop.
 - The passphrase cannot be recovered. **Forgot password** deletes `api-key.age` and clears the fields so a new API key can be entered.
 - Writes are atomic: a `tempfile` in the same directory is persisted with `rename`; file mode 0600 and directory mode 0700 are set before data is written.
-- Encryption and decryption run in the background executor (`cx.spawn`); scrypt is intentionally slow, about one second. The UI shows a **Checking…** indicator.
+- The screen shows **Checking…** while validating the key and saving the file. The write after validation and file deletion via **Forgot password** run on the GPUI thread.
 - Silent fallback is forbidden. When Secret Service is unavailable, the user explicitly chooses the backend and the screen explains the protection level: “the file’s protection depends entirely on the strength of your password.” The choice is stored in `settings.toml` (`secret_backend`).
 
 ## Key-handling rules
+
+The proxy password is separate from the API key. Opt in to Credential Manager or Secret Service storage, or keep it in memory for the current session. `settings.toml` records the mode, address, port, username, and credential ID. Connection diagnostics do not send the API key. A failed manual proxy does not fall back to a direct connection. HTTP Basic credentials are not separately encrypted on the hop to an HTTP proxy; HTTPS uses TLS to the proxy. SOCKS5 authentication does not encrypt its credentials on its own.
+
+In System mode on Linux, nh-rs reads GSettings without copying desktop-configured proxy credentials to its settings or keyring.
 
 - The key is never logged (`tracing`) and never included in error messages, panic messages, crash reports or `Debug`/`Display` output of models and errors; unit tests verify this.
 - In memory, the key is a `secrecy::SecretString`. `expose_secret()` is called only while building the authorization header or writing to storage (`KeyringStore::set`, `PassphraseFileStore::encrypt_to`).
@@ -41,13 +45,13 @@ The keyring service ID is `com.skadi-project.nh-rs`; the entry name is `api-key`
 
 ## Key lifecycle (stage 6, §6)
 
-- **Startup:** only the keyring backend queries storage in the background executor (blocking D-Bus / Credential Manager). A found key goes directly to the catalog with lazy validation; no entry opens onboarding; unavailable storage opens the storage-choice screen with **Retry**. `session` and `passphrase_file` do not query keyring at startup: the user enters the passphrase or key as required (§6.2 says not to query keyring when the selected backend is not keyring).
+- **Startup:** only the keyring backend queries storage in the background executor (blocking D-Bus / Credential Manager). A found key goes directly to the catalog with lazy validation; no entry opens onboarding; unavailable storage opens the storage-choice screen with **Retry**. In `session` mode, enter the key again. In `passphrase_file` mode, onboarding asks for the key, passphrase and confirmation to write the file again. Version 1.7.0 has no passphrase-only unlock screen.
 - **Lazy validation:** a 401/403 from any content endpoint (catalog, search or details) raises a screen flag. `AppView` deletes the key according to its backend in the background and returns to onboarding with **The service rejected the key**. The key value is never placed in the notification or logs.
 - **Key change:** onboarding accepts a new key; saving overwrites the existing backend record, and the old key is replaced by `SecretStore::set`.
 
 ## Threat model
 
-**Protected:** the API key is protected from other processes/users reading project files, logs and artifacts such as dumps, crash reports and commits.
+**Protected:** the application keeps the API key out of ordinary files, logs, application error reports and commits and relies on the operating system or file encryption for persistent storage.
 
 **Not protected (honest list):**
 
@@ -71,7 +75,9 @@ The keyring service ID is `com.skadi-project.nh-rs`; the entry name is `api-key`
   overall. Status checks do not extend the idle lifetime.
 - Requests require an exact `Host` match. Writes require an exact `Origin`,
   JSON and the session's CSRF token. CORS is disabled; the browser receives
-  only allowlisted UI preferences from settings. Responses are
+  only allowlisted UI preferences from settings. Paired devices can read and
+  change favorite status and read comments for individual galleries through the
+  desktop's nhentai account. Comments render as plain text. Responses are
   not cached; the listener keeps no request log and writes no tokens or cookies
   to disk.
 - Revoking access closes current HTTP connections and invalidates sessions and
@@ -80,7 +86,7 @@ The keyring service ID is `com.skadi-project.nh-rs`; the entry name is `api-key`
   pairing, content or session data. The API key and proxy password are never
   transmitted on this connection.
 
-## Security tests (stage 2, all passing)
+## Security tests
 
 - Key leakage: `Debug`/`Display` for API models, API errors (`ApiError`, `SecretsError`), `SecretString` and the authenticated client do not contain the key value; tests search their string representations for a fake key phrase.
 - `passphrase_file` in a temporary directory, without touching real XDG directories: encryption/decryption round trip; wrong passphrase → `Decrypt` without technical details; passphrases shorter than eight characters are rejected; file mode 0600; no plaintext key bytes; `delete` removes the file.
@@ -88,8 +94,4 @@ The keyring service ID is `com.skadi-project.nh-rs`; the entry name is `api-key`
 - API client with wiremock: 200, 401/403, 429 with and without `Retry-After`, timeout, connection failure, malformed JSON, 422 and the single 429 retry (`Retry-After` ≤ 5 seconds succeeds after waiting; longer delays fail without sleeping).
 - Lazy validation (stage 6): `MockMangaApi::set_unauthorized` injects 401/403 on content endpoints; `key_rejected` is raised only for `Unauthorized` (covered by a catalog-delegate unit test).
 - Tests and fixtures never contain real keys.
-## Proxy credentials
-
-The proxy password is separate from the API key. Opt in to Credential Manager or Secret Service storage, or keep it in memory for the current session. `settings.toml` records the mode, address, port, username, and credential ID. Connection diagnostics do not send the API key. A failed manual proxy does not fall back to a direct connection. HTTP Basic credentials are not separately encrypted on the hop to an HTTP proxy; HTTPS uses TLS to the proxy. SOCKS5 authentication does not encrypt its credentials on its own.
-
-In System mode on Linux, nh-rs reads GSettings without copying desktop-configured proxy credentials to its settings or keyring.
+- `local-web`: tests for one-time pairing, expiration, session revocation, subnet checks, and requests with Host, Origin and CSRF.

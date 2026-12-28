@@ -32,6 +32,8 @@ Before opening a pull request, run `git diff --check` and make sure it does not 
 
 - Russian is the source language for the interface.
 - English translations are in `src/ui/i18n.rs`.
+- In `local-web`, the `labels` dictionary in `src/local_web/web/app.js` holds
+  both locales. Add both strings and verify language changes after pairing.
 - When adding or changing a string, include its English translation in the same pull request. For dynamic text, use `tr_format!` with complete format strings for both languages.
 - Check Russian, English, and System language modes.
 - If an English phrase seems off, comment on the relevant issue or propose a correction.

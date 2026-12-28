@@ -317,6 +317,14 @@ impl ImageLoader {
         self.load_raw_from(&self.preview_hosts, path).await
     }
 
+    /// Read a saved thumbnail if the desktop has indexed it for offline reading.
+    #[cfg(feature = "local-web")]
+    pub(crate) fn preview_from_offline(&self, id: u64, index: usize) -> Option<Vec<u8>> {
+        self.local_bytes(&crate::offline::thumb(id, index))
+            .ok()
+            .flatten()
+    }
+
     async fn load_raw_from(&self, hosts: &[String], path: &str) -> Result<Vec<u8>, ImageError> {
         let url = Self::image_url(hosts, path);
 

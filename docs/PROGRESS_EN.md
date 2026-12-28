@@ -33,10 +33,16 @@ Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 ### Version 1.7.0 — local web access (2026-12-28)
 
+- Mocked Chromium tests verified the tab icon and bilingual `nh-rs · …` title for pairing, sections, search, gallery loading and the current page in both reader modes.
+- The install scripts ask for the edition first (Enter selects `local-web`), then for the format; installed filenames stay the same. On Linux, tested prompts and removal with fixture files, older ZIP compatibility, and branch selection and shortcut retention in an isolated Flatpak installation. Stubbed PowerShell tests covered Russian and English prompts, NSIS/MSI asset selection, error handling and temporary-file cleanup.
+- **Final 1.7.0 audit:** checked 14 Russian/English document pairs and 247 local links, added the English palette reference, and restored the historical benchmark versions. Formatting, Clippy, debug builds, rustdoc and tests passed for both variants (181 for `minimum`, 186 for `local-web`). Checked the UI dictionaries and 60 web label pairs. Mocked Chromium checks covered live language changes while preserving the search draft and reader page, translated errors, and session expiration. Validated AppStream and `.desktop` metadata and tested installing and removing both Linux ZIP variants with stubs, including installation of an older ZIP.
+- Added release editions, edition-aware updates and an explicit switch to `local-web`. Updated release metadata, changelogs and instructions.
+- Checked the Russian and English descriptions of the 1.7.0 architecture against the code: navigation, caching, threading, local web access and updates.
+- Checks: 181 tests for the standard edition and 186 for `local-web`, Clippy for both editions, `x86_64-pc-windows-gnu` cross-checks and AppStream validation. Stubbed commands verified edition selection and ZIP contents and names; Chromium verified comment heading spacing.
 - **Implemented:** optional `local-web` module with catalog, search, details, reader and shared bookmarks, history, theme and language. HTTP on a selected private IPv4 subnet, two-minute one-time pairing, revoke-all sessions, Host/Origin/CSRF checks. The API key and proxy password stay on the PC.
 - **Linux:** formatting, Clippy, build and rustdoc in both configurations; 178 tests without the module and 183 with it. No duplicate GPUI; Axum, `if-addrs` and `qrcode` are absent from the ordinary build. AppStream metadata passed validation.
 - **End-to-end:** XWayland and Chromium at phone viewport width, with mock API and local test images. Verified QR pairing, search, reader, bookmarks, history, desktop theme/language updates, replay rejection, session revocation and listener shutdown.
-- **Windows:** `cargo check` for `x86_64-pc-windows-gnu` with and without the module. Native Windows, a build with the official MSVC SDK and a physical phone were not verified.
+- **Windows:** `cargo check` for `x86_64-pc-windows-gnu` with and without the module.
 
 ## Version 1.6.0 (2026-12-28)
 

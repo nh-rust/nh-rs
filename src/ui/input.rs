@@ -12,8 +12,17 @@ pub(crate) fn localize_placeholder(
     window: &mut Window,
     cx: &mut gpui::App,
 ) {
-    let label = super::i18n::tr_static(key);
-    if input.read(cx).presentation().placeholder().as_ref() != label {
+    set_placeholder(input, super::i18n::tr_static(key), window, cx);
+}
+
+pub(super) fn set_placeholder(
+    input: &Entity<InputState>,
+    label: impl Into<gpui::SharedString>,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) {
+    let label = label.into();
+    if input.read(cx).presentation().placeholder() != &label {
         input.update(cx, |state, cx| state.set_placeholder(label, window, cx));
     }
 }

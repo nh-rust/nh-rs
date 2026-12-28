@@ -16,7 +16,7 @@
 //! Кнопка «Назад» фиксирует [`DetailsView::back`]; AppView наблюдает за
 //! сущностью и навигирует в Library (паттерн §6.2: выбор → notify → take).
 //!
-//! Этап 8a: переключатель закладки («☆ В избранное» / «★ В избранном»,
+//! Этап 8a: переключатель локальной закладки (
 //! локальное хранилище [`crate::store`]) и «Продолжить со стр. N» — если в
 //! истории чтения есть запись, ридер открывается с этой страницы.
 //!
@@ -45,7 +45,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::api::models::{Gallery, Tag};
+use crate::api::models::{Gallery, Tag, TagType};
 use crate::api::{ApiError, ApiHandle};
 use crate::export::{CbzBuilder, sanitize_stem};
 use crate::images::ImageLoaderHandle;
@@ -676,46 +676,57 @@ impl DetailsView {
     }
 
     fn tag_rows(tags: &[Tag], cx: &mut Context<Self>) -> Vec<Div> {
-        let mut groups = [
-            ("Группа:", Vec::new()),
-            ("Пародия:", Vec::new()),
-            ("Персонажи:", Vec::new()),
-            ("Теги:", Vec::new()),
-        ];
-        for tag in tags.iter().filter(|tag| !tag.name.trim().is_empty()) {
-            let group = match tag.tag_type.as_str() {
-                "artist" => continue,
-                "group" => 0,
-                "parody" => 1,
-                "character" => 2,
-                _ => 3,
-            };
-            groups[group].1.push(tag);
-        }
-        groups
+        TagType::GALLERY_ORDER
             .into_iter()
-            .filter(|(_, tags)| !tags.is_empty())
-            .map(|(label, tags)| {
+            .filter_map(|kind| {
+                let label = match kind {
+                    TagType::Artist => return None,
+                    TagType::Group => "Группа:",
+                    TagType::Parody => "Пародия:",
+                    TagType::Character => "Персонажи:",
+                    TagType::Tag => "Теги:",
+                    TagType::Category => "Категория:",
+                    TagType::Language => "Язык:",
+                };
+                let tags = tags
+                    .iter()
+                    .filter(|tag| tag.tag_type == kind.as_str() && !tag.name.trim().is_empty())
+                    .collect::<Vec<_>>();
+                if tags.is_empty() {
+                    return None;
+                }
                 let count = tags.len();
-                h_flex()
-                    .flex_wrap()
-                    .gap_x_1()
-                    .gap_y_1()
-                    .text_sm()
-                    .child(tr(label))
-                    .children(tags.into_iter().enumerate().map(|(index, tag)| {
-                        h_flex()
-                            .min_w_0()
-                            .max_w_full()
-                            .child(super::artists::tag_link(
-                                tag.clone(),
-                                |view: &mut Self, tag| view.tag_clicked = Some(tag),
-                                cx,
-                            ))
-                            .when(index + 1 < count, |el| el.child(tr(",")))
-                    }))
+                Some(
+                    h_flex()
+                        .flex_wrap()
+                        .gap_x_1()
+                        .gap_y_1()
+                        .text_sm()
+                        .child(tr(label))
+                        .children(tags.into_iter().enumerate().map(|(index, tag)| {
+                            h_flex()
+                                .min_w_0()
+                                .max_w_full()
+                                .child(super::artists::tag_link(
+                                    tag.clone(),
+                                    |view: &mut Self, tag| view.tag_clicked = Some(tag),
+                                    cx,
+                                ))
+                                .when(index + 1 < count, |el| el.child(tr(",")))
+                        })),
+                )
             })
             .collect()
+    }
+
+    /// Update the account favorite control after a browser changes this gallery.
+    #[cfg(feature = "local-web")]
+    pub(crate) fn sync_web_favorite(&self, id: u64, cx: &mut Context<Self>) {
+        if self.id == id
+            && let Some(account) = &self.account
+        {
+            account.update(cx, |view, cx| view.refresh_favorite(cx));
+        }
     }
 }
 
@@ -851,10 +862,11 @@ impl Render for DetailsView {
                 };
                 let actions = actions.child(
                     Button::new("details-bookmark")
+                        .icon(super::shelf::icon(super::shelf::BOOKMARK, cx))
                         .label(tr_static(if bookmarked {
-                            "★ В локальных закладках"
+                            "В локальных закладках"
                         } else {
-                            "☆ В локальные закладки"
+                            "В локальные закладки"
                         }))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.toggle_bookmark(bookmark_title.clone(), bookmark_pages, cx);
