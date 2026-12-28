@@ -1195,17 +1195,11 @@ impl Render for AppView {
             Screen::Profile => gpui_component::v_flex()
                 .size_full()
                 .child(
-                    ui::components::screen_header()
-                        .child(
-                            ui::components::back_button("profile-back")
-                                .on_click(cx.listener(|this, _, _, cx| this.back(cx))),
-                        )
-                        .child(
-                            div()
-                                .text_2xl()
-                                .font_weight(FontWeight::BOLD)
-                                .child(i18n::tr("Профиль")),
-                        ),
+                    ui::components::screen_header().child(ui::components::section_heading(
+                        ui::components::back_button("profile-back")
+                            .on_click(cx.listener(|this, _, _, cx| this.back(cx))),
+                        i18n::tr("Профиль"),
+                    )),
                 )
                 .child(
                     div()

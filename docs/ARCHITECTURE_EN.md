@@ -233,7 +233,7 @@ Trending now reuses the catalog view as a separate mode without server paginatio
 
 The tag catalog offers a follow button for artists and groups. For a standalone `group:…` search, the catalog finds the exact name through `MangaApi::search_tags` and passes the resolved tag ID to Following.
 
-Screens share the first header row and Back button from `ui/components.rs`. Insets are relative to the content area, and Back stays anchored when other controls wrap.
+Screens share the first header row and Back button from `ui/components.rs`. Insets are relative to the content area. Saved lists, Following, Tags, Profile, and Settings share a heading component that keeps the title aligned with Back even when actions wrap to another line.
 
 `network.rs` holds the active connection for the API, images, avatars, and updates. Applying a proxy changes the clients used by new requests while retaining the cache and API rate limiter. `ui/connection.rs` is shared between onboarding and the adaptive Settings sections; credential storage and connection checks run in the background.
 

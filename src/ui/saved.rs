@@ -26,7 +26,7 @@ use crate::ui::previews::Previews;
 use crate::ui::theme::{Palette, current_palette};
 
 use super::artists::ArtistLookup;
-use super::components::{back_button, screen_header};
+use super::components::{back_button, screen_header, section_heading};
 
 const GRID_COLUMNS: usize = 10;
 
@@ -248,21 +248,13 @@ impl Render for SavedView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = current_palette(cx);
 
-        let header = screen_header()
-            .pb_4()
-            .flex_wrap()
-            .child(
-                back_button("saved-back").on_click(cx.listener(|this, _, _, cx| {
-                    this.back = true;
-                    cx.notify();
-                })),
-            )
-            .child(
-                div()
-                    .text_2xl()
-                    .font_weight(FontWeight::BOLD)
-                    .child(self.mode.title()),
-            );
+        let header = screen_header().pb_4().flex_wrap().child(section_heading(
+            back_button("saved-back").on_click(cx.listener(|this, _, _, cx| {
+                this.back = true;
+                cx.notify();
+            })),
+            self.mode.title(),
+        ));
 
         let header = header.when(self.mode == SavedMode::Offline, |el| {
             let d = self.downloads.read(cx);

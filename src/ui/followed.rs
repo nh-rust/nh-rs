@@ -365,15 +365,15 @@ impl Render for FollowedView {
         let header = super::components::screen_header()
             .pb_4()
             .flex_wrap()
-            .child(
+            .child(super::components::section_heading(
                 super::components::back_button("followed-back").on_click(cx.listener(
                     |this, _, _, cx| {
                         this.back = true;
                         cx.notify();
                     },
                 )),
-            )
-            .child(div().text_lg().child(tr("Подписки")))
+                tr("Подписки"),
+            ))
             .child(div().flex_1())
             .child(
                 Button::new("followed-refresh")

@@ -339,15 +339,15 @@ impl Render for TagsView {
         // Шапка: «Назад», заголовок, счётчик.
         let mut header = super::components::screen_header()
             .flex_wrap()
-            .child(
+            .child(super::components::section_heading(
                 super::components::back_button("tags-back").on_click(cx.listener(
                     |this, _, _, cx| {
                         this.back = true;
                         cx.notify();
                     },
                 )),
-            )
-            .child(div().text_lg().child(tr("Теги")))
+                tr("Теги"),
+            ))
             .child(div().flex_1().min_w_0());
         if let TagsState::Loaded(tags) = &self.state {
             header = header.child(div().text_sm().child(tr_format!(

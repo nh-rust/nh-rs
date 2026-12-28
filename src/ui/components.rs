@@ -1,7 +1,7 @@
 //! Общие элементы интерфейса.
 
 use gpui::{
-    Div, ElementId, InteractiveElement, ParentElement, SharedString, Stateful,
+    Div, ElementId, FontWeight, InteractiveElement, ParentElement, SharedString, Stateful,
     StatefulInteractiveElement, Styled, div, rems,
 };
 use gpui_component::tooltip::Tooltip;
@@ -18,6 +18,26 @@ pub(crate) fn back_button(id: impl Into<ElementId>) -> Button {
         .label(super::i18n::tr("← Назад"))
         .flex_shrink_0()
         .self_start()
+}
+
+/// Заголовок остаётся рядом с «Назад», пока действия шапки переносятся.
+pub(crate) fn section_heading(back: Button, title: impl Into<SharedString>) -> Div {
+    h_flex()
+        .self_start()
+        .min_w_0()
+        .max_w_full()
+        .gap_2()
+        .child(back)
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_2xl()
+                // Высота строки совпадает с высотой стандартной кнопки (h_8).
+                .line_height(rems(2.))
+                .font_weight(FontWeight::BOLD)
+                .child(title.into()),
+        )
 }
 
 /// Однострочное название работы с полным текстом в подсказке.

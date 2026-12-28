@@ -34,6 +34,7 @@ Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 - **Gallery details:** XWayland mock checks covered the restored card layout in the catalog and bookmarks, the tag block beneath the artists, omission of a missing group, and navigation by clicking a group. Formatting, build, Clippy, rustdoc, and all 176 tests passed.
 - **Tags and following:** XWayland mock checks covered matching Back arrows and following a group from gallery details. The GPUI test checked exact `group:…` matching and clearing the button when the query changes. Formatting, build, Clippy, rustdoc, and all 177 tests passed.
 - **Screen headers:** XWayland mock checks compared Back positions across the catalog, Trending now, saved lists, Following, Tags, Profile, and Settings, and checked returning from the reader. A GPUI test checked logo alignment with a section icon in the expanded sidebar. Build, Clippy, rustdoc, and all 177 tests passed.
+- **Section headings:** XWayland mock checks verified alignment across all eight headers in Russian at 125% scale, including the bookmark export and import buttons. Build, Clippy, rustdoc, and all 177 tests passed.
 
 ## Version 1.5.2 (2026-12-27)
 
