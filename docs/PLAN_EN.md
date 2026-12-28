@@ -416,6 +416,7 @@ The stage is split into substages, each with its own commit and tag (§12).
 
 - [x] Fix the page area filling the available height in single-page mode.
 - [x] Update the version, changelogs, README and release metadata.
+
 ## Version 1.6.0 — trending, gallery details, and connection settings
 
 - [x] Add Trending now with service order, local filtering, and refresh.
@@ -423,6 +424,7 @@ The stage is split into substages, each with its own commit and tag (§12).
 - [x] Add system, direct, HTTP, HTTPS, and SOCKS5 with remote DNS, available before and after sign-in; passwords use system credential storage or the current session.
 - [x] Read manual Linux system proxy settings from GSettings at startup and when reapplying the mode.
 - [x] Organize Settings into six sections; show offline storage use and unapplied changes.
+- [x] Highlight available page-turn areas in every theme in single-page mode, respecting RTL.
 - [x] Bump the version and synchronize Russian and English documentation.
 
-**Acceptance criteria:** verify trending order and filters, tag grouping, local proxies, and settings persistence. Platform verification is recorded in the [progress log](PROGRESS_EN.md).
+**Acceptance criteria:** verify trending order and filters, tag grouping, local proxies, settings persistence, and page-turn highlights in every theme. Platform verification is recorded in the [progress log](PROGRESS_EN.md).

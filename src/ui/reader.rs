@@ -29,8 +29,8 @@
 //! текущей ±1). Режим и RTL — поля [`ReaderMode`] и `reader_rtl` в
 //! `settings.toml`; переключатели в шапке применяются сразу и сохраняются
 //! ([`Settings::save_reader_settings`]). RTL в
-//! постраничном режиме разворачивает порядок кнопок; в прокрутке направление
-//! не проявляется (см. `docs/USER_GUIDE.md`).
+//! постраничном режиме меняет порядок кнопок и стороны подсвеченных зон
+//! листания; в прокрутке направление не меняется (см. `docs/USER_GUIDE.md`).
 
 use crate::ui::i18n::tr_format;
 use crate::ui::i18n::{tr, tr_static};
@@ -41,7 +41,7 @@ use std::sync::Arc;
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::button::Button;
-use gpui_component::{h_flex, v_flex};
+use gpui_component::{Icon, IconName, h_flex, v_flex};
 
 use crate::api::models::{Gallery, PageInfo};
 use crate::images::{DecodedImage, ImageLoaderHandle};
@@ -459,6 +459,11 @@ impl ReaderView {
         };
         available.then(|| {
             let palette = current_palette(cx);
+            let highlight = linear_gradient(
+                if right { 270. } else { 90. },
+                linear_color_stop(palette.accent.opacity(0.44), 0.),
+                linear_color_stop(palette.accent.opacity(0.08), 1.),
+            );
             div()
                 .id(if right {
                     "reader-right-zone"
@@ -471,6 +476,10 @@ impl ReaderView {
                 .w(relative(0.18))
                 .when(right, |el| el.right_0())
                 .when(!right, |el| el.left_0())
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(highlight.opacity(0.55))
                 .cursor_pointer()
                 .role(Role::Button)
                 .aria_label(tr_static(if next {
@@ -478,7 +487,24 @@ impl ReaderView {
                 } else {
                     "Предыдущая страница"
                 }))
-                .hover(|el| el.bg(palette.elevated.opacity(0.22)))
+                .hover(|el| el.bg(highlight))
+                .child(
+                    div()
+                        .size_8()
+                        .rounded_full()
+                        .bg(palette.accent)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            Icon::new(if right {
+                                IconName::ChevronRight
+                            } else {
+                                IconName::ChevronLeft
+                            })
+                            .text_color(palette.on_accent),
+                        ),
+                )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if next {
                         this.go_next(cx);
@@ -722,7 +748,9 @@ mod tests {
     use crate::api::mock::mock_gallery;
     use crate::api::models::PageInfo;
     use crate::images::ImageLoader;
-    use gpui::{Modifiers, TestAppContext, point, px};
+    use crate::settings::ThemeSetting;
+    use crate::ui::theme::{Palette, set_palette};
+    use gpui::{Modifiers, TestAppContext, linear_color_stop, linear_gradient, point, px};
     use std::sync::Arc;
 
     fn page(width: u32, height: u32) -> PageInfo {
@@ -828,6 +856,70 @@ mod tests {
         assert_eq!(cx.update(|_, app| view.read(app).current_page()), 2);
         cx.simulate_click(right, Modifiers::default());
         assert_eq!(cx.update(|_, app| view.read(app).current_page()), 1);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[gpui::test]
+    fn available_page_edges_are_highlighted_in_every_theme(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        let dir = test_cache_dir("page-edge-highlight");
+        let loader = Arc::new(ImageLoader::for_tests(
+            vec!["https://unused.invalid".into()],
+            1024 * 1024,
+            Some(dir.clone()),
+        ));
+        let gallery = mock_gallery(42);
+        for page in &gallery.pages {
+            loader
+                .seed_disk_cache_for_tests(&page.path, &png_bytes(8, 12))
+                .unwrap();
+        }
+        let (view, cx) = cx.add_window_view(move |_, cx| {
+            ReaderView::new(gallery, loader, 1, ReaderMode::Page, false, cx)
+        });
+
+        let themes = [
+            ThemeSetting::Dark,
+            ThemeSetting::Light,
+            ThemeSetting::Amoled,
+            ThemeSetting::Sepia,
+            ThemeSetting::Midnight,
+            ThemeSetting::Sakura,
+            ThemeSetting::Matcha,
+        ];
+        let size = cx.update(|window, _| window.viewport_size());
+        let center = point(size.width * 0.5, size.height * 0.5);
+        let right_edge = point(size.width - px(8.), center.y);
+        let edge_backgrounds = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|window, app| {
+                let _ = window.draw(app);
+                window
+                    .painted_quads()
+                    .into_iter()
+                    .map(|quad| quad.background)
+                    .filter(|bg| bg.as_solid().is_none())
+                    .collect::<Vec<_>>()
+            })
+        };
+        for theme in themes {
+            let palette = Palette::selected(theme);
+            cx.update(|_, app| set_palette(palette, app));
+            let highlight = linear_gradient(
+                270.,
+                linear_color_stop(palette.accent.opacity(0.44), 0.),
+                linear_color_stop(palette.accent.opacity(0.08), 1.),
+            );
+            cx.simulate_mouse_move(center, None, Modifiers::default());
+            assert_eq!(edge_backgrounds(cx), [highlight.opacity(0.55)], "{theme:?}");
+            cx.simulate_mouse_move(right_edge, None, Modifiers::default());
+            assert_eq!(edge_backgrounds(cx), [highlight], "{theme:?}");
+        }
+
+        view.update(cx, |view, cx| {
+            view.mode = ReaderMode::Continuous;
+            cx.notify();
+        });
+        assert!(edge_backgrounds(cx).is_empty());
         std::fs::remove_dir_all(&dir).ok();
     }
 

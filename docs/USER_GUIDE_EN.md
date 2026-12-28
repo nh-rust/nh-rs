@@ -100,7 +100,9 @@ Pages are cached in memory and on disk under the application cache directory, so
 The reader header has two switches. Both apply immediately and are saved in `settings.toml` across restarts:
 
 - **Mode: scroll / Mode: page** — vertical scrolling through all pages, or one page at a time with **‹ Back** / **Next ›** buttons. Neighboring pages are preloaded. When switching to scroll mode, the list opens at the current page.
-- **RTL: on / off** — in page mode, reverses the navigation-button order. In page mode, clicking the right edge moves forward and the left edge moves back; RTL swaps the edges. Scroll direction does not change in continuous mode; the switch affects only page mode.
+- **RTL: on / off** — swaps the navigation buttons and page-turn areas in single-page mode.
+
+In single-page mode, click the highlighted area on the right to go forward or on the left to go back. RTL swaps the sides. Available areas show arrows in every theme, and the highlight grows stronger on hover. On the first and last pages, only the available direction is shown.
 
 ### Offline download
 
@@ -156,7 +158,7 @@ The settings file contains no secrets: `settings.toml` is under the application 
 
 Open **Connection** on the first-launch screen before entering a key, or from Settings. Choose a mode:
 
-- **System proxy** (default): reads `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, and `NO_PROXY` and their lowercase equivalents on both platforms. On Linux, when the environment specifies no proxy address, the app reads manual GSettings (`org.gnome.system.proxy`), including settings written by FlClashX and the bypass list. Windows reads the user's manual proxy configuration. PAC and automatic discovery are unsupported. After changing the system proxy, select **Apply** to reload it without restarting.
+- **System proxy** (default): reads `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, and `NO_PROXY` and their lowercase equivalents on both platforms. On Linux, when the environment specifies no proxy address, the app reads the manual proxy configuration and bypass list from GSettings (`org.gnome.system.proxy`). Windows reads the user's manual proxy configuration. PAC and automatic discovery are unsupported. After changing the system proxy, select **Apply** to reload it without restarting.
 - **No proxy:** direct connection; system and environment proxy settings are ignored.
 - **HTTP / HTTPS:** enter a hostname or IP address and port. Enter credentials if the proxy requires Basic authentication. HTTPS uses TLS between the application and proxy.
 - **SOCKS5 (DNS):** the proxy resolves destination hostnames. Enter credentials if required.

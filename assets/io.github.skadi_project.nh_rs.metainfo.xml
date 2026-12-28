@@ -25,7 +25,12 @@
     <content_attribute id="sex-themes">intense</content_attribute>
   </content_rating>
   <releases>
-    <release version="1.6.0" date="2026-12-28"/>
+    <release version="1.6.0" date="2026-12-28">
+      <description>
+        <p>Browse Trending now, configure a proxy before signing in or in Settings, and find groups, parodies, and characters on separate rows in gallery details. Single-page reading highlights the available page-turn areas in every theme.</p>
+        <p xml:lang="ru">Открывайте подборку «Популярно сейчас», настраивайте прокси до входа или в настройках и находите группы, пародии и персонажей в отдельных строках на странице тайтла. В постраничном ридере доступные области листания подсвечены во всех темах.</p>
+      </description>
+    </release>
     <release version="1.5.2" date="2026-12-27"/>
     <release version="1.5.1" date="2026-12-27"/>
     <release version="1.5.0" date="2026-12-27"/>

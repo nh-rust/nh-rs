@@ -201,7 +201,7 @@ The release profile is set in `Cargo.toml` (`lto = "thin"`, `codegen-units = 1`,
 
 ### Common release step
 
-The application version comes from `Cargo.toml`. For a new release, synchronize `Cargo.lock`, the NSIS `APP_VERSION` and AppStream metadata. Add `## [version] - YYYY-MM-DD` to `CHANGELOG.md` with `###` headings and one bullet per line; the section is embedded in Settings. Update checks compare versions using SemVer. Tags, filenames and asset metadata are described in [Publishing on GitHub](../BUILD_EN.md#publishing-on-github).
+The application version comes from `Cargo.toml`. For a new release, synchronize `Cargo.lock`, the NSIS `APP_VERSION` and AppStream metadata. Add `## [version] - YYYY-MM-DD` to both `CHANGELOG.md` and `CHANGELOG_EN.md` with `###` headings and one bullet per line. Settings embeds the section in the selected language. Update checks compare versions using SemVer. Tags, filenames and asset metadata are described in [Publishing on GitHub](../BUILD_EN.md#publishing-on-github).
 
 Both scripts write versioned files to `dist/` at the repository root. `target/` is for compilation. Select only formats whose tools are installed (see [BUILD_EN.md](../BUILD_EN.md)).
 
