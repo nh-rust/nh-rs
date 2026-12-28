@@ -416,10 +416,10 @@ The stage is split into substages, each with its own commit and tag (§12).
 
 - [x] Fix the page area filling the available height in single-page mode.
 - [x] Update the version, changelogs, README and release metadata.
-## Version 1.6.0 — trending, cards, and connection settings
+## Version 1.6.0 — trending, gallery details, and connection settings
 
 - [x] Add Trending now with service order, local filtering, and refresh.
-- [x] Reuse batched tag resolution and a shared gallery-card layout across browsing and saved lists.
+- [x] Show groups, parodies and characters on separate rows in gallery details, with other tags listed below; retain the previous card layout.
 - [x] Add system, direct, HTTP, HTTPS, and SOCKS5 with remote DNS, available before and after sign-in; passwords use system credential storage or the current session.
 - [x] Read manual Linux system proxy settings from GSettings at startup and when reapplying the mode.
 - [x] Organize Settings into six sections; show offline storage use and unapplied changes.

@@ -1000,39 +1000,48 @@ impl Render for DetailsView {
                     );
                 }
 
-                let other_tags: Vec<_> = gallery.tags.iter().filter(|t| !t.is_artist()).collect();
-                if !other_tags.is_empty() {
-                    // Теги кликабельны (этап 7a): выбор тега открывает
-                    // галереи с этим тегом (`GET /galleries/tagged`).
-                    let tag_count = other_tags.len();
-                    let tags = other_tags.into_iter().enumerate().map(|(index, tag)| {
-                        let tag = tag.clone();
-                        let has_comma = index + 1 < tag_count;
-                        h_flex()
-                            .child(
-                                div()
-                                    .cursor_pointer()
-                                    .id(("details-tag", index))
-                                    .text_sm()
-                                    .text_color(palette.accent)
-                                    .hover(|el| el.text_color(palette.accent_hover))
-                                    .child(tag.name.clone())
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.tag_clicked = Some(tag.clone());
-                                        cx.notify();
-                                    })),
-                            )
-                            .when(has_comma, |el| el.child(div().text_sm().child(tr(","))))
-                    });
-                    view = view.child(
+                let mut groups = [
+                    ("Группа:", Vec::new()),
+                    ("Пародия:", Vec::new()),
+                    ("Персонажи:", Vec::new()),
+                    ("Теги:", Vec::new()),
+                ];
+                for tag in gallery
+                    .tags
+                    .iter()
+                    .filter(|tag| !tag.name.trim().is_empty())
+                {
+                    let group = match tag.tag_type.as_str() {
+                        "artist" => continue,
+                        "group" => 0,
+                        "parody" => 1,
+                        "character" => 2,
+                        _ => 3,
+                    };
+                    groups[group].1.push(tag);
+                }
+                view = view.children(groups.into_iter().filter(|(_, tags)| !tags.is_empty()).map(
+                    |(label, tags)| {
+                        let count = tags.len();
                         h_flex()
                             .flex_wrap()
                             .gap_x_1()
                             .gap_y_1()
-                            .child(div().text_sm().child(tr("Теги:")))
-                            .children(tags),
-                    );
-                }
+                            .text_sm()
+                            .child(tr(label))
+                            .children(tags.into_iter().enumerate().map(|(index, tag)| {
+                                h_flex()
+                                    .min_w_0()
+                                    .max_w_full()
+                                    .child(super::artists::tag_link(
+                                        tag.clone(),
+                                        |view: &mut DetailsView, tag| view.tag_clicked = Some(tag),
+                                        cx,
+                                    ))
+                                    .when(index + 1 < count, |el| el.child(tr(",")))
+                            }))
+                    },
+                ));
 
                 if gallery.pages.is_empty() {
                     view = view.child(div().text_sm().child(tr("Страниц нет")));

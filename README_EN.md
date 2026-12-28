@@ -27,10 +27,10 @@
 
 ## ✨ Features
 
-- **Catalog and search:** responsive grid and search by title, artists, groups, and tags. Cards show group, parody, characters, and clickable tags.
+- **Catalog and search:** responsive grid and search by title, artists, groups, and tags.
 - **Trending now:** a separate selection from the service, with refresh and catalog filters.
 - **Filters:** language, page-count condition, excluded tags and sort order saved as a preset.
-- **Gallery details:** large cover, clickable artists and tags, publication date and time in the local time zone, configurable page previews and quick preview enlargement.
+- **Gallery details:** large cover, clickable artists and tags, separate rows for groups, parodies and characters, publication date and time in the local time zone, configurable page previews and quick preview enlargement.
 - **Reader:** vertical, single-page and RTL modes, page preloading and caching.
 - **Shelf library:** local bookmarks, reading history and resume from the last page.
 - **Following:** follow artists and groups and see a new-work counter.

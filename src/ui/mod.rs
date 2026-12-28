@@ -5,7 +5,7 @@
 //! палитра тем (§9).
 
 mod artists;
-mod card_tags;
+mod catalog_tags;
 mod components;
 pub(crate) mod confirm;
 pub(crate) mod connection;

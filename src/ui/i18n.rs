@@ -78,8 +78,6 @@ fn english(text: &str) -> Option<&'static str> {
         "Группа:" => "Group:",
         "Пародия:" => "Parody:",
         "Персонажи:" => "Characters:",
-        "Свернуть теги" => "Show fewer tags",
-        "Ещё теги" => "More tags",
         "Интерфейс" => "Interface",
         "Чтение и каталог" => "Reading and library",
         "Загрузки и хранилище" => "Downloads and storage",

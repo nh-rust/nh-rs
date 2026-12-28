@@ -229,7 +229,7 @@ macOS is unsupported; do not add `cfg(target_os = "macos")` code.
 - Linux installer creates separate AppImage and ZIP `.desktop` shortcuts in the user menu. The uninstaller matches shortcuts to the selected install by `Exec` in the menu and desktop; DEB and Flatpak manage packaged shortcuts through their normal mechanisms.
 ## Version 1.6.0: gallery cards and connection
 
-Trending now reuses the catalog view as a separate mode without server pagination. `ui/card_tags.rs` groups card metadata. Catalog and account favorites resolve tag IDs in batches; offline copies and saved entries with complete tags use local metadata. Legacy saved entries with missing tags can load them from gallery details.
+Trending now reuses the catalog view as a separate mode without server pagination. `ui/catalog_tags.rs` caches batched tag lookups for artist names and local trending filters. `ui/details.rs` groups tags from the gallery details: groups, parodies and characters appear separately, with the remaining tags listed below. Offline copies use the saved gallery details.
 
 `network.rs` holds the active connection for the API, images, avatars, and updates. Applying a proxy changes the clients used by new requests while retaining the cache and API rate limiter. `ui/connection.rs` is shared between onboarding and the adaptive Settings sections; credential storage and connection checks run in the background.
 

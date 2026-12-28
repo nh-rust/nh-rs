@@ -579,15 +579,14 @@ impl AppView {
             return;
         }
         if let Some(gallery) = entity.read(cx).loaded_gallery() {
-            let tags = gallery.tags.clone();
             let id = gallery.id;
+            let tags = gallery.tags.clone();
+            let artists = gallery.artists();
             if let Some(library) = &this.library {
-                library.update(cx, |view, cx| {
-                    view.remember_details_tags(id, tags.clone(), cx)
-                });
+                library.update(cx, |view, cx| view.remember_details_tags(id, tags, cx));
             }
             if let Some(saved) = &this.saved {
-                saved.update(cx, |view, cx| view.remember_details_tags(id, tags, cx));
+                saved.update(cx, |view, cx| view.remember_artists(id, artists, cx));
             }
         }
         if entity.read(cx).back_requested() {

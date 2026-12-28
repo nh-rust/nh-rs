@@ -45,7 +45,7 @@ use gpui_component::{IconName, Sizable};
 use std::collections::HashSet;
 
 use super::artists::ArtistLookup;
-use super::card_tags::{self, TagCache};
+use super::catalog_tags::{self, TagCache};
 
 const CATALOG_COLUMNS: usize = 5;
 const CATALOG_PAGE_SIZE: u32 = 25;
@@ -194,13 +194,13 @@ impl GalleryDelegate {
     }
 
     fn artists(&self, item: &GalleryListItem) -> Vec<Tag> {
-        self.card_tags(item)
+        self.gallery_tags(item)
             .into_iter()
             .filter(Tag::is_artist)
             .collect()
     }
 
-    fn card_tags(&self, item: &GalleryListItem) -> Vec<Tag> {
+    fn gallery_tags(&self, item: &GalleryListItem) -> Vec<Tag> {
         self.artist_lookup
             .get(item.id)
             .map_or_else(|| self.tags.tags(&item.tag_ids), |tags| tags.to_vec())
@@ -211,11 +211,11 @@ impl GalleryDelegate {
         let has_tag_filters = self.has_tag_filters();
         self.items.iter().filter(move |item| {
             !self.popular
-                || (card_tags::matches_pages(filters, item.num_pages)
+                || (catalog_tags::matches_pages(filters, item.num_pages)
                     && (!has_tag_filters
-                        || card_tags::matches_tags(
+                        || catalog_tags::matches_tags(
                             filters,
-                            &self.card_tags(item),
+                            &self.gallery_tags(item),
                             self.tags_complete(item),
                         )))
         })
@@ -242,7 +242,7 @@ impl GalleryDelegate {
         self.items
             .iter()
             .filter(|item| self.artist_lookup.get(item.id).is_none())
-            .filter(|item| !self.tags_complete(item))
+            .filter(|item| !self.tags_complete(item) || self.artists(item).is_empty())
             .map(|item| item.id)
             .collect()
     }
@@ -564,7 +564,6 @@ pub struct LibraryView {
     subscription: Option<u64>,
     acknowledged: bool,
     bookmarks: HashSet<u64>,
-    expanded_tags: HashSet<u64>,
     bookmark_error: bool,
     dense: bool,
     order: PageOrder,
@@ -719,7 +718,6 @@ impl LibraryView {
             subscription: None,
             acknowledged: false,
             bookmarks: Self::bookmark_ids(),
-            expanded_tags: HashSet::new(),
             bookmark_error: false,
             dense: Settings::load().catalog_dense,
             order: PageOrder::default(),
@@ -835,7 +833,7 @@ impl LibraryView {
             item.display_title(),
             item.num_pages,
             item.thumbnail.as_deref(),
-            delegate.card_tags(item),
+            delegate.gallery_tags(item),
             delegate.tags_complete(item),
         );
         self.bookmark_error = result.is_err();
@@ -953,7 +951,7 @@ impl LibraryView {
                         item.id,
                         item.display_title().to_owned(),
                         item.num_pages,
-                        catalog.card_tags(item),
+                        catalog.artists(item),
                         previews.render(item.thumbnail.as_deref(), card_width, cover_height, cx),
                     )
                 })
@@ -976,9 +974,7 @@ impl LibraryView {
                 .children(
                     items
                         .into_iter()
-                        .map(|(id, title, num_pages, tags, preview)| {
-                            let artists: Vec<_> =
-                                tags.iter().filter(|tag| tag.is_artist()).cloned().collect();
+                        .map(|(id, title, num_pages, artists, preview)| {
                             let saved = self.bookmarks.contains(&id);
                             let label = tr_static(if saved {
                                 "Убрать из избранного"
@@ -1077,20 +1073,7 @@ impl LibraryView {
                                                     "{num_pages} стр.",
                                                     "{num_pages} pp."
                                                 )),
-                                        )
-                                        .child(card_tags::render(
-                                            &tags,
-                                            self.expanded_tags.contains(&id),
-                                            if self.dense { 3 } else { 8 },
-                                            |view, tag| view.tag_clicked = Some(tag),
-                                            move |view| {
-                                                card_tags::toggle_expanded(
-                                                    &mut view.expanded_tags,
-                                                    id,
-                                                )
-                                            },
-                                            cx,
-                                        )),
+                                        ),
                                 )
                         }),
                 )
