@@ -209,6 +209,7 @@ impl AppView {
             .set(Some((window.window_handle().window_id(), width)));
         let label_opacity = ((openness - 0.25) / 0.75).max(0.);
         let outer_padding = scaled_px(10. + 6. * openness, cx);
+        let item_padding = scaled_px(14. - 2. * openness, cx);
         let selected = if self.screen == Screen::Details {
             self.details_origin
         } else {
@@ -236,7 +237,7 @@ impl AppView {
                 .when(compact, |e| {
                     e.tooltip(move |window, cx| Tooltip::new(tr_static(label)).build(window, cx))
                 })
-                .px(scaled_px(14. - 2. * openness, cx))
+                .px(item_padding)
                 .text_color(p.text_secondary)
                 .hover(|e| e.bg(hover_color(p.elevated, p.text)).text_color(p.text))
                 .when(active, |e| {
@@ -247,6 +248,7 @@ impl AppView {
                 .child(
                     div()
                         .flex_shrink_0()
+                        .debug_selector(move || format!("{id}-icon"))
                         .child(icon(glyph, cx).when(active, |i| i.text_color(p.accent))),
                 )
                 .when(label_opacity > 0., |e| {
@@ -276,12 +278,14 @@ impl AppView {
             .h(rems(3.5))
             .min_w_0()
             .w(width - outer_padding * 2. - scaled_px(36. * openness + 1., cx))
-            .pl(scaled_px(6. * (1. - openness), cx))
+            .pl(blend(scaled_px(6., cx), item_padding, openness))
             .overflow_hidden()
             .child(
-                icon(BRAND, cx)
-                    .with_size(scaled_px(34., cx))
-                    .text_color(p.accent),
+                div().debug_selector(|| "sidebar-logo-icon".into()).child(
+                    icon(BRAND, cx)
+                        .with_size(scaled_px(34., cx))
+                        .text_color(p.accent),
+                ),
             )
             .when(label_opacity > 0., |e| {
                 e.child(
@@ -546,6 +550,9 @@ mod tests {
                 assert!(logo.bottom() <= toggle.top());
             } else {
                 assert!(logo.right() <= toggle.left());
+                let logo_icon = cx.debug_bounds("sidebar-logo-icon").unwrap();
+                let catalog_icon = cx.debug_bounds("shelf-library-icon").unwrap();
+                assert_eq!(logo_icon.left(), catalog_icon.left());
             }
             cx.simulate_click(toggle.center(), Modifiers::none());
         }

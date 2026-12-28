@@ -971,25 +971,10 @@ impl AppView {
                 cx,
             )
         });
-        // «Назад» в ридере → notify → возвращаемся на Details (сущность
-        // ридера сбрасываем: список страниц при следующем открытии
-        // перечитывается из кэша загрузчика).
-        cx.observe(&reader, Self::on_reader_notify).detach();
+        // Номер текущей страницы входит в системный заголовок окна.
+        cx.observe(&reader, |_, _, cx| cx.notify()).detach();
         self.reader = Some(reader);
         self.screen = Screen::Reader;
-        cx.notify();
-    }
-
-    /// Reader сообщил «Назад» → экран Details; посещённая страница
-    /// фиксируется в истории чтения (этап 8a: файловый ввод-вывод — в
-    /// `background_executor`, §7).
-    fn on_reader_notify(this: &mut AppView, entity: Entity<ReaderView>, cx: &mut Context<AppView>) {
-        if entity.update(cx, |view, _| view.take_back()) {
-            this.close_reader(cx);
-            this.screen = Screen::Details;
-        }
-        // Reader page changes must refresh the system window title as well as
-        // the reader body (the title includes the current page position).
         cx.notify();
     }
 
@@ -1125,37 +1110,44 @@ impl Render for AppView {
                                 })),
                         ),
                 ),
-            Screen::FirstConnection => div().size_full().child(
-                div()
-                    .id("first-connection-scroll")
-                    .size_full()
-                    .overflow_y_scroll()
-                    .p_4()
-                    .child(
-                        gpui_component::v_flex()
-                            .gap_4()
-                            .items_start()
-                            .child(
-                                Button::new("connection-back")
-                                    .label(i18n::tr("← Назад"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.screen = Screen::Onboarding;
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .text_xl()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(i18n::tr("Подключение")),
-                            )
-                            .child(self.connection.clone()),
-                    ),
-            ),
+            Screen::FirstConnection => gpui_component::v_flex()
+                .size_full()
+                .child(
+                    ui::components::screen_header()
+                        .child(ui::components::back_button("connection-back").on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.screen = Screen::Onboarding;
+                                cx.notify();
+                            }),
+                        ))
+                        .child(
+                            div()
+                                .text_xl()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(i18n::tr("Подключение")),
+                        ),
+                )
+                .child(
+                    div()
+                        .id("first-connection-scroll")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .p_4()
+                        .child(self.connection.clone()),
+                ),
             Screen::StorageChoice => div()
                 .size_full()
                 .flex()
                 .flex_col()
+                .child(ui::components::screen_header().child(
+                    ui::components::back_button("app-back-onboarding").on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.screen = Screen::Onboarding;
+                            cx.notify();
+                        },
+                    )),
+                ))
                 .child(
                     div()
                         .id("app-storage-scroll")
@@ -1163,14 +1155,6 @@ impl Render for AppView {
                         .min_h_0()
                         .overflow_y_scroll()
                         .child(self.storage_choice.clone()),
-                )
-                .child(
-                    Button::new("app-back-onboarding")
-                        .label(i18n::tr_static("Назад"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.screen = Screen::Onboarding;
-                            cx.notify();
-                        })),
                 ),
             Screen::Library | Screen::Popular => {
                 // Поле поиска требует `&mut Window` — создаём лениво при первом показе.
@@ -1208,13 +1192,29 @@ impl Render for AppView {
             Screen::Settings => div()
                 .size_full()
                 .child(self.settings.clone().expect("settings set")),
-            Screen::Profile => div().size_full().child(
-                div()
-                    .id("app-profile-scroll")
-                    .size_full()
-                    .overflow_y_scroll()
-                    .child(self.profile.clone().expect("profile set")),
-            ),
+            Screen::Profile => gpui_component::v_flex()
+                .size_full()
+                .child(
+                    ui::components::screen_header()
+                        .child(
+                            ui::components::back_button("profile-back")
+                                .on_click(cx.listener(|this, _, _, cx| this.back(cx))),
+                        )
+                        .child(
+                            div()
+                                .text_2xl()
+                                .font_weight(FontWeight::BOLD)
+                                .child(i18n::tr("Профиль")),
+                        ),
+                )
+                .child(
+                    div()
+                        .id("app-profile-scroll")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .child(self.profile.clone().expect("profile set")),
+                ),
             Screen::Tags => div()
                 .size_full()
                 .child(self.tags.clone().expect("tags set")),
@@ -1323,11 +1323,13 @@ impl Render for AppView {
             })
             .when(reader, |e| {
                 e.flex_col().child(
-                    div()
-                        .px_4()
-                        .py_1()
-                        .flex_shrink_0()
+                    ui::components::screen_header()
+                        .pb_2()
                         .bg(palette.surface)
+                        .child(
+                            ui::components::back_button("reader-back")
+                                .on_click(cx.listener(|this, _, _, cx| this.back(cx))),
+                        )
                         .child(
                             Button::new("reader-home")
                                 .label(i18n::tr_static("На главную"))

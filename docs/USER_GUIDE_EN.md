@@ -61,7 +61,7 @@ The nhentai service issues API keys; see the [API documentation](https://nhentai
 
 **Trending now** in the sidebar shows the service's selection in its original order. **Refresh** requests it again. The section applies language, tag exclusions, and page-count filters. If incomplete metadata prevents verifying an exclusion, the card is hidden. Search and page controls are in the library.
 
-**Back** returns to the previous section and is disabled on the home page when there is no history. Select a Shelf section from the sidebar. On a narrow window, the sidebar keeps icons with tooltips. **Catalog** returns to the current result, while the **nh-rs** logo opens the first page with saved filters. Select the last-work cover at the bottom of the panel to resume from the saved page.
+**Back** sits in the upper-left corner of the content area. It returns to the previous section and is disabled on the home page when there is no history. Select a Shelf section from the sidebar. On a narrow window, the sidebar keeps icons with tooltips. **Catalog** returns to the current result, while the **nh-rs** logo opens the first page with saved filters. Select the last-work cover at the bottom of the panel to resume from the saved page.
 
 - The heart on a cover adds or removes a work from local bookmarks.
 - The sort button changes the order **on the current page**: original, title or page count. The grid button changes card size. The 3×3 and 2×2 icons indicate compact and normal modes. The selection survives restart.

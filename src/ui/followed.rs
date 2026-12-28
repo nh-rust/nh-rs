@@ -362,19 +362,16 @@ impl Render for FollowedView {
             5,
         );
 
-        let header = h_flex()
-            .p(padding)
-            .flex_shrink_0()
-            .items_center()
+        let header = super::components::screen_header()
+            .pb_4()
             .flex_wrap()
-            .gap_2()
             .child(
-                Button::new("followed-back")
-                    .label(tr("← Назад"))
-                    .on_click(cx.listener(|this, _, _, cx| {
+                super::components::back_button("followed-back").on_click(cx.listener(
+                    |this, _, _, cx| {
                         this.back = true;
                         cx.notify();
-                    })),
+                    },
+                )),
             )
             .child(div().text_lg().child(tr("Подписки")))
             .child(div().flex_1())

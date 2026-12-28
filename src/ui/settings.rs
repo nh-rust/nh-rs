@@ -886,18 +886,14 @@ impl Render for SettingsView {
         v_flex()
             .size_full()
             .child(
-                h_flex()
-                    .gap_3()
-                    .p_4()
-                    .pb_0()
-                    .flex_shrink_0()
+                super::components::screen_header()
                     .child(
-                        Button::new("settings-back")
-                            .label(tr("← Назад"))
-                            .on_click(cx.listener(|view, _, _, cx| {
+                        super::components::back_button("settings-back").on_click(cx.listener(
+                            |view, _, _, cx| {
                                 view.back = true;
                                 cx.notify();
-                            })),
+                            },
+                        )),
                     )
                     .child(
                         div()

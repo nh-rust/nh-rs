@@ -6,7 +6,7 @@
 
 mod artists;
 mod catalog_tags;
-mod components;
+pub(crate) mod components;
 pub(crate) mod confirm;
 pub(crate) mod connection;
 pub mod details;

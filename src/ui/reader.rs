@@ -86,8 +86,6 @@ pub struct ReaderView {
     loading: HashSet<usize>,
     /// Текущая страница (1-based) — индикатор в шапке.
     current_page: usize,
-    /// Запрошен возврат (AppView забирает через `take_back`).
-    back: bool,
     /// Режим чтения (этап 8b): прокрутка или постранично.
     mode: ReaderMode,
     /// RTL-режим (этап 8b): в постраничном режиме разворачивает порядок
@@ -137,7 +135,6 @@ impl ReaderView {
             errors: HashMap::new(),
             loading: HashSet::new(),
             current_page: start + 1,
-            back: false,
             mode,
             rtl,
             page_tint_enabled: crate::settings::Settings::load().page_tint_enabled,
@@ -201,16 +198,6 @@ impl ReaderView {
                 })
                 .ok();
             });
-    }
-
-    /// Запрошен ли возврат (AppView: показать Details).
-    pub fn back_requested(&self) -> bool {
-        self.back
-    }
-
-    /// Забирает запрос возврата.
-    pub fn take_back(&mut self) -> bool {
-        std::mem::take(&mut self.back)
     }
 
     /// Режим чтения (этап 8b) — для тестов и диагностики.
@@ -375,14 +362,6 @@ impl Render for ReaderView {
             .gap_2()
             .items_center()
             .flex_wrap()
-            .child(
-                Button::new("reader-back")
-                    .label(tr("← Назад"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.back = true;
-                        cx.notify();
-                    })),
-            )
             .child(div().text_sm().child(tr_format!(
                 "Стр. {current} / {total}",
                 "Page {current} / {total}"

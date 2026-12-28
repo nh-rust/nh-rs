@@ -17,6 +17,7 @@ All notable project changes are documented here. The format is based on [Keep a 
 ### Changed
 
 - The **Back** button in **Tags** uses the same arrow as in **Following**.
+- The **Back** button stays in a consistent position across section headers. In the expanded sidebar, the logo aligns with the section icons.
 - On Linux, System proxy reads manual proxy settings from GSettings, including settings written by FlClashX.
 - Gallery details show groups, parodies, and characters on separate rows directly beneath the artists, followed by the remaining tags. Select a tag to browse its galleries.
 - Settings are organized into six sections. Storage shows how much space offline copies use, and the filter and proxy editors indicate unapplied changes.

@@ -1149,16 +1149,14 @@ impl Render for DetailsView {
                     }
                 }),
             )
-            .child(
-                div().px_4().py_2().flex_shrink_0().child(
-                    Button::new("details-back")
-                        .label(tr("Назад"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.back = true;
-                            cx.notify();
-                        })),
-                ),
-            )
+            .child(super::components::screen_header().child(
+                super::components::back_button("details-back").on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.back = true;
+                        cx.notify();
+                    },
+                )),
+            ))
             .child(
                 div()
                     .id("details-scroll")

@@ -336,20 +336,16 @@ impl Render for TagsView {
             5,
         );
 
-        let mut view = v_flex().size_full().p(padding).gap_3();
-
         // Шапка: «Назад», заголовок, счётчик.
-        let mut header = h_flex()
-            .items_center()
+        let mut header = super::components::screen_header()
             .flex_wrap()
-            .gap_2()
             .child(
-                Button::new("tags-back")
-                    .label(tr("← Назад"))
-                    .on_click(cx.listener(|this, _, _, cx| {
+                super::components::back_button("tags-back").on_click(cx.listener(
+                    |this, _, _, cx| {
                         this.back = true;
                         cx.notify();
-                    })),
+                    },
+                )),
             )
             .child(div().text_lg().child(tr("Теги")))
             .child(div().flex_1().min_w_0());
@@ -364,7 +360,14 @@ impl Render for TagsView {
                 }
             )));
         }
-        view = view.child(header);
+        let screen = v_flex().size_full().child(header);
+        let mut view = v_flex()
+            .flex_1()
+            .min_h_0()
+            .px(padding)
+            .pb(padding)
+            .pt_3()
+            .gap_3();
 
         // Вкладки типов.
         let tabs = TagType::ALL
@@ -562,7 +565,7 @@ impl Render for TagsView {
         }
 
         if !self.filter.is_empty() {
-            return view;
+            return screen.child(view);
         }
         let loaded = matches!(self.state, TagsState::Loaded(_));
         let can_prev = loaded && self.page > 1;
@@ -596,7 +599,7 @@ impl Render for TagsView {
                 ),
         );
 
-        view
+        screen.child(view)
     }
 }
 

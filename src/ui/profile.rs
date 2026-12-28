@@ -256,7 +256,6 @@ impl Render for ProfileView {
             return card;
         }
         v_flex().w_full().max_w(rems(44.)).p_4().gap_3()
-            .child(div().text_2xl().font_weight(FontWeight::BOLD).child(tr("Профиль")))
             .child(card)
             .child(h_flex().gap_2().flex_wrap().child(
                 Button::new("profile-refresh").label(tr_static(if busy { "Загрузка…" } else { "Обновить профиль" }))

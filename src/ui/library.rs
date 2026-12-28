@@ -46,6 +46,7 @@ use std::collections::HashSet;
 
 use super::artists::ArtistLookup;
 use super::catalog_tags::{self, TagCache};
+use super::components::{back_button, screen_header};
 
 const CATALOG_COLUMNS: usize = 5;
 const CATALOG_PAGE_SIZE: u32 = 25;
@@ -976,7 +977,7 @@ impl LibraryView {
 
     fn render_grid(&self, width: Pixels, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = current_palette(cx);
-        let grid_padding = scaled_px(24., cx);
+        let grid_padding = scaled_px(16., cx);
         let grid_gap = scaled_px(18., cx);
         let target_width = scaled_px(if self.dense { 100. } else { 150. }, cx);
         let (columns, card_width) = shelf::grid_geometry(
@@ -1154,7 +1155,7 @@ impl Render for LibraryView {
         // Всё читаем в локальные значения: цепочка билдера с временными
         // заимствованиями и `cx.listener` конфликтует по заимствованию.
         let palette = current_palette(cx);
-        let grid_padding = scaled_px(24., cx);
+        let grid_padding = scaled_px(16., cx);
         let popular = self.is_popular(cx);
         let artist_error = self
             .catalog
@@ -1241,15 +1242,9 @@ impl Render for LibraryView {
             .size_full()
             .bg(palette.background)
             .child(
-                h_flex()
-                    .px(grid_padding)
-                    .pt_5()
-                    .gap_2()
-                    .flex_shrink_0()
+                screen_header()
                     .child(
-                        Button::new("library-back")
-                            .large()
-                            .label(tr("← Назад"))
+                        back_button("library-back")
                             .disabled(
                                 !self.can_go_back
                                     && page == 1
@@ -1269,8 +1264,7 @@ impl Render for LibraryView {
                                     self.search_input.clone(),
                                     Input::new(&self.search_input)
                                         .prefix(IconName::Search)
-                                        .cleanable(true)
-                                        .large(),
+                                        .cleanable(true),
                                     cx,
                                 )),
                         )

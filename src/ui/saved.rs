@@ -26,6 +26,7 @@ use crate::ui::previews::Previews;
 use crate::ui::theme::{Palette, current_palette};
 
 use super::artists::ArtistLookup;
+use super::components::{back_button, screen_header};
 
 const GRID_COLUMNS: usize = 10;
 
@@ -247,18 +248,14 @@ impl Render for SavedView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = current_palette(cx);
 
-        let header = h_flex()
-            .p_4()
-            .items_center()
+        let header = screen_header()
+            .pb_4()
             .flex_wrap()
-            .gap_2()
             .child(
-                Button::new("saved-back")
-                    .label(tr("← Назад"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.back = true;
-                        cx.notify();
-                    })),
+                back_button("saved-back").on_click(cx.listener(|this, _, _, cx| {
+                    this.back = true;
+                    cx.notify();
+                })),
             )
             .child(
                 div()
@@ -409,7 +406,7 @@ impl Render for SavedView {
         });
         v_flex()
             .size_full()
-            .child(header.flex_shrink_0())
+            .child(header)
             .children(account_controls)
             .when_some(
                 self.artist_lookup.error().map(ApiError::user_message),
