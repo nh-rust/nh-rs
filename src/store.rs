@@ -494,15 +494,6 @@ pub fn remove_followed_in(dir: &Path, tag_id: u64) -> std::io::Result<()> {
     save_followed_in(dir, &entries)
 }
 
-/// Есть ли тег среди отслеживаемых (`data_dir`).
-pub fn is_followed(tag_id: u64) -> bool {
-    data_path(FOLLOWED_FILE).is_some_and(|path| {
-        load_followed_in(path.parent().expect("file has parent"))
-            .iter()
-            .any(|entry| entry.tag_id == tag_id)
-    })
-}
-
 /// Переключает отслеживание тега в `data_dir` проекта. Возвращает новое
 /// состояние («отслеживается» или «снято»).
 pub fn toggle_followed(tag_id: u64, tag_type: &str, name: &str) -> std::io::Result<bool> {

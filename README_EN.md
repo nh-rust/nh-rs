@@ -33,7 +33,7 @@
 - **Gallery details:** large cover, clickable artists and tags, separate rows for groups, parodies and characters, publication date and time in the local time zone, configurable page previews and quick preview enlargement.
 - **Reader:** vertical, single-page and RTL modes, page preloading and caching.
 - **Shelf library:** local bookmarks, reading history and resume from the last page.
-- **Following:** follow artists and groups and see a new-work counter.
+- **Following:** follow artists and groups from their galleries and see a new-work counter.
 - **Tags and following tables:** up to five columns; all tags on the current page are available by scrolling, while following shows up to 30 records per page. Tag sorting by name or popularity is saved separately for each tab.
 - **Import and export:** bookmarks and followed artists/groups are stored as JSON and can be imported without duplicates.
 - **Offline and export:** read downloaded works offline and save galleries as CBZ archives.

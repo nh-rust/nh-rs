@@ -11,10 +11,12 @@ All notable project changes are documented here. The format is based on [Keep a 
 ### Added
 
 - **Trending now** in the sidebar: refresh and filter the service's selection while preserving its order.
+- **Follow** in a group's catalog, including exact-name searches with `group:`.
 - Connection settings on first launch and in the app: system proxy, direct connection, HTTP, HTTPS, and SOCKS5 with remote DNS. Test API access and apply settings without restarting. Save the password in the system credential store or keep it for the session only.
 
 ### Changed
 
+- The **Back** button in **Tags** uses the same arrow as in **Following**.
 - On Linux, System proxy reads manual proxy settings from GSettings, including settings written by FlClashX.
 - Gallery details show groups, parodies, and characters on separate rows directly beneath the artists, followed by the remaining tags. Select a tag to browse its galleries.
 - Settings are organized into six sections. Storage shows how much space offline copies use, and the filter and proxy editors indicate unapplied changes.

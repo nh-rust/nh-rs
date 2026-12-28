@@ -32,6 +32,7 @@ Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 - **Windows:** runtime and build remain unverified. The Linux cross-check `cargo check --target x86_64-pc-windows-msvc` stopped while building `ring` because `lib.exe` from MSVC Build Tools was unavailable.
 - **GSettings on Linux:** System proxy passed the XWayland connection check through FlClashX (`127.0.0.1:7890`) without proxy address environment variables. Apply succeeded before sign-in. A local test verified routing and the bypass list. The build, Clippy, rustdoc, and all 176 tests passed after the change; packages were not rebuilt.
 - **Gallery details:** XWayland mock checks covered the restored card layout in the catalog and bookmarks, the tag block beneath the artists, omission of a missing group, and navigation by clicking a group. Formatting, build, Clippy, rustdoc, and all 176 tests passed.
+- **Tags and following:** XWayland mock checks covered matching Back arrows and following a group from gallery details. The GPUI test checked exact `group:…` matching and clearing the button when the query changes. Formatting, build, Clippy, rustdoc, and all 177 tests passed.
 
 ## Version 1.5.2 (2026-12-27)
 

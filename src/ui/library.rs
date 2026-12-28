@@ -32,7 +32,7 @@ use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{h_flex, v_flex};
 
 use crate::api::models::{GalleryListItem, Pagination, Tag};
-use crate::api::{ApiError, ApiHandle};
+use crate::api::{ApiError, ApiHandle, TagType};
 use crate::images::ImageLoaderHandle;
 use crate::settings::{Filters, Settings};
 use crate::store;
@@ -99,6 +99,8 @@ pub struct GalleryDelegate {
     tags_loading: bool,
     /// Текущий запрос поиска (пустой — каталог или режим тега).
     query: String,
+    /// Точный тег для подписки из самостоятельного поиска `group:…`.
+    searched_group: Option<Tag>,
     /// Режим «по тегу» (этап 7a): при пустом запросе список загружается
     /// через `GET /galleries/tagged` (`tag_id` этого тега). Непустой запрос
     /// поиска переключает список на `GET /search`; очистка поиска —
@@ -171,6 +173,7 @@ impl GalleryDelegate {
             popular: false,
             tags_loading: false,
             query: String::new(),
+            searched_group: None,
             tag: None,
             filters: Filters::default(),
             page: 1,
@@ -231,6 +234,20 @@ impl GalleryDelegate {
                 .exclude_tags
                 .iter()
                 .any(|slug| !slug.trim().is_empty())
+    }
+
+    fn followable_tag(&self) -> Option<&Tag> {
+        self.displayed_tag().filter(|tag| {
+            matches!(tag.tag_type.as_str(), "artist" | "group") && !tag.name.trim().is_empty()
+        })
+    }
+
+    fn displayed_tag(&self) -> Option<&Tag> {
+        if self.query.is_empty() {
+            self.tag()
+        } else {
+            self.searched_group.as_ref()
+        }
     }
 
     fn tags_complete(&self, item: &GalleryListItem) -> bool {
@@ -484,6 +501,11 @@ impl GalleryDelegate {
         let api = self.api.clone();
         let plan = self.plan();
         let page = self.page;
+        let group_name = if self.searched_group.is_none() {
+            exact_group_name(&self.query).map(str::to_lowercase)
+        } else {
+            None
+        };
 
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if debounce {
@@ -519,6 +541,20 @@ impl GalleryDelegate {
                     }) else {
                         return;
                     };
+                    if let Some(name) = group_name
+                        && let Ok(matches) = api.search_tags(TagType::Group, &name).await
+                        && let Some(tag) = matches
+                            .result
+                            .into_iter()
+                            .find(|tag| tag.tag_type == "group" && tag.name.to_lowercase() == name)
+                    {
+                        let _ = this.update(cx, |delegate, cx| {
+                            if delegate.generation == request_gen {
+                                delegate.searched_group = Some(tag);
+                                cx.notify();
+                            }
+                        });
+                    }
                     Self::fetch_artists(ids, &api, &this, request_gen, cx).await;
                     Self::finish_tag_loading(&this, request_gen, cx);
                 }
@@ -534,6 +570,16 @@ impl GalleryDelegate {
             }
         })
     }
+}
+
+/// Подписка относится к целой группе, поэтому принимаем только одиночный селектор.
+fn exact_group_name(query: &str) -> Option<&str> {
+    let name = query.strip_prefix("group:")?.trim();
+    if let Some(quoted) = name.strip_prefix('"') {
+        let name = quoted.strip_suffix('"')?.trim();
+        return (!name.is_empty() && !name.contains('"')).then_some(name);
+    }
+    (!name.is_empty() && !name.contains(char::is_whitespace) && !name.contains('"')).then_some(name)
 }
 
 /// Экран Library: список галерей с поиском и пагинацией.
@@ -556,7 +602,7 @@ pub struct LibraryView {
     open_gallery: Option<u64>,
     tag_clicked: Option<Tag>,
     follow_request: Option<Tag>,
-    followed: bool,
+    followed: HashSet<u64>,
     follow_busy: bool,
     follow_status: Option<Rc<FollowStatus>>,
     back: bool,
@@ -598,10 +644,10 @@ impl LibraryView {
         let delegate = self.catalog.read(cx);
         if delegate.popular {
             tr("Популярно сейчас")
+        } else if let Some(tag) = delegate.displayed_tag() {
+            tr_format!("Тег: {}", "Tag: {}", tag.name)
         } else if !delegate.query().is_empty() {
             tr("Поиск")
-        } else if let Some(tag) = delegate.tag() {
-            tr_format!("Тег: {}", "Tag: {}", tag.name)
         } else {
             tr("Каталог")
         }
@@ -710,7 +756,7 @@ impl LibraryView {
             open_gallery: None,
             tag_clicked: None,
             follow_request: None,
-            followed: false,
+            followed: HashSet::new(),
             follow_busy: false,
             follow_status: None,
             back: false,
@@ -749,7 +795,10 @@ impl LibraryView {
             {
                 return None;
             }
-            delegate.query = query;
+            if delegate.query != query {
+                delegate.searched_group = None;
+                delegate.query = query;
+            }
             delegate.page = 1;
             delegate.items.clear();
             delegate.num_pages = None;
@@ -797,11 +846,10 @@ impl LibraryView {
         status: Option<Rc<FollowStatus>>,
         cx: &mut Context<Self>,
     ) {
-        self.followed = self
-            .catalog
-            .read(cx)
-            .tag()
-            .is_some_and(|tag| tag.is_artist() && store::is_followed(tag.id));
+        self.followed = store::load_followed()
+            .into_iter()
+            .map(|entry| entry.tag_id)
+            .collect();
         self.follow_busy = busy;
         self.follow_status = status;
         cx.notify();
@@ -1117,14 +1165,13 @@ impl Render for LibraryView {
         let (shown, total, page, pages, loading, can_prev, can_next, error, title) = {
             let delegate = self.catalog.read(cx);
             let shown = delegate.visible_items().count();
-            // Заголовок: поиск перекрывает режим тега (этап 7a); активный
-            // пресет фильтров помечает каталог (этап 7b).
+            // Активный пресет фильтров помечает каталог (этап 7b).
             let title = if popular {
                 tr("Популярно сейчас")
+            } else if let Some(tag) = delegate.displayed_tag() {
+                tr_format!("Тег: {}", "Tag: {}", tag.name)
             } else if !delegate.query().is_empty() {
                 tr("Поиск")
-            } else if let Some(tag) = delegate.tag() {
-                tr_format!("Тег: {}", "Tag: {}", tag.name)
             } else if delegate.filters_active() {
                 tr("Каталог · фильтры")
             } else {
@@ -1147,20 +1194,17 @@ impl Render for LibraryView {
             )
         };
         let width = shelf::content_width(window, cx);
-        let author = {
-            let delegate = self.catalog.read(cx);
-            delegate
-                .tag()
-                .filter(|tag| delegate.query().is_empty() && tag.is_artist())
-                .cloned()
-        };
+        let followable_tag = self.catalog.read(cx).followable_tag().cloned();
         self.sync_page_input(window, cx, page);
         let compact = width < scaled_px(780., cx);
         let count = total.map_or_else(
             || shown.to_string(),
             |n| tr_format!("{shown} из {n}", "{shown} of {n}"),
         );
-        let author_status = self.follow_status.as_deref().filter(|_| author.is_some());
+        let follow_status = self
+            .follow_status
+            .as_deref()
+            .filter(|_| followable_tag.is_some());
         let title_row = h_flex()
             .flex_1()
             .min_w(scaled_px(240., cx).min((width - grid_padding * 2.).max(px(1.))))
@@ -1173,14 +1217,14 @@ impl Render for LibraryView {
                     .text_2xl()
                     .child(title),
             )
-            .when_some(author, |row, tag| {
+            .when_some(followable_tag, |row, tag| {
                 row.child(
                     div()
                         .flex_shrink_0()
-                        .debug_selector(|| "library-follow-author".into())
+                        .debug_selector(|| "library-follow-tag".into())
                         .child(
-                            Button::new("library-follow-author")
-                                .label(tr_static(if self.followed {
+                            Button::new("library-follow-tag")
+                                .label(tr_static(if self.followed.contains(&tag.id) {
                                     "Не следить"
                                 } else {
                                     "Отслеживать"
@@ -1326,7 +1370,7 @@ impl Render for LibraryView {
                         )
                     }),
             )
-            .when_some(author_status, |e, status| {
+            .when_some(follow_status, |e, status| {
                 e.child(
                     div()
                         .px(grid_padding)
@@ -1445,9 +1489,9 @@ mod tests {
     // Точечный импорт: `use super::*` тянет макросы GPUI и упирается в
     // recursion limit при развёртке `#[test]`.
     use super::{GalleryDelegate, LibraryView, RequestPlan};
-    use crate::api::ApiError;
     use crate::api::mock::{MockMangaApi, mock_galleries};
     use crate::api::models::{Pagination, Tag};
+    use crate::api::{ApiError, TagType};
     use crate::settings::Filters;
     use std::sync::Arc;
 
@@ -1638,35 +1682,88 @@ mod tests {
 
     #[cfg(debug_assertions)]
     #[gpui::test]
-    async fn author_catalog_button_emits_follow_request(cx: &mut gpui::TestAppContext) {
+    async fn tag_catalog_button_emits_follow_request(cx: &mut gpui::TestAppContext) {
         use gpui::{Modifiers, px, size};
 
         cx.update(gpui_component::init);
-        let mut author = crate::api::mock::mock_tags(crate::api::TagType::Artist).remove(0);
-        author.id = u64::MAX;
-        let expected = author.clone();
-        let (view, cx) = cx.add_window_view(move |window, cx| {
-            let mut delegate = delegate();
-            delegate.tag = Some(author);
-            let loader = Arc::new(crate::images::ImageLoader::for_tests(
-                Vec::new(),
-                1024,
-                None,
-            ));
-            LibraryView::build(delegate, window, cx, loader)
-        });
-        cx.simulate_resize(size(px(560.), px(480.)));
-        cx.update(|window, app| {
-            let _ = window.draw(app);
-        });
-        let button = cx.debug_bounds("library-follow-author").unwrap();
-        cx.simulate_click(button.center(), Modifiers::none());
-        cx.update(|_, app| {
-            view.update(app, |view, _| {
-                assert_eq!(view.take_follow_request(), Some(expected));
-                assert!(view.take_follow_request().is_none());
+        for tag_type in [TagType::Artist, TagType::Group] {
+            let mut tag = crate::api::mock::mock_tags(tag_type).remove(0);
+            tag.id = u64::MAX;
+            let expected = tag.clone();
+            let (view, cx) = cx.add_window_view(move |window, cx| {
+                let mut delegate = delegate();
+                delegate.tag = Some(tag);
+                let loader = Arc::new(crate::images::ImageLoader::for_tests(
+                    Vec::new(),
+                    1024,
+                    None,
+                ));
+                LibraryView::build(delegate, window, cx, loader)
             });
+            cx.simulate_resize(size(px(560.), px(480.)));
+            cx.update(|window, app| {
+                let _ = window.draw(app);
+            });
+            let button = cx.debug_bounds("library-follow-tag").unwrap();
+            cx.simulate_click(button.center(), Modifiers::none());
+            cx.update(|_, app| {
+                view.update(app, |view, _| {
+                    assert_eq!(view.take_follow_request(), Some(expected));
+                    assert!(view.take_follow_request().is_none());
+                });
+            });
+        }
+    }
+
+    #[gpui::test]
+    async fn exact_group_search_resolves_subscription_and_clears_it_on_new_query(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(gpui_component::init);
+        let expected = crate::api::mock::mock_tags(TagType::Group).remove(1);
+        let query = format!(r#"group:"{}""#, expected.name.to_uppercase());
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().to_path_buf();
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            let loader = Arc::new(crate::images::ImageLoader::for_tests(
+                vec!["https://unused.invalid".into()],
+                1024 * 1024,
+                Some(cache),
+            ));
+            let mut bytes = std::io::Cursor::new(Vec::new());
+            image::DynamicImage::new_rgba8(4, 6)
+                .write_to(&mut bytes, image::ImageFormat::Png)
+                .unwrap();
+            for item in mock_galleries() {
+                if let Some(path) = item.thumbnail {
+                    loader
+                        .seed_disk_cache_for_tests(&path, bytes.get_ref())
+                        .unwrap();
+                }
+            }
+            LibraryView::build(delegate(), window, cx, loader)
         });
+        let submit = |cx: &mut gpui::VisualTestContext, query: &str| {
+            cx.update(|window, app| {
+                view.update(app, |view, cx| {
+                    view.search_input.update(cx, |input, cx| {
+                        input.set_value(query.to_owned(), window, cx);
+                    });
+                    view.submit_search(true, cx);
+                });
+            });
+            cx.run_until_parked();
+        };
+
+        submit(cx, &query);
+        cx.update(|_, app| {
+            let delegate = view.read(app).catalog.read(app);
+            assert_eq!(delegate.followable_tag(), Some(&expected));
+            assert!(!delegate.items().is_empty());
+        });
+
+        submit(cx, r#"group:"group 2""#);
+        cx.update(|_, app| assert!(view.read(app).catalog.read(app).followable_tag().is_none()));
     }
 
     fn envelope(

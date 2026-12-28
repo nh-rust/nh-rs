@@ -120,7 +120,7 @@ If a page cannot be exported, it is skipped and the final message reports the nu
 
 ## 👣 Following artists and groups
 
-1. In **Tags → Artists** or **Tags → Groups**, select **Follow**. In an artist catalog, you can also select **Follow** beside the artist name. The application remembers the catalog filters and saves matching gallery IDs in `followed.json`. The first successful check creates the baseline without a notification, including for old follows. To change follow filters, unfollow and follow again with the desired settings.
+1. In **Tags → Artists** or **Tags → Groups**, select **Follow**. In an artist or group catalog, select **Follow** beside the name. Open a group from gallery details or search for its exact name with `group:"group name"`. The application remembers the catalog filters and saves matching gallery IDs in `followed.json`. The first successful check creates the baseline without a notification, including for old follows. To change follow filters, unfollow and follow again with the desired settings.
 2. Select **Refresh** in **Following**. The application checks every page of each followed tag. A bell and the number of new works appear beside the name. Repeated checks do not duplicate already found works.
 3. Open an artist or group row. After the collection loads successfully, the counter resets. If checking is interrupted, old data is retained. **Unfollow** removes the follow and its list.
 

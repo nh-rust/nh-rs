@@ -345,7 +345,7 @@ impl Render for TagsView {
             .gap_2()
             .child(
                 Button::new("tags-back")
-                    .label(tr("‹ Назад"))
+                    .label(tr("← Назад"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.back = true;
                         cx.notify();
