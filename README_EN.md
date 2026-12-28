@@ -69,8 +69,6 @@ The source version is **1.6.0**. See the [changelog](CHANGELOG_EN.md#160---2026-
 <details>
 <summary>Show screenshots</summary>
 
-### Dark theme
-
 **Catalog**
 
 ![nh-rs catalog](docs/screenshots/nh-rs-catalog-black.png)
@@ -83,35 +81,9 @@ The source version is **1.6.0**. See the [changelog](CHANGELOG_EN.md#160---2026-
 
 ![nh-rs reader](docs/screenshots/nh-rs-reader-black.png)
 
-**Tags**
-
-![nh-rs tags](docs/screenshots/nh-rs-tags-black.png)
-
 **Settings**
 
 ![nh-rs settings](docs/screenshots/nh-rs-settings-black.png)
-
-### Light theme
-
-**Catalog**
-
-![nh-rs catalog](docs/screenshots/nh-rs-catalog-white.png)
-
-**Gallery details**
-
-![nh-rs gallery](docs/screenshots/nh-rs-manga-white.png)
-
-**Reader**
-
-![nh-rs reader](docs/screenshots/nh-rs-reader-white.png)
-
-**Tags**
-
-![nh-rs tags](docs/screenshots/nh-rs-tags-white.png)
-
-**Settings**
-
-![nh-rs settings](docs/screenshots/nh-rs-settings-white.png)
 
 </details>
 
@@ -119,7 +91,11 @@ The source version is **1.6.0**. See the [changelog](CHANGELOG_EN.md#160---2026-
 
 <details>
 <summary>Show screenshots</summary>
+  
+**Light**
 
+![Light](docs/screenshots/nh-rs-settings-white.png)
+  
 **AMOLED**
 
 ![AMOLED](docs/screenshots/nh-rs-settings-amoled.png)

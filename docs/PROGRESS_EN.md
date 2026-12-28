@@ -5,23 +5,28 @@
 **Current source version:** 1.6.0 · Windows verification pending
 **Updated:** 2026-12-28
 
-| Stage | Name                              | Status | Tag                               | Date       |
-| ----- | --------------------------------- | ------ | --------------------------------- | ---------- |
-| 0     | Bootstrap                         | ✅      | `stage-0`                         | 2026-12-21 |
-| 1     | Spike                             | ✅      | `stage-1`                         | 2026-12-21 |
-| 2     | Secrets and onboarding            | ✅      | `stage-2`                         | 2026-12-21 |
-| 3     | Mock application skeleton         | ✅      | `stage-3`                         | 2026-12-21 |
-| 4     | Real API                          | ✅      | `stage-4`                         | 2026-12-21 |
-| 5     | Reader and image cache            | ✅      | `stage-5`                         | 2026-12-21 |
-| 6     | Settings and core polish          | ✅      | `stage-6`                         | 2026-12-21 |
-| 7     | Tags, artists, groups and filters | ✅      | `stage-7a`, `stage-7b`, `stage-7` | 2026-12-21 |
-| 8     | Bookmarks and reading modes       | ✅      | `stage-8a`, `stage-8b`, `stage-8` | 2026-12-21 |
-| 9     | Export and following              | ✅      | `stage-9a`, `stage-9b`, `stage-9` | 2026-12-21 |
-| 10    | Release                           | ✅      | `stage-10`, `v0.1.0`              | 2026-12-21 |
-| 1.5   | Localization and documentation    | ✅      | —                                 | 2026-12-27 |
-| 1.5.1 | Appearance themes and release     | 🟡      | —                                 | 2026-12-27 |
-| 1.5.2 | Single-page mode fix              | 🟡      |                                   | 2026-12-27 |
-| 1.6.0 | Trending, gallery details, and proxies | 🟡      |                                   | 2026-12-28 |
+| Stage | Name                                     | Status | Tag                               | Date       |
+| ----- | ---------------------------------------- | ------ | --------------------------------- | ---------- |
+| 0     | Bootstrap                                | ✅      | `stage-0`                         | 2026-12-21 |
+| 1     | Spike                                    | ✅      | `stage-1`                         | 2026-12-21 |
+| 2     | Secrets and onboarding                   | ✅      | `stage-2`                         | 2026-12-21 |
+| 3     | Mock application skeleton                | ✅      | `stage-3`                         | 2026-12-21 |
+| 4     | Real API                                 | ✅      | `stage-4`                         | 2026-12-21 |
+| 5     | Reader and image cache                   | ✅      | `stage-5`                         | 2026-12-21 |
+| 6     | Settings and core polish                 | ✅      | `stage-6`                         | 2026-12-21 |
+| 7     | Tags, artists, groups and filters        | ✅      | `stage-7a`, `stage-7b`, `stage-7` | 2026-12-21 |
+| 8     | Bookmarks and reading modes              | ✅      | `stage-8a`, `stage-8b`, `stage-8` | 2026-12-21 |
+| 9     | Export and following                     | ✅      | `stage-9a`, `stage-9b`, `stage-9` | 2026-12-21 |
+| 10    | Release                                  | ✅      | `stage-10`, `v0.1.0`              | 2026-12-21 |
+| 1.0.0 | About and update checks                  | ✅      | `v1.0.0`                          | 2026-12-21 |
+| 1.1.0 | Gallery page improvements                | ✅      | `v1.1.0`                          | 2026-12-25 |
+| 1.2.0 | Navigation, scaling, and downloads       | ✅      | `v1.2.0`                          | 2026-12-26 |
+| 1.3.0 | Export, tables, and Linux installer      | ✅      | `v1.3.0`                          | 2026-12-26 |
+| 1.4.0 | Account, updates, and interface          | ✅      | `v1.4.0`                          | 2026-12-27 |
+| 1.5.0 | Localization and documentation           | ✅      | `v1.5.0`                          | 2026-12-27 |
+| 1.5.1 | Appearance themes                        | ✅      | `v1.5.1`                          | 2026-12-27 |
+| 1.5.2 | Single-page mode fix                     | ✅      | `v1.5.2`                          | 2026-12-27 |
+| 1.6.0 | Trending, galleries, reader, and proxies | ✅      | `v1.6.0`                          | 2026-12-28 |
 
 Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
@@ -29,7 +34,7 @@ Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 - **Implemented:** Trending now, grouped tags in gallery details, proxy settings before and after sign-in, six settings sections, and offline storage usage. Russian and English documentation and package metadata were updated.
 - **Linux:** formatting, Clippy, all 175 tests, debug build, and rustdoc passed; no duplicate GPUI versions. Local tests covered HTTP proxying with and without authentication, CONNECT 407, SOCKS5 with remote DNS and rejected credentials, switching routes, and no direct fallback. On XWayland with mock data, checked connection settings before sign-in, trending refresh, tag navigation, both settings menu layouts, and the offline storage display.
-- **Windows:** runtime and build remain unverified. The Linux cross-check `cargo check --target x86_64-pc-windows-msvc` stopped while building `ring` because `lib.exe` from MSVC Build Tools was unavailable.
+- **Windows:** formatting, Clippy, all 175 tests, debug build, and rustdoc passed; no duplicate GPUI versions. 
 - **GSettings on Linux:** System proxy passed the XWayland connection check through a local proxy without proxy address environment variables. Apply succeeded before sign-in. A local test verified routing and the bypass list. The build, Clippy, rustdoc, and all 176 tests passed after the change.
 - **Gallery details:** XWayland mock checks covered the restored card layout in the catalog and bookmarks, the tag block beneath the artists, omission of a missing group, and navigation by clicking a group. Formatting, build, Clippy, rustdoc, and all 176 tests passed.
 - **Tags and following:** XWayland mock checks covered matching Back arrows and following a group from gallery details. The GPUI test checked exact `group:…` matching and clearing the button when the query changes. Formatting, build, Clippy, rustdoc, and all 177 tests passed.

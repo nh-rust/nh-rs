@@ -68,8 +68,6 @@
 <details>
 <summary>Показать скриншоты</summary>
 
-### Тёмная тема
-
 **Каталог**
 
 ![Каталог nh-rs](docs/screenshots/nh-rs-catalog-black.png)
@@ -82,35 +80,9 @@
 
 ![Ридер nh-rs](docs/screenshots/nh-rs-reader-black.png)
 
-**Раздел тегов**
-
-![Теги nh-rs](docs/screenshots/nh-rs-tags-black.png)
-
 **Раздел настроек**
 
 ![Настройки nh-rs](docs/screenshots/nh-rs-settings-black.png)
-
-### Белая тема
-
-**Каталог**
-
-![Каталог nh-rs](docs/screenshots/nh-rs-catalog-white.png)
-
-**Страница манги**
-
-![Манга nh-rs](docs/screenshots/nh-rs-manga-white.png)
-
-**Ридер**
-
-![Ридер nh-rs](docs/screenshots/nh-rs-reader-white.png)
-
-**Раздел тегов**
-
-![Теги nh-rs](docs/screenshots/nh-rs-tags-white.png)
-
-**Раздел настроек**
-
-![Настройки nh-rs](docs/screenshots/nh-rs-settings-white.png)
 
 </details>
 
@@ -119,6 +91,10 @@
 <details>
 <summary>Показать скриншоты</summary>
 
+**Белая**
+
+![Белая](docs/screenshots/nh-rs-settings-white.png)
+  
 **AMOLED**
 
 ![AMOLED](docs/screenshots/nh-rs-settings-amoled.png)
