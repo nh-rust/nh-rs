@@ -26,6 +26,7 @@ use crate::ui::previews::Previews;
 use crate::ui::theme::{Palette, current_palette};
 
 use super::artists::ArtistLookup;
+use super::card_tags::{self, TagCache};
 
 const GRID_COLUMNS: usize = 10;
 
@@ -63,6 +64,8 @@ pub struct SavedView {
     downloads: Entity<Downloads>,
     api: ApiHandle,
     artist_lookup: ArtistLookup,
+    tag_cache: TagCache,
+    expanded_tags: std::collections::HashSet<u64>,
     artist_task: Task<()>,
     favorites: Option<AccountFavorites>,
     /// Выбрана галерея (AppView забирает через `take_open`).
@@ -100,6 +103,8 @@ impl SavedView {
             previews: Previews::new(loader, cx).with_history_lookup(api.clone()),
             api,
             artist_lookup: ArtistLookup::default(),
+            tag_cache: TagCache::default(),
+            expanded_tags: Default::default(),
             artist_task: Task::ready(()),
             favorites: None,
             open: None,
@@ -146,6 +151,7 @@ impl SavedView {
                         }
                         state.page = page;
                         state.result = Some(result);
+                        view.fetch_favorite_tags(cx);
                     }
                     Err(error) => state.error = Some(error),
                 }
@@ -175,13 +181,23 @@ impl SavedView {
         self.mode
     }
 
-    pub(crate) fn remember_artists(&mut self, id: u64, authors: Vec<Tag>, cx: &mut Context<Self>) {
+    pub(crate) fn remember_details_tags(
+        &mut self,
+        id: u64,
+        tags: Vec<Tag>,
+        cx: &mut Context<Self>,
+    ) {
         let has_card = match self.mode {
             SavedMode::Bookmarks => self.bookmarks.iter().any(|entry| entry.id == id),
             SavedMode::History => self.history.iter().any(|entry| entry.id == id),
-            SavedMode::Offline | SavedMode::Favorites => false,
+            SavedMode::Offline => false,
+            SavedMode::Favorites => self
+                .favorites
+                .as_ref()
+                .and_then(|state| state.result.as_ref())
+                .is_some_and(|page| page.result.iter().any(|item| item.id == id)),
         };
-        if has_card && self.artist_lookup.remember(id, authors) {
+        if has_card && self.artist_lookup.remember(id, tags) {
             cx.notify();
         }
     }
@@ -199,23 +215,24 @@ impl SavedView {
 
     fn fetch_missing_artists(&mut self, cx: &mut Context<Self>) {
         let entries: Vec<_> = match self.mode {
-            SavedMode::Offline | SavedMode::Favorites => return,
+            SavedMode::Offline => return,
+            SavedMode::Favorites => return self.fetch_favorite_tags(cx),
             SavedMode::Bookmarks => self
                 .bookmarks
                 .iter()
-                .map(|entry| (entry.id, &entry.artists))
+                .map(|entry| (entry.id, entry.tags.is_none()))
                 .collect(),
             SavedMode::History => self
                 .history
                 .iter()
-                .map(|entry| (entry.id, &entry.artists))
+                .map(|entry| (entry.id, entry.tags.is_none()))
                 .collect(),
         };
         let downloads = self.downloads.read(cx);
         let ids = entries
             .into_iter()
-            .filter(|(id, artists)| {
-                artists.is_empty()
+            .filter(|(id, missing)| {
+                *missing
                     && downloads.gallery(*id).is_none()
                     && self.artist_lookup.get(*id).is_none()
             })
@@ -229,6 +246,51 @@ impl SavedView {
                 cx.background_executor().timer(delay).await;
             }
             ArtistLookup::fetch(ids, &api, &this, |view| &mut view.artist_lookup, cx).await;
+        });
+        cx.notify();
+    }
+
+    fn fetch_favorite_tags(&mut self, cx: &mut Context<Self>) {
+        let ids = self.tag_cache.missing(
+            self.favorites
+                .iter()
+                .filter_map(|state| state.result.as_ref())
+                .flat_map(|page| &page.result)
+                .flat_map(|item| item.tag_ids.iter().copied()),
+        );
+        let delay = self.artist_lookup.retry_delay();
+        self.artist_lookup.clear_error();
+        let api = self.api.clone();
+        self.artist_task = cx.spawn(async move |this, cx| {
+            if !delay.is_zero() {
+                cx.background_executor().timer(delay).await;
+            }
+            for batch in ids.chunks(100) {
+                let result = ArtistLookup::with_retry(
+                    async || api.tags_by_ids(batch).await,
+                    cx.background_executor(),
+                )
+                .await;
+                let keep_going = this
+                    .update(cx, |view, cx| {
+                        let keep_going = match result {
+                            Ok(tags) => {
+                                view.tag_cache.remember(batch, tags);
+                                true
+                            }
+                            Err(error) => {
+                                view.artist_lookup.set_error(error);
+                                false
+                            }
+                        };
+                        cx.notify();
+                        keep_going
+                    })
+                    .unwrap_or(false);
+                if !keep_going {
+                    break;
+                }
+            }
         });
         cx.notify();
     }
@@ -429,10 +491,10 @@ impl SavedView {
     /// Одинаковые размеры, прокрутка и отложенная загрузка для обоих разделов.
     fn render_grid(&self, width: Pixels, palette: Palette, cx: &mut Context<Self>) -> AnyElement {
         let downloads = self.downloads.read(cx);
-        let authors = |id, saved: &[Tag]| {
+        let tags = |id, saved: &[Tag]| {
             downloads.gallery(id).map_or_else(
                 || self.artist_lookup.get(id).unwrap_or(saved).to_vec(),
-                |g| g.artists(),
+                |g| g.tags.clone(),
             )
         };
         let offline: Vec<_> = if self.mode == SavedMode::Offline {
@@ -466,7 +528,7 @@ impl SavedView {
                         None,
                         downloads
                             .gallery(*id)
-                            .map(|g| g.artists())
+                            .map(|g| g.tags.clone())
                             .unwrap_or_default(),
                     )
                 })
@@ -482,7 +544,7 @@ impl SavedView {
                         e.num_pages,
                         e.added_at,
                         None,
-                        authors(e.id, &e.artists),
+                        tags(e.id, e.tags.as_deref().unwrap_or(&e.artists)),
                     )
                 })
                 .collect(),
@@ -497,7 +559,7 @@ impl SavedView {
                         e.num_pages,
                         e.updated_at,
                         Some(e.last_page),
-                        authors(e.id, &e.artists),
+                        tags(e.id, e.tags.as_deref().unwrap_or(&e.artists)),
                     )
                 })
                 .collect(),
@@ -514,7 +576,10 @@ impl SavedView {
                         gallery.num_pages,
                         0,
                         None,
-                        Vec::new(),
+                        self.artist_lookup.get(gallery.id).map_or_else(
+                            || self.tag_cache.tags(&gallery.tag_ids),
+                            |tags| tags.to_vec(),
+                        ),
                     )
                 })
                 .collect(),
@@ -562,7 +627,9 @@ impl SavedView {
                 .items_start()
                 .gap(grid_gap)
                 .children(entries.iter().map(
-                    |&(id, title, thumbnail, pages, timestamp, last, ref artists)| {
+                    |&(id, title, thumbnail, pages, timestamp, last, ref tags)| {
+                        let artists: Vec<_> =
+                            tags.iter().filter(|tag| tag.is_artist()).cloned().collect();
                         let date = (self.mode != SavedMode::Favorites)
                             .then(|| store::format_unix_date(timestamp));
                         let info = last.map_or_else(
@@ -602,7 +669,7 @@ impl SavedView {
                                     .child(super::components::gallery_title(title.to_owned()))
                                     .when(!artists.is_empty(), |row| {
                                         row.child(super::artists::links(
-                                            artists.clone(),
+                                            artists,
                                             false,
                                             |view, tag| view.tag_clicked = Some(tag),
                                             cx,
@@ -619,7 +686,17 @@ impl SavedView {
                                             .truncate()
                                             .text_color(palette.text_secondary)
                                             .child(date)
-                                    })),
+                                    }))
+                                    .child(card_tags::render(
+                                        tags,
+                                        self.expanded_tags.contains(&id),
+                                        3,
+                                        |view, tag| view.tag_clicked = Some(tag),
+                                        move |view| {
+                                            card_tags::toggle_expanded(&mut view.expanded_tags, id)
+                                        },
+                                        cx,
+                                    )),
                             )
                             .when(self.mode == SavedMode::Offline, |el| {
                                 el.child(

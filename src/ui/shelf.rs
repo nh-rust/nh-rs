@@ -80,6 +80,7 @@ glyph!(
 );
 glyph!(DOWNLOAD, "M12 3v12m-5-5 5 5 5-5M3 15v5h18v-5");
 glyph!(GRID, "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z");
+glyph!(TRENDING, "m3 17 6-6 4 4 8-8m-6 0h6v6");
 glyph!(
     HEART,
     "M12 21 3.6 12.5C-2 6 6 0 12 6.5 18 0 26 6 20.4 12.5Z"
@@ -342,6 +343,13 @@ impl AppView {
                 GRID,
                 selected == Screen::Library,
                 Self::return_to_library,
+            ))
+            .child(item(
+                "shelf-popular",
+                "Популярно сейчас",
+                TRENDING,
+                selected == Screen::Popular,
+                Self::open_popular,
             ))
             .child(item(
                 "shelf-bookmarks",

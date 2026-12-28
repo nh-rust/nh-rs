@@ -93,6 +93,10 @@ pub struct OnboardingView {
 }
 
 impl OnboardingView {
+    pub(crate) fn busy(&self) -> bool {
+        self.busy
+    }
+
     /// Создаёт экран для указанного API и бэкенда. Поля ввода создаются
     /// лениво в [`Render::render`] — окно на этом шаге не нужно.
     ///

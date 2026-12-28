@@ -52,6 +52,12 @@ pub enum ImageError {
     /// Сетевая ошибка (все зеркала попробованы).
     #[error("сеть: {0}")]
     Network(#[source] reqwest::Error),
+    /// Активное подключение требует настройки.
+    #[error("{0}")]
+    Connection(#[from] crate::network::ConnectionError),
+    /// Прокси требует действительные учётные данные.
+    #[error("proxy authentication required")]
+    ProxyAuth,
     /// Сервер вернул статус, не являющийся 2xx.
     #[error("HTTP {0}")]
     Status(u16),
@@ -72,6 +78,8 @@ impl ImageError {
         match self {
             Self::Offline => "Локальный файл недоступен. Удалите копию и скачайте работу заново.",
             Self::Network(_) => "Не удалось загрузить страницу: проверьте соединение",
+            Self::Connection(_) => "Проверьте параметры в разделе «Подключение».",
+            Self::ProxyAuth => "Прокси не принял учётные данные.",
             Self::Status(404) => "Страница не найдена на сервере",
             Self::Status(_) => "Сервер отклонил запрос страницы",
             Self::Decode(_) | Self::Resize(_) | Self::Render => {
@@ -87,7 +95,7 @@ impl ImageError {
 /// Дёшев в клонировании через [`ImageLoaderHandle`] (`Arc`); потокобезопасен,
 /// используется из фоновых задач ридера.
 pub struct ImageLoader {
-    http: reqwest::Client,
+    network: crate::network::Network,
     hosts: Vec<String>,
     preview_hosts: Vec<String>,
     memory: MemoryCache,
@@ -104,7 +112,7 @@ impl ImageLoader {
     /// Создаёт загрузчик: зеркала из `NH_RS_IMAGE_HOSTS` (или дефолтный пул
     /// `i1`–`i4`), кэш в `ProjectDirs::cache_dir()/images` (если каталоги
     /// доступны), лимит памяти `memory_limit_bytes`.
-    pub fn new(memory_limit_bytes: u64) -> Self {
+    pub fn new(memory_limit_bytes: u64, network: crate::network::Network) -> Self {
         let hosts = hosts_from_env();
         // Дисковый кэш: в cache_dir проекта; недоступность каталогов не
         // фатальна — работаем только с кэшем в памяти.
@@ -126,7 +134,7 @@ impl ImageLoader {
                 .unwrap_or_default(),
             DEFAULT_PREVIEW_HOSTS,
         );
-        let mut loader = Self::build(hosts, memory_limit_bytes, disk, DEFAULT_MAX_WIDTH);
+        let mut loader = Self::build(hosts, memory_limit_bytes, disk, network);
         loader.preview_hosts = preview_hosts;
         loader
     }
@@ -145,7 +153,8 @@ impl ImageLoader {
                 None
             }
         });
-        Self::build(hosts, memory_limit_bytes, disk, DEFAULT_MAX_WIDTH)
+        let network = crate::network::Network::for_tests(std::time::Duration::from_secs(20));
+        Self::build(hosts, memory_limit_bytes, disk, network)
     }
 
     /// Сборка загрузчика из готовых параметров.
@@ -153,24 +162,22 @@ impl ImageLoader {
         hosts: Vec<String>,
         memory_limit_bytes: u64,
         disk: Option<DiskCache>,
-        max_width: u32,
+        network: crate::network::Network,
     ) -> Self {
-        let http = reqwest::Client::builder()
-            .user_agent(concat!("nh-rs/", env!("CARGO_PKG_VERSION")))
-            .timeout(std::time::Duration::from_secs(30))
-            .build()
-            .expect("reqwest client");
-
         Self {
-            http,
+            network,
             preview_hosts: hosts.clone(),
             hosts,
             memory: MemoryCache::new(memory_limit_bytes),
             offline: Default::default(),
             disk,
             permits: Arc::new(Semaphore::new(MAX_PARALLEL_DOWNLOADS)),
-            max_width,
+            max_width: DEFAULT_MAX_WIDTH,
         }
+    }
+
+    pub(crate) fn network(&self) -> &crate::network::Network {
+        &self.network
     }
 
     /// Очищает оба уровня кэша, сохраняя индекс локальных работ.
@@ -341,6 +348,7 @@ impl ImageLoader {
     /// Сетевые ошибки и 5xx — пробуем следующее зеркало; 404 и прочие 4xx —
     /// ошибка сразу (зеркала синхронны, повторять бессмысленно).
     async fn fetch(&self, hosts: &[String], path: &str) -> Result<Vec<u8>, ImageError> {
+        let http = self.network.images()?;
         let path = path.trim_start_matches('/');
         let offset = url_offset(path) % hosts.len();
 
@@ -348,7 +356,7 @@ impl ImageLoader {
         for shift in 0..hosts.len() {
             let host = &hosts[(offset + shift) % hosts.len()];
             let url = format!("{host}/{path}");
-            match self.http.get(&url).send().await {
+            match http.get(&url).send().await {
                 Ok(response) => {
                     let status = response.status();
                     if status.is_success() {
@@ -358,6 +366,9 @@ impl ImageLoader {
                             .map(|bytes| bytes.to_vec())
                             .map_err(ImageError::Network);
                     }
+                    if status == reqwest::StatusCode::PROXY_AUTHENTICATION_REQUIRED {
+                        return Err(ImageError::ProxyAuth);
+                    }
                     if status.as_u16() >= 500 {
                         // Зеркало деградировало — пробуем следующее.
                         last_network = None;
@@ -366,7 +377,10 @@ impl ImageLoader {
                     return Err(ImageError::Status(status.as_u16()));
                 }
                 Err(err) => {
-                    last_network = Some(err);
+                    if crate::network::proxy_auth_required(&err) {
+                        return Err(ImageError::ProxyAuth);
+                    }
+                    last_network = Some(err.without_url());
                     continue;
                 }
             }
@@ -423,7 +437,10 @@ impl ImageLoader {
 
 impl Default for ImageLoader {
     fn default() -> Self {
-        Self::new(DEFAULT_MEMORY_LIMIT_BYTES)
+        Self::new(
+            DEFAULT_MEMORY_LIMIT_BYTES,
+            crate::network::Network::new(Default::default()),
+        )
     }
 }
 

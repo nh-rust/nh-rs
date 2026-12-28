@@ -209,15 +209,16 @@ fn release_host(url: &Url) -> bool {
 }
 
 /// Загружает проверенный файл, подменяет исполняемый файл и оставляет перезапуск пользователю.
-pub(crate) async fn install(plan: InstallPlan) -> Result<()> {
+pub(crate) async fn install(plan: InstallPlan, network: crate::network::Network) -> Result<()> {
     let parent = plan
         .target
         .parent()
         .context(Text("Не найден каталог установки."))?;
     let mut downloaded =
         NamedTempFile::new_in(parent).context(Text("Нет доступа к каталогу установки."))?;
-    let client = reqwest::Client::builder()
-        .user_agent(concat!("nh-rs/", env!("CARGO_PKG_VERSION")))
+    let client = network
+        .builder()
+        .context(Text("Проверьте параметры в разделе «Подключение»."))?
         .connect_timeout(Duration::from_secs(12))
         .timeout(Duration::from_secs(300))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
@@ -481,10 +482,11 @@ mod tests {
         fs::write(&target, ELF).unwrap();
         let mut plan = plan(&target, Format::AppImage, asset(Format::AppImage, IMAGE)).unwrap();
         plan.url = Url::parse(&format!("{}/wrong", server.uri())).unwrap();
-        assert!(install(plan.clone()).await.is_err());
+        let network = crate::network::Network::for_tests(Duration::from_secs(12));
+        assert!(install(plan.clone(), network.clone()).await.is_err());
         assert_eq!(fs::read(&target).unwrap(), ELF);
         plan.url.set_path("/verified");
-        install(plan).await.unwrap();
+        install(plan, network).await.unwrap();
         assert_eq!(fs::read(&target).unwrap(), IMAGE);
     }
 }

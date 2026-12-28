@@ -10,7 +10,7 @@
 ![GPUI](https://img.shields.io/badge/GUI-GPUI-5B8DEF?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-lightgrey?style=for-the-badge)
 ![API](https://img.shields.io/badge/API-nhentai%20v2-ED2553?style=for-the-badge)
-![Version](https://img.shields.io/badge/Version-v1.5.2-success?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-v1.6.0-success?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 ![Audience](https://img.shields.io/badge/Service%20content-18%2B-critical?style=for-the-badge)
 
@@ -27,7 +27,8 @@
 
 ## ✨ Features
 
-- **Catalog and search:** responsive grid, search by title, artists, groups and tags; missing names are loaded from gallery details and the full list is available in a tooltip.
+- **Catalog and search:** responsive grid and search by title, artists, groups, and tags. Cards show group, parody, characters, and clickable tags.
+- **Trending now:** a separate selection from the service, with refresh and catalog filters.
 - **Filters:** language, page-count condition, excluded tags and sort order saved as a preset.
 - **Gallery details:** large cover, clickable artists and tags, publication date and time in the local time zone, configurable page previews and quick preview enlargement.
 - **Reader:** vertical, single-page and RTL modes, page preloading and caching.
@@ -37,7 +38,8 @@
 - **Import and export:** bookmarks and followed artists/groups are stored as JSON and can be imported without duplicates.
 - **Offline and export:** read downloaded works offline and save galleries as CBZ archives.
 - **Appearance:** seven themes with color previews and an optional tint for reader pages.
-- **Settings:** key management and separate cleanup for the image cache and offline copies.
+- **Settings:** six sections, including key management, reading preferences, offline storage usage, and separate cleanup options.
+- **Proxy:** system, direct, HTTP, HTTPS, and SOCKS5 with remote DNS. Test and apply connection settings before entering a key.
 - **Interface language:** Russian, English or automatic system-language selection; the built-in interface is 100% translated into English.
 - **Security:** the API key is stored in the system keyring; Linux also has the encrypted-file fallback described in the security guide.
 - **Updates:** check GitHub Releases, read the built-in changelog and install verified updates for AppImage and marked portable ZIP files.
@@ -57,7 +59,7 @@ To interactively install the latest Linux release (DEB, AppImage, ZIP or Flatpak
 
 ## 🚀 Project status
 
-The source version is **1.5.2**. See the [changelog](CHANGELOG_EN.md#152---2026-12-27) for changes and the [releases page](https://github.com/nh-rust/nh-rs/releases) for published packages.
+The source version is **1.6.0**. See the [changelog](CHANGELOG_EN.md#160---2026-12-28) for changes and the [releases page](https://github.com/nh-rust/nh-rs/releases) for published packages.
 
 - [What's new](CHANGELOG_EN.md)
 - [Report a problem](https://github.com/nh-rust/nh-rs/issues)

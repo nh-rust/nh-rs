@@ -347,3 +347,6 @@ PowerShell for VS.
 
 ## Установка последнего Linux-релиза
 `bash packaging/install-linux.sh` загружает метаданные GitHub Releases и предлагает DEB, AppImage, portable ZIP или Flatpak. Для другого репозитория можно задать `NH_RS_REPO=owner/repo`. Нужны `curl` и Python 3; DEB использует APT/`sudo`, Flatpak требует установленный CLI. Скрипт проверяет пути ZIP перед распаковкой. Для AppImage и ZIP он создаёт отдельные `.desktop`-ярлыки в `$XDG_DATA_HOME/applications` (по умолчанию `~/.local/share/applications`) с абсолютным путём запуска и устанавливает иконку из `assets/`, если она доступна. DEB и Flatpak поставляют ярлыки в пакетах.
+## Подключение и проверка прокси
+
+`reqwest 0.12` использует `rustls-tls`, `json` и `socks`; на Windows включён `system-proxy`. `uuid` задаёт отдельные идентификаторы записей паролей в keyring. Тесты подключения запускают локальные прокси и не обращаются к nhentai. Для проверки интерфейса без реального контента используйте `NH_RS_MOCK_API=1`.

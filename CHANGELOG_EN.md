@@ -6,6 +6,18 @@
 
 All notable project changes are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
+## [1.6.0] - 2026-12-28
+
+### Added
+
+- **Trending now** in the sidebar: refresh and filter the service's selection while preserving its order.
+- Connection settings on first launch and in the app: system proxy, direct connection, HTTP, HTTPS, and SOCKS5 with remote DNS. Test API access and apply settings without restarting. Save the password in the system credential store or keep it for the session only.
+
+### Changed
+
+- Gallery cards show groups, parodies, and characters separately, followed by the remaining tags. Select a tag to browse its galleries.
+- Settings are organized into six sections. Storage shows how much space offline copies use, and the filter and proxy editors indicate unapplied changes.
+
 ## [1.5.2] - 2026-12-27
 
 ### Fixed

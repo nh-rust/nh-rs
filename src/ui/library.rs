@@ -1,4 +1,4 @@
-//! Экран Library (§3 `AGENTS.md`, этап 4): каталог и поиск галерей.
+//! Каталог, поиск и подборка «Популярно сейчас».
 //!
 //! Данные берутся из [`MangaApi`](crate::api::MangaApi): каталог
 //! (`GET /galleries`) и поиск (`GET /search`) — серверная пагинация
@@ -6,11 +6,10 @@
 //! дебаунсится (1 с) и защищён счётчиком поколений: ответ на устаревший
 //! запрос отбрасывается.
 //!
-//! Пресет фильтров (этап 7b, [`Filters`]): пока он ограничивает выборку
-//! ограничивает выборку (язык или исключения), каталог переключается на
-//! `/search` с компилированной строкой запроса; пользовательский поиск
-//! дополняется фильтрами («на все действия»); сортировка из пресета
-//! передаётся `/search` и `/galleries/tagged`. Смена пресета в настройках —
+//! Пресет [`Filters`] переключает каталог на `/search`, когда задан язык,
+//! исключения или условие по числу страниц. Сортировка передаётся `/search`
+//! и `/galleries/tagged`. В подборке фильтры применяются локально, в порядке
+//! `/galleries/popular` и без пагинации. Смена пресета в настройках —
 //! [`LibraryView::refresh_filters`].
 //!
 //! Поле поиска над сеткой запускает загрузку через API. Сетка показывает
@@ -43,9 +42,10 @@ use crate::ui::shelf::{self, icon};
 use crate::ui::theme::current_palette;
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{IconName, Sizable};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use super::artists::ArtistLookup;
+use super::card_tags::{self, TagCache};
 
 const CATALOG_COLUMNS: usize = 5;
 const CATALOG_PAGE_SIZE: u32 = 25;
@@ -72,6 +72,8 @@ fn page_input_needs_sync(last_synced_page: u32, page: u32) -> bool {
 /// юнит-тесты покрывают маршрутизацию без контекста GPUI.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RequestPlan {
+    /// Подборка в порядке сервиса: `GET /galleries/popular`.
+    Popular,
     /// Режим «по тегу» с пустым запросом: `GET /galleries/tagged`.
     Tagged { tag_id: u64, sort: Option<String> },
     /// Поиск (`GET /search`): пользовательский запрос, компилированные
@@ -91,9 +93,10 @@ pub struct GalleryDelegate {
     previews: Option<Previews>,
     /// Элементы текущей страницы каталога.
     items: Vec<GalleryListItem>,
-    // None означает проверенный тег другого типа. Не запрашиваем его на каждой странице.
-    artist_tags: HashMap<u64, Option<Tag>>,
+    tags: TagCache,
     artist_lookup: ArtistLookup,
+    popular: bool,
+    tags_loading: bool,
     /// Текущий запрос поиска (пустой — каталог или режим тега).
     query: String,
     /// Режим «по тегу» (этап 7a): при пустом запросе список загружается
@@ -146,6 +149,7 @@ impl RequestPlan {
         size: u32,
     ) -> crate::api::GalleryListFuture {
         match self {
+            Self::Popular => api.popular(),
             Self::Tagged { tag_id, sort } => {
                 api.tagged_galleries(*tag_id, page, Some(size), sort.as_deref())
             }
@@ -162,8 +166,10 @@ impl GalleryDelegate {
             api,
             previews: None,
             items: Vec::new(),
-            artist_tags: HashMap::new(),
+            tags: TagCache::default(),
             artist_lookup: ArtistLookup::default(),
+            popular: false,
+            tags_loading: false,
             query: String::new(),
             tag: None,
             filters: Filters::default(),
@@ -179,44 +185,70 @@ impl GalleryDelegate {
     }
 
     fn missing_tag_ids(&self) -> Vec<u64> {
-        let mut seen = HashSet::new();
-        self.items
-            .iter()
-            .filter(|item| self.artist_lookup.get(item.id).is_none())
-            .flat_map(|item| item.tag_ids.iter().copied())
-            .filter(|id| !self.artist_tags.contains_key(id) && seen.insert(*id))
-            .collect()
+        self.tags.missing(
+            self.items
+                .iter()
+                .filter(|item| self.artist_lookup.get(item.id).is_none())
+                .flat_map(|item| item.tag_ids.iter().copied()),
+        )
     }
 
     fn artists(&self, item: &GalleryListItem) -> Vec<Tag> {
-        if let Some(artists) = self.artist_lookup.get(item.id) {
-            return artists.to_vec();
-        }
-        item.tag_ids
-            .iter()
-            .filter_map(|id| self.artist_tags.get(id)?.clone())
+        self.card_tags(item)
+            .into_iter()
+            .filter(Tag::is_artist)
             .collect()
+    }
+
+    fn card_tags(&self, item: &GalleryListItem) -> Vec<Tag> {
+        self.artist_lookup
+            .get(item.id)
+            .map_or_else(|| self.tags.tags(&item.tag_ids), |tags| tags.to_vec())
+    }
+
+    fn visible_items(&self) -> impl Iterator<Item = &GalleryListItem> {
+        let filters = &self.filters;
+        let has_tag_filters = self.has_tag_filters();
+        self.items.iter().filter(move |item| {
+            !self.popular
+                || (card_tags::matches_pages(filters, item.num_pages)
+                    && (!has_tag_filters
+                        || card_tags::matches_tags(
+                            filters,
+                            &self.card_tags(item),
+                            self.tags_complete(item),
+                        )))
+        })
+    }
+
+    fn has_tag_filters(&self) -> bool {
+        self.filters
+            .language
+            .as_deref()
+            .is_some_and(|language| !language.trim().is_empty())
+            || self
+                .filters
+                .exclude_tags
+                .iter()
+                .any(|slug| !slug.trim().is_empty())
+    }
+
+    fn tags_complete(&self, item: &GalleryListItem) -> bool {
+        self.artist_lookup.get(item.id).is_some()
+            || (!item.tag_ids.is_empty() && self.tags.complete(&item.tag_ids))
     }
 
     fn galleries_missing_artists(&self) -> Vec<u64> {
         self.items
             .iter()
             .filter(|item| self.artist_lookup.get(item.id).is_none())
-            .filter(|item| {
-                item.tag_ids
-                    .iter()
-                    .any(|id| !self.artist_tags.contains_key(id))
-                    || self.artists(item).is_empty()
-            })
+            .filter(|item| !self.tags_complete(item))
             .map(|item| item.id)
             .collect()
     }
 
     fn remember_tags(&mut self, tags: Vec<Tag>) {
-        for tag in tags {
-            self.artist_tags
-                .insert(tag.id, tag.is_artist().then_some(tag));
-        }
+        self.tags.remember(&[], tags);
     }
 
     /// Элементы текущей страницы.
@@ -253,6 +285,9 @@ impl GalleryDelegate {
     /// - каталог с активными фильтрами → `/search` с компилированной
     ///   строкой (+ сортировка); иначе → `GET /galleries`.
     pub fn plan(&self) -> RequestPlan {
+        if self.popular {
+            return RequestPlan::Popular;
+        }
         let compiled = self.filters.compile();
         let sort = self.filters.sort_param();
         if !self.query.is_empty() {
@@ -314,20 +349,20 @@ impl GalleryDelegate {
     /// Применяет успешно загруженную страницу.
     pub fn apply_page(&mut self, page: Pagination<GalleryListItem>) {
         self.items = page.result;
-        self.num_pages = page.num_pages;
-        self.total = page.total;
+        self.num_pages = page.num_pages.filter(|_| !self.popular);
+        self.total = page.total.filter(|_| !self.popular);
         self.loading = false;
         self.error = None;
     }
 
     /// Фиксирует ошибку последнего запроса.
     ///
-    /// 401/403 дополнительно поднимает флаг [`key_rejected`](Self::key_rejected)
-    /// — ленивая валидация ключа (§6, этап 6): AppView удалит ключ и вернёт
-    /// пользователя на Onboarding.
+    /// В каталоге 401/403 поднимает флаг [`key_rejected`](Self::key_rejected)
+    /// для ленивой проверки ключа. Подборка отправляется без ключа и показывает
+    /// ошибку на месте.
     pub fn set_error(&mut self, error: ApiError) {
         self.loading = false;
-        if matches!(error, ApiError::Unauthorized(_)) {
+        if !self.popular && matches!(error, ApiError::Unauthorized(_)) {
             self.key_rejected = true;
         }
         self.error = Some(error);
@@ -343,10 +378,21 @@ impl GalleryDelegate {
         let ids = self.missing_tag_ids();
         let generation = self.generation;
         self.artist_lookup.clear_error();
+        self.tags_loading = !ids.is_empty();
         cx.notify();
         cx.spawn(async move |this, cx| {
             Self::fetch_artists(ids, &api, &this, generation, cx).await;
+            Self::finish_tag_loading(&this, generation, cx);
         })
+    }
+
+    fn finish_tag_loading(this: &WeakEntity<Self>, generation: u64, cx: &mut AsyncApp) {
+        let _ = this.update(cx, |delegate, cx| {
+            if delegate.generation == generation {
+                delegate.tags_loading = false;
+                cx.notify();
+            }
+        });
     }
 
     async fn fetch_artists(
@@ -356,8 +402,9 @@ impl GalleryDelegate {
         generation: u64,
         cx: &mut AsyncApp,
     ) {
-        let Ok(Some(delay)) = this.read_with(cx, |delegate, _| {
-            (delegate.generation == generation).then(|| delegate.artist_lookup.retry_delay())
+        let Ok(Some((delay, popular))) = this.read_with(cx, |delegate, _| {
+            (delegate.generation == generation)
+                .then(|| (delegate.artist_lookup.retry_delay(), delegate.popular))
         }) else {
             return;
         };
@@ -373,7 +420,16 @@ impl GalleryDelegate {
             .await
             {
                 Ok(tags) => tags,
-                Err(error @ ApiError::RateLimited { .. }) => {
+                Err(error)
+                    if popular
+                        || matches!(
+                            error,
+                            ApiError::RateLimited { .. }
+                                | ApiError::Network(_)
+                                | ApiError::Connection(_)
+                                | ApiError::ProxyAuth
+                        ) =>
+                {
                     let _ = this.update(cx, |delegate, cx| {
                         if delegate.generation == generation {
                             delegate.artist_lookup.set_error(error);
@@ -389,7 +445,7 @@ impl GalleryDelegate {
                     if delegate.generation != generation {
                         return false;
                     }
-                    delegate.remember_tags(tags);
+                    delegate.tags.remember(batch, tags);
                     cx.notify();
                     true
                 })
@@ -398,9 +454,11 @@ impl GalleryDelegate {
                 return;
             }
         }
-        if let Ok(Some(ids)) = this.read_with(cx, |delegate, _| {
-            (delegate.generation == generation).then(|| delegate.galleries_missing_artists())
-        }) {
+        if !popular
+            && let Ok(Some(ids)) = this.read_with(cx, |delegate, _| {
+                (delegate.generation == generation).then(|| delegate.galleries_missing_artists())
+            })
+        {
             ArtistLookup::fetch(ids, api, this, |delegate| &mut delegate.artist_lookup, cx).await;
         }
     }
@@ -414,6 +472,7 @@ impl GalleryDelegate {
         self.generation += 1;
         let request_gen = self.generation;
         self.loading = true;
+        self.tags_loading = false;
         self.waiting_for_input_pause = debounce;
         self.error = None;
         self.artist_lookup.clear_error();
@@ -453,12 +512,15 @@ impl GalleryDelegate {
                             return None;
                         }
                         delegate.apply_page(page);
+                        let ids = delegate.missing_tag_ids();
+                        delegate.tags_loading = !ids.is_empty();
                         cx.notify();
-                        Some(delegate.missing_tag_ids())
+                        Some(ids)
                     }) else {
                         return;
                     };
                     Self::fetch_artists(ids, &api, &this, request_gen, cx).await;
+                    Self::finish_tag_loading(&this, request_gen, cx);
                 }
                 Err(err) => {
                     this.update(cx, |delegate, cx| {
@@ -502,6 +564,7 @@ pub struct LibraryView {
     subscription: Option<u64>,
     acknowledged: bool,
     bookmarks: HashSet<u64>,
+    expanded_tags: HashSet<u64>,
     bookmark_error: bool,
     dense: bool,
     order: PageOrder,
@@ -534,7 +597,9 @@ impl PageOrder {
 impl LibraryView {
     pub(crate) fn window_title(&self, cx: &App) -> String {
         let delegate = self.catalog.read(cx);
-        if !delegate.query().is_empty() {
+        if delegate.popular {
+            tr("Популярно сейчас")
+        } else if !delegate.query().is_empty() {
             tr("Поиск")
         } else if let Some(tag) = delegate.tag() {
             tr_format!("Тег: {}", "Tag: {}", tag.name)
@@ -557,6 +622,23 @@ impl LibraryView {
         let mut delegate = GalleryDelegate::new(api);
         delegate.filters = Settings::load().filters;
         Self::build(delegate, window, cx, loader)
+    }
+
+    /// Создаёт отдельную подборку «Популярно сейчас».
+    pub(crate) fn popular(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        api: ApiHandle,
+        loader: ImageLoaderHandle,
+    ) -> Self {
+        let mut delegate = GalleryDelegate::new(api);
+        delegate.popular = true;
+        delegate.filters = Settings::load().filters;
+        Self::build(delegate, window, cx, loader)
+    }
+
+    pub(crate) fn is_popular(&self, cx: &App) -> bool {
+        self.catalog.read(cx).popular
     }
 
     /// Создаёт экран в режиме «по тегу» (этап 7a): список галерей с тегом
@@ -637,6 +719,7 @@ impl LibraryView {
             subscription: None,
             acknowledged: false,
             bookmarks: Self::bookmark_ids(),
+            expanded_tags: HashSet::new(),
             bookmark_error: false,
             dense: Settings::load().catalog_dense,
             order: PageOrder::default(),
@@ -691,10 +774,15 @@ impl LibraryView {
         self.tag_clicked.take()
     }
 
-    pub(crate) fn remember_artists(&mut self, id: u64, authors: Vec<Tag>, cx: &mut Context<Self>) {
+    pub(crate) fn remember_details_tags(
+        &mut self,
+        id: u64,
+        tags: Vec<Tag>,
+        cx: &mut Context<Self>,
+    ) {
         self.catalog.update(cx, |delegate, cx| {
             if delegate.items.iter().any(|item| item.id == id)
-                && delegate.artist_lookup.remember(id, authors)
+                && delegate.artist_lookup.remember(id, tags)
             {
                 cx.notify();
             }
@@ -741,12 +829,14 @@ impl LibraryView {
         let Some(item) = self.catalog.read(cx).items().iter().find(|i| i.id == id) else {
             return;
         };
+        let delegate = self.catalog.read(cx);
         let result = store::toggle_bookmark(
             id,
             item.display_title(),
             item.num_pages,
             item.thumbnail.as_deref(),
-            self.catalog.read(cx).artists(item),
+            delegate.card_tags(item),
+            delegate.tags_complete(item),
         );
         self.bookmark_error = result.is_err();
         match result {
@@ -857,14 +947,13 @@ impl LibraryView {
                 .as_ref()
                 .expect("catalog previews initialized");
             catalog
-                .items()
-                .iter()
+                .visible_items()
                 .map(|item| {
                     (
                         item.id,
                         item.display_title().to_owned(),
                         item.num_pages,
-                        catalog.artists(item),
+                        catalog.card_tags(item),
                         previews.render(item.thumbnail.as_deref(), card_width, cover_height, cx),
                     )
                 })
@@ -887,7 +976,9 @@ impl LibraryView {
                 .children(
                     items
                         .into_iter()
-                        .map(|(id, title, num_pages, artists, preview)| {
+                        .map(|(id, title, num_pages, tags, preview)| {
+                            let artists: Vec<_> =
+                                tags.iter().filter(|tag| tag.is_artist()).cloned().collect();
                             let saved = self.bookmarks.contains(&id);
                             let label = tr_static(if saved {
                                 "Убрать из избранного"
@@ -986,7 +1077,20 @@ impl LibraryView {
                                                     "{num_pages} стр.",
                                                     "{num_pages} pp."
                                                 )),
-                                        ),
+                                        )
+                                        .child(card_tags::render(
+                                            &tags,
+                                            self.expanded_tags.contains(&id),
+                                            if self.dense { 3 } else { 8 },
+                                            |view, tag| view.tag_clicked = Some(tag),
+                                            move |view| {
+                                                card_tags::toggle_expanded(
+                                                    &mut view.expanded_tags,
+                                                    id,
+                                                )
+                                            },
+                                            cx,
+                                        )),
                                 )
                         }),
                 )
@@ -1020,6 +1124,7 @@ impl Render for LibraryView {
         // заимствованиями и `cx.listener` конфликтует по заимствованию.
         let palette = current_palette(cx);
         let grid_padding = scaled_px(24., cx);
+        let popular = self.is_popular(cx);
         let artist_error = self
             .catalog
             .read(cx)
@@ -1028,9 +1133,12 @@ impl Render for LibraryView {
             .map(ApiError::user_message);
         let (shown, total, page, pages, loading, can_prev, can_next, error, title) = {
             let delegate = self.catalog.read(cx);
+            let shown = delegate.visible_items().count();
             // Заголовок: поиск перекрывает режим тега (этап 7a); активный
             // пресет фильтров помечает каталог (этап 7b).
-            let title = if !delegate.query().is_empty() {
+            let title = if popular {
+                tr("Популярно сейчас")
+            } else if !delegate.query().is_empty() {
                 tr("Поиск")
             } else if let Some(tag) = delegate.tag() {
                 tr_format!("Тег: {}", "Tag: {}", tag.name)
@@ -1040,11 +1148,15 @@ impl Render for LibraryView {
                 tr("Каталог")
             };
             (
-                delegate.items().len(),
+                shown,
                 delegate.total(),
                 delegate.page(),
                 delegate.pages_count(),
-                delegate.loading(),
+                delegate.loading()
+                    || (popular
+                        && delegate.tags_loading
+                        && delegate.has_tag_filters()
+                        && shown == 0),
                 delegate.can_prev(),
                 delegate.can_next(),
                 delegate.error().map(|err| err.user_message()),
@@ -1121,19 +1233,21 @@ impl Render for LibraryView {
                                 cx.notify();
                             })),
                     )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(input_behavior::blur_on_outside(
-                                self.search_input.clone(),
-                                Input::new(&self.search_input)
-                                    .prefix(IconName::Search)
-                                    .cleanable(true)
-                                    .large(),
-                                cx,
-                            )),
-                    ),
+                    .when(!popular, |row| {
+                        row.child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(input_behavior::blur_on_outside(
+                                    self.search_input.clone(),
+                                    Input::new(&self.search_input)
+                                        .prefix(IconName::Search)
+                                        .cleanable(true)
+                                        .large(),
+                                    cx,
+                                )),
+                        )
+                    }),
             )
             .child(
                 h_flex()
@@ -1156,21 +1270,23 @@ impl Render for LibraryView {
                                 .child(count),
                         )
                     })
-                    .child(
-                        Button::new("library-sort")
-                            .icon(icon(shelf::SORT, cx))
-                            .tooltip(tr_format!(
-                                "Сортировка страницы: {}",
-                                "Sort current page: {}",
-                                self.order.label()
-                            ))
-                            .when(!compact, |b| b.label(self.order.label()))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.order = this.order.next();
-                                this.grid_scroll.set_offset(point(px(0.), px(0.)));
-                                cx.notify();
-                            })),
-                    )
+                    .when(!popular, |row| {
+                        row.child(
+                            Button::new("library-sort")
+                                .icon(icon(shelf::SORT, cx))
+                                .tooltip(tr_format!(
+                                    "Сортировка страницы: {}",
+                                    "Sort current page: {}",
+                                    self.order.label()
+                                ))
+                                .when(!compact, |b| b.label(self.order.label()))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.order = this.order.next();
+                                    this.grid_scroll.set_offset(point(px(0.), px(0.)));
+                                    cx.notify();
+                                })),
+                        )
+                    })
                     .child(
                         Button::new("library-density")
                             .icon(icon(
@@ -1196,24 +1312,36 @@ impl Render for LibraryView {
                                 cx.notify();
                             })),
                     )
-                    .child(
-                        Button::new("library-prev-page")
-                            .label(tr("‹"))
-                            .disabled(loading || !can_prev)
-                            .on_click(cx.listener(|this, _, _, cx| this.change_page(false, cx))),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(palette.text_secondary)
-                            .child(format!("{page} / {pages}")),
-                    )
-                    .child(
-                        Button::new("library-next-page")
-                            .label(tr("›"))
-                            .disabled(loading || !can_next)
-                            .on_click(cx.listener(|this, _, _, cx| this.change_page(true, cx))),
-                    ),
+                    .when(popular, |row| {
+                        row.child(
+                            Button::new("popular-refresh")
+                                .label(tr("Обновить"))
+                                .disabled(loading)
+                                .on_click(cx.listener(|this, _, _, cx| this.retry(cx))),
+                        )
+                    })
+                    .when(!popular, |row| {
+                        row.child(
+                            Button::new("library-prev-page")
+                                .label(tr("‹"))
+                                .disabled(loading || !can_prev)
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.change_page(false, cx)),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(palette.text_secondary)
+                                .child(format!("{page} / {pages}")),
+                        )
+                        .child(
+                            Button::new("library-next-page")
+                                .label(tr("›"))
+                                .disabled(loading || !can_next)
+                                .on_click(cx.listener(|this, _, _, cx| this.change_page(true, cx))),
+                        )
+                    }),
             )
             .when_some(author_status, |e, status| {
                 e.child(
@@ -1286,42 +1414,46 @@ impl Render for LibraryView {
                         self.render_grid(width, cx).into_any_element()
                     }),
             )
-            .child(
-                h_flex()
-                    .justify_center()
-                    .gap_2()
-                    .flex_wrap()
-                    .px(grid_padding)
-                    .py_3()
-                    .flex_shrink_0()
-                    .border_t_1()
-                    .border_color(palette.border)
-                    .child(
-                        Button::new("library-bottom-prev-page")
-                            .label(tr("‹"))
-                            .disabled(loading || !can_prev)
-                            .on_click(cx.listener(|this, _, _, cx| this.change_page(false, cx))),
-                    )
-                    .child(div().id("library-bottom-page-input").w(rems(5.625)).child(
-                        input_behavior::blur_on_outside(
-                            self.page_input.clone(),
-                            Input::new(&self.page_input).text_center().cleanable(false),
-                            cx,
+            .when(!popular, |view| {
+                view.child(
+                    h_flex()
+                        .justify_center()
+                        .gap_2()
+                        .flex_wrap()
+                        .px(grid_padding)
+                        .py_3()
+                        .flex_shrink_0()
+                        .border_t_1()
+                        .border_color(palette.border)
+                        .child(
+                            Button::new("library-bottom-prev-page")
+                                .label(tr("‹"))
+                                .disabled(loading || !can_prev)
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.change_page(false, cx)),
+                                ),
+                        )
+                        .child(div().id("library-bottom-page-input").w(rems(5.625)).child(
+                            input_behavior::blur_on_outside(
+                                self.page_input.clone(),
+                                Input::new(&self.page_input).text_center().cleanable(false),
+                                cx,
+                            ),
+                        ))
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(palette.text_secondary)
+                                .child(tr_format!("из {pages}", "of {pages}")),
+                        )
+                        .child(
+                            Button::new("library-bottom-next-page")
+                                .label(tr("›"))
+                                .disabled(loading || !can_next)
+                                .on_click(cx.listener(|this, _, _, cx| this.change_page(true, cx))),
                         ),
-                    ))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(palette.text_secondary)
-                            .child(tr_format!("из {pages}", "of {pages}")),
-                    )
-                    .child(
-                        Button::new("library-bottom-next-page")
-                            .label(tr("›"))
-                            .disabled(loading || !can_next)
-                            .on_click(cx.listener(|this, _, _, cx| this.change_page(true, cx))),
-                    ),
-            )
+                )
+            })
     }
 }
 
@@ -1777,5 +1909,61 @@ mod tests {
                 matches!(plan,RequestPlan::Search{ref query,..} if query.contains("artist:") && query.contains(&artist.name) && query.contains("language:english"))
             );
         }
+    }
+
+    #[tokio::test]
+    async fn popular_keeps_server_order_and_checks_filters_before_showing_cards() {
+        use crate::settings::{PageFilter, PageOp};
+        let mut delegate = delegate();
+        delegate.popular = true;
+        delegate.filters = Filters {
+            language: Some("English".into()),
+            exclude_tags: vec!["blocked-tag".into()],
+            pages: Some(PageFilter {
+                op: PageOp::AtLeast,
+                count: 5,
+            }),
+            sort: Some("date".into()),
+        };
+        assert_eq!(delegate.plan(), RequestPlan::Popular);
+        assert_eq!(
+            delegate
+                .plan()
+                .request(&delegate.api, 1, 25)
+                .await
+                .unwrap()
+                .result
+                .len(),
+            10
+        );
+        let mut cards = mock_galleries();
+        cards.truncate(5);
+        cards.reverse();
+        for item in &mut cards {
+            item.num_pages = 5;
+            item.tag_ids = vec![401];
+        }
+        cards[1].tag_ids.push(402);
+        cards[2].tag_ids.push(403);
+        cards[3].num_pages = 4;
+        delegate.apply_page(envelope(cards));
+        assert_eq!(delegate.visible_items().count(), 0);
+        let tags = serde_json::from_value(serde_json::json!([
+            {"id":401,"type":"language","name":"english"},
+            {"id":402,"type":"tag","name":"Blocked Tag"}
+        ]))
+        .unwrap();
+        delegate.tags.remember(&[401, 402, 403], tags);
+        assert_eq!(
+            delegate
+                .visible_items()
+                .map(|item| item.id)
+                .collect::<Vec<_>>(),
+            [5, 1]
+        );
+        assert!(!delegate.can_next());
+        delegate.set_error(ApiError::Unauthorized("mock".into()));
+        assert!(delegate.error.is_some());
+        assert!(!delegate.take_key_rejected());
     }
 }

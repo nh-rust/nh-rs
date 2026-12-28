@@ -15,6 +15,8 @@ use std::{fs, io};
 pub(crate) struct CopyInfo {
     pub gallery: Gallery,
     pub saved_at: u64,
+    #[serde(skip)]
+    pub bytes: Option<u64>,
 }
 impl CopyInfo {
     pub fn thumbnail(&self) -> String {
@@ -41,18 +43,33 @@ fn read_library(root: &Path) -> Vec<CopyInfo> {
             continue;
         };
         let path = root.join(id.to_string());
-        let Some(info) = fs::read(path.join("gallery.json"))
+        let Some(mut info) = fs::read(path.join("gallery.json"))
             .ok()
             .and_then(|bytes| serde_json::from_slice::<CopyInfo>(&bytes).ok())
         else {
             continue;
         };
         if info.gallery.id == id && !info.gallery.pages.is_empty() {
+            info.bytes = copy_bytes(&path, info.gallery.pages.len()).ok();
             copies.push(info);
         }
     }
     copies.sort_by_key(|e| std::cmp::Reverse(e.saved_at));
     copies
+}
+
+fn copy_bytes(dir: &Path, pages: usize) -> io::Result<u64> {
+    let mut bytes = fs::metadata(dir.join("gallery.json"))?.len();
+    for page in 0..pages {
+        for suffix in ["page", "jpg"] {
+            let meta = fs::symlink_metadata(dir.join(format!("{page}.{suffix}")))?;
+            if !meta.is_file() {
+                return Err(io::Error::other("ожидался файл страницы"));
+            }
+            bytes += meta.len();
+        }
+    }
+    Ok(bytes)
 }
 
 fn rebuild_index(root: &Path, entries: &[CopyInfo], loader: &ImageLoaderHandle) {
@@ -165,11 +182,13 @@ async fn save_copy(
         atomic_write(&pending.0.join(format!("{i}.jpg")), &jpg)?;
         progress(i + 1);
     }
-    let info = CopyInfo {
+    let mut info = CopyInfo {
         gallery,
         saved_at: crate::store::now_secs(),
+        bytes: None,
     };
     atomic_write(&pending.0.join("gallery.json"), &serde_json::to_vec(&info)?)?;
+    info.bytes = copy_bytes(&pending.0, info.gallery.pages.len()).ok();
     if target.exists() {
         if !target.symlink_metadata()?.is_dir() {
             return Err(io::Error::other("ожидался каталог работы"));

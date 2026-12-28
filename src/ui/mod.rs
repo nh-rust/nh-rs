@@ -5,8 +5,10 @@
 //! палитра тем (§9).
 
 mod artists;
+mod card_tags;
 mod components;
 pub(crate) mod confirm;
+pub(crate) mod connection;
 pub mod details;
 pub mod followed;
 pub(crate) mod i18n;

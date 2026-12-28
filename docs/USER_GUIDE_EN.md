@@ -4,24 +4,24 @@
 
 > English translation of [USER_GUIDE.md](USER_GUIDE.md). This document is AI-assisted and may contain errors.
 
-Instructions for version `1.5.2`.
+Instructions for version `1.6.0`.
 
 ## 📦 Installation
 
 `bash packaging/install-linux.sh` interactively installs the latest Linux release as DEB, AppImage, portable ZIP or Flatpak. DEB requires `sudo` and APT; AppImage and ZIP are placed under `~/.local`. After installation, nh-rs appears in the application menu. To uninstall, run `bash packaging/uninstall-linux.sh` and select the installed format. The script reports and removes shortcuts for that installation from the user application menu and desktop. Uninstalling does not remove settings, keyring entries or user data.
 
-- **Linux:** for DEB use `sudo apt install ./nh-rs_1.5.2-1_amd64.deb`. For AppImage, run `chmod +x nh-rs-1.5.2-x86_64.AppImage` and then start it. For portable ZIP, unpack the archive and run `nh-rs`. Flatpak requires Freedesktop Platform 25.08; see [Flatpak installation](../BUILD_EN.md#flatpak).
+- **Linux:** for DEB use `sudo apt install ./nh-rs_1.6.0-1_amd64.deb`. For AppImage, run `chmod +x nh-rs-1.6.0-x86_64.AppImage` and then start it. For portable ZIP, unpack the archive and run `nh-rs`. Flatpak requires Freedesktop Platform 25.08; see [Flatpak installation](../BUILD_EN.md#flatpak).
 - **Windows:** open the MSI, choose a directory in the wizard and confirm the all-users installation. Start **nh-rs** from the Start menu. Use NSIS for a per-user installation, or EXE / unpacked ZIP for a portable run. The app starts without a console. If MSI fails, [create an installer log](../BUILD_EN.md#msi).
 
 After a manual build, packages are in `dist/` at the repository root. Dependencies and format-specific instructions are in the [manual build guide](../BUILD_EN.md).
 
 ### Interface language
 
-Open **Settings → Interface language** and select **System**, **Russian** or **English**. System mode follows the OS locale and uses English when the locale is unsupported. The selector shows the English translation coverage: **100% of the built-in interface**. Gallery titles, tags, comments and profile data are shown in their original language. The English interface was prepared with AI assistance and may contain errors; suggest corrections through an issue or pull request.
+Open **Settings → Interface → Interface language** and select **System**, **Russian** or **English**. System mode follows the OS locale and uses English when the locale is unsupported. The selector shows the English translation coverage: **100% of the built-in interface**. Gallery titles, tags, comments and profile data are shown in their original language. The English interface was prepared with AI assistance and may contain errors; suggest corrections through an issue or pull request.
 
 ### Appearance themes
 
-**Settings → Theme** includes **Dark**, **Light**, **AMOLED**, **Sepia**,
+**Settings → Interface → Theme** includes **Dark**, **Light**, **AMOLED**, **Sepia**,
 **Midnight**, **Sakura** and **Matcha**. The circle next to each name shows the
 theme's accent and background colors. The theme applies immediately and is
 saved for the next launch. Use **Tint reader pages** to toggle the color layer
@@ -58,6 +58,10 @@ Windows uses Credential Manager and has no fallback; if storage fails, select **
 The nhentai service issues API keys; see the [API documentation](https://nhentai.net/api/v2/docs).
 
 ## 📚 Catalog and search
+
+**Trending now** in the sidebar shows the service's selection in its original order. **Refresh** requests it again. The section applies language, tag exclusions, and page-count filters. If incomplete metadata prevents verifying an exclusion, the card is hidden. Search and page controls are in the library.
+
+Cards show groups, parodies, and characters where available, followed by other tags. Select **More tags** to expand the list or select any tag to open its galleries.
 
 **Back** returns to the previous section and is disabled on the home page when there is no history. Select a Shelf section from the sidebar. On a narrow window, the sidebar keeps icons with tooltips. **Catalog** returns to the current result, while the **nh-rs** logo opens the first page with saved filters. Select the last-work cover at the bottom of the panel to resume from the saved page.
 
@@ -112,7 +116,7 @@ A gallery can be saved as a CBZ archive (a ZIP of pages that opens in any comic 
 
 On gallery details, select **Save CBZ**. The application shows the full archive path. Choose another directory, confirm saving or select **Cancel**. After export, the full path to the completed file appears below the buttons.
 
-In **Settings → CBZ export**, choose a permanent directory and enable **Do not ask where to save again**. The path and checkbox are saved immediately. The system Downloads directory is suggested by default. Replacing an existing archive requires separate confirmation even when the checkbox is enabled.
+In **Settings → Downloads and storage → CBZ export**, choose a permanent directory and enable **Do not ask where to save again**. The path and checkbox are saved immediately. The system Downloads directory is suggested by default. Replacing an existing archive requires separate confirmation even when the checkbox is enabled.
 
 If a page cannot be exported, it is skipped and the final message reports the number skipped; the remaining pages are put in the archive. Export stops when leaving the screen and unfinished files are removed. Torrents are not supported because the service API has no torrent endpoint.
 
@@ -138,21 +142,30 @@ If a page cannot be exported, it is skipped and the final message reports the nu
 
 ## ⚙️ Settings
 
-Open **Settings** from the sidebar:
+Open **Settings** from the sidebar. Section tabs are on the left in wide windows and at the top in narrow windows. **Back** returns to the previous screen.
 
-- **Interface animations** controls screen transitions and smooth sidebar collapse/expansion. It applies immediately and is saved.
-- **[Theme](#appearance-themes):** seven choices, with **Dark** as the default. The selection applies immediately and is saved. After a successful write, **✓ Settings saved** appears; the same message is used for saved filters and reading-mode or RTL changes.
-- **Interface scale:** choose 100%, 125% or 150%. It applies to the whole interface and is saved for the next launch; 125% and 150% enlarge text, buttons, fields and spacing. The catalog grid adapts to the window. Reader pages still fit the viewing area.
-- **Catalog filters:** language (for example `english`), excluded tags as comma-separated slugs (for example `tag-1, group-2`) and sort order (for example `popular` or `date`). For page count, choose `>`, `>=`, `<`, `<=` or `=` and enter a number. For example, `>=` and `24` keeps works with at least 24 pages. Clear a field to disable it. **Save filters** writes the preset to `settings.toml` and refreshes the catalog: language, page count and exclusions compile into a search string (`language:<language> -tag:<slugs>`); sorting is passed to search and tag lists. Empty fields mean no filter.
-- Under **Storage**, **Clear cache** removes temporary images from memory and disk while preserving offline copies. **Clear offline** removes all downloaded works. The confirmation dialog uses the selected theme. Both actions are available after downloads finish. History, favorites and CBZ archives remain.
-- **Change key:** enter another API key on Onboarding; the old key is overwritten.
-- **Log out:** remove the key from the selected backend and return to Onboarding.
-- Onboarding fields also lose focus after Enter or a click outside, without clearing the entered value.
-- **Back:** return to the catalog.
-- **About** at the bottom shows the version, [GitHub](https://github.com/nh-rust/nh-rs) and [Telegram](https://t.me/uly_lehanef). Expand **What’s new in version 1.5.2** to read release notes without a network connection.
+- **Interface:** language, [theme](#appearance-themes), scale (100%, 125%, 150%), and animations. Changes take effect immediately.
+- **Reading and library:** reading mode, RTL, and page tint apply the next time the reader opens. Set a language (`english`), excluded tag slugs separated by commas, a sort order (`popular` or `date`), and a page-count condition (`>`, `>=`, `<`, `<=`, `=`). For example, `>= 24` keeps works with at least 24 pages. Clear a field to remove its restriction, then select **Save filters**.
+- **Downloads and storage:** CBZ export folder, offline copy count, and storage use. **Clear cache** removes temporary images; **Clear offline** deletes downloaded copies. Cleanup is available once file operations finish. History, favorites, and CBZ archives are preserved.
+- **[Connection](#connection-and-proxy):** configure the proxy, see the active mode, and test API access.
+- **Account:** see where the key is stored, change it, or log out and return to onboarding.
+- **About:** version, links, and the built-in **What’s new in version 1.6.0** notes, available offline.
 - **Check for updates** compares the current version with the latest stable release. If GitHub provides a compatible file with a checksum, AppImage and portable ZIP installations with `nh-rs-portable.txt` beside the executable show **Install update**. Close and restart after installation. If only **Open release** is available, update manually with the package, installer or package manager.
 
 The settings file contains no secrets: `settings.toml` is under the application config directory (XDG on Linux, Known Folders on Windows).
+
+### Connection and proxy
+
+Open **Connection** on the first-launch screen before entering a key, or from Settings. Choose a mode:
+
+- **System proxy** (default): reads `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, and `NO_PROXY` and their lowercase equivalents on both platforms. Windows also reads the user's manual proxy settings; environment variables take precedence. PAC and automatic discovery are unsupported. Linux does not read GNOME/KDE settings separately.
+- **No proxy:** direct connection; system and environment proxy settings are ignored.
+- **HTTP / HTTPS:** enter a hostname or IP address and port. Enter credentials if the proxy requires Basic authentication. HTTPS uses TLS between the application and proxy.
+- **SOCKS5 (DNS):** the proxy resolves destination hostnames. Enter credentials if required.
+
+**Test connection** uses the draft settings to reach the public API without an API key. **Apply** updates the route for new requests without restarting. It covers the API, images, downloads, and built-in updates. Links opened in an external browser use that browser's settings.
+
+If password saving is enabled, the password goes into the system credential store. If the store is unavailable, turn off saving and apply; re-enter the password after restarting. A failed manual proxy connection never falls back to a direct connection.
 
 ## 🔐 Security in brief
 

@@ -24,8 +24,8 @@ use gpui_component::{h_flex, v_flex};
 
 use crate::offline::Downloads;
 use crate::settings::{
-    Filters, LanguageSetting, PageFilter, PageOp, SaveError, SecretBackend, Settings, ThemeSetting,
-    UiScale,
+    Filters, LanguageSetting, PageFilter, PageOp, ReaderMode, SaveError, SecretBackend, Settings,
+    ThemeSetting, UiScale,
 };
 use crate::ui::input as input_behavior;
 use crate::ui::theme::{Palette, current_palette};
@@ -77,7 +77,11 @@ impl SaveNotice {
 
 /// Экран настроек.
 pub struct SettingsView {
+    section: Section,
+    scroll: ScrollHandle,
     downloads: Entity<Downloads>,
+    connection: Entity<super::connection::ConnectionView>,
+    network: crate::network::Network,
     /// Текущая тема (для подсветки активного варианта).
     theme: ThemeSetting,
     scale_notice: Option<SaveNotice>,
@@ -101,6 +105,8 @@ pub struct SettingsView {
     animations_changed: Option<bool>,
     /// Уведомление раздела фильтров (например, ошибка записи).
     filters_notice: Option<SaveNotice>,
+    filters_dirty: bool,
+    reader_notice: Option<SaveNotice>,
     theme_notice: Option<SaveNotice>,
     animations_notice: Option<SaveNotice>,
     /// Поля фильтров (создаются лениво в `render`: нужен `&mut Window`).
@@ -121,6 +127,39 @@ pub struct SettingsView {
     install_result: Option<anyhow::Result<()>>,
 }
 
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum Section {
+    #[default]
+    Interface,
+    Reading,
+    Storage,
+    Connection,
+    Account,
+    About,
+}
+
+impl Section {
+    const ALL: [Self; 6] = [
+        Self::Interface,
+        Self::Reading,
+        Self::Storage,
+        Self::Connection,
+        Self::Account,
+        Self::About,
+    ];
+
+    fn label(self) -> &'static str {
+        tr_static(match self {
+            Self::Interface => "Интерфейс",
+            Self::Reading => "Чтение и каталог",
+            Self::Storage => "Загрузки и хранилище",
+            Self::Connection => "Подключение",
+            Self::Account => "Аккаунт",
+            Self::About => "О приложении",
+        })
+    }
+}
+
 impl SettingsView {
     /// Создаёт экран настроек для текущей темы и бэкенда. Поля фильтров
     /// предзаполняются текущим пресетом при первом render
@@ -130,12 +169,18 @@ impl SettingsView {
         theme: ThemeSetting,
         backend: SecretBackend,
         downloads: Entity<Downloads>,
+        connection: Entity<super::connection::ConnectionView>,
+        network: crate::network::Network,
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(&downloads, |_, _, cx| cx.notify()).detach();
         let settings = Settings::load();
         Self {
+            section: Section::default(),
+            scroll: ScrollHandle::new(),
             downloads,
+            connection,
+            network,
             theme,
             language: settings.language,
             language_pick: None,
@@ -149,6 +194,8 @@ impl SettingsView {
             filters_saved: false,
             animations_changed: None,
             filters_notice: None,
+            filters_dirty: false,
+            reader_notice: None,
             theme_notice: None,
             animations_notice: None,
             language_input: None,
@@ -273,6 +320,7 @@ impl SettingsView {
             cx.subscribe_in(input, window, |this, _, event: &InputEvent, window, cx| {
                 if matches!(event, InputEvent::Change) {
                     this.filters_notice = None;
+                    this.filters_dirty = true;
                     this.pages_invalid = false;
                     cx.notify();
                 }
@@ -325,6 +373,9 @@ impl SettingsView {
         settings.filters = filters;
         let notice = SaveNotice::from_result(settings.save());
         self.filters_saved = matches!(notice, SaveNotice::Saved);
+        if self.filters_saved {
+            self.filters_dirty = false;
+        }
         self.filters_notice = Some(notice);
         cx.notify();
     }
@@ -406,52 +457,36 @@ impl SettingsView {
             cx.notify();
         }))
     }
-}
-
-impl Render for SettingsView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.ensure_filter_inputs(window, cx);
-        for (input, key) in [
-            (&self.language_input, "Язык, например english"),
-            (
-                &self.exclude_input,
-                "Исключённые теги через запятую, например tag-1, group-2",
-            ),
-            (&self.sort_input, "Сортировка, например popular или date"),
-            (&self.pages_input, "Любое число"),
-        ] {
-            if let Some(input) = input {
-                input_behavior::localize_placeholder(input, key, window, cx);
-            }
-        }
+    fn interface_section(&self, cx: &mut Context<Self>) -> Div {
         let palette = current_palette(cx);
-        let filter_width = scaled_px(420., cx);
-
-        let storage = self.downloads.read(cx);
-        let busy = storage.storage_busy();
-        let empty = storage.entries.is_empty();
-        let notice = storage.cleanup_notice;
-        let clearing = storage.clearing;
-        let content = v_flex()
-            .w_full()
-            .items_start()
-            .p_4()
-            .gap_3()
-            .child(div().text_lg().child(tr("Настройки")))
-            .child(div().text_sm().mt_2().child(tr("Язык интерфейса:")))
-            .child(h_flex().gap_2().flex_wrap()
-                .child(self.language_button(LanguageSetting::System, cx))
-                .child(self.language_button(LanguageSetting::Russian, cx))
-                .child(self.language_button(LanguageSetting::English, cx)))
-            .child(div().text_xs().text_color(palette.text_secondary)
-                .child(tr_format!("Английский перевод: {TRANSLATION_PERCENT}%", "English translation: {TRANSLATION_PERCENT}%")))
-            .when_some(self.language_notice, |el, notice| el.child(notice.render(cx)))
+        section_panel(self.section.label(), cx)
             .child(
                 div()
                     .text_sm()
                     .text_color(palette.text_secondary)
-                    .child(format!("{} {}", tr("Хранилище ключа:"), tr(backend_label(self.backend)))),
+                    .child(tr("Изменения в этом разделе применяются сразу.")),
             )
+            .child(div().text_sm().mt_2().child(tr("Язык интерфейса:")))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .flex_wrap()
+                    .child(self.language_button(LanguageSetting::System, cx))
+                    .child(self.language_button(LanguageSetting::Russian, cx))
+                    .child(self.language_button(LanguageSetting::English, cx)),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(palette.text_secondary)
+                    .child(tr_format!(
+                        "Английский перевод: {TRANSLATION_PERCENT}%",
+                        "English translation: {TRANSLATION_PERCENT}%"
+                    )),
+            )
+            .when_some(self.language_notice, |el, notice| {
+                el.child(notice.render(cx))
+            })
             .child(div().text_sm().child(tr("Тема оформления:")))
             .child(
                 h_flex()
@@ -467,17 +502,6 @@ impl Render for SettingsView {
                     .child(self.theme_button(ThemeSetting::Matcha, cx)),
             )
             .when_some(self.theme_notice, |el, notice| el.child(notice.render(cx)))
-            .child(
-                Checkbox::new("settings-page-tint")
-                    .label(tr("Оттенок страницы в читалке"))
-                    .checked(Settings::load().page_tint_enabled)
-                    .on_click(cx.listener(|_, checked: &bool, _, cx| {
-                        let mut settings = Settings::load();
-                        settings.page_tint_enabled = *checked;
-                        let _ = settings.save();
-                        cx.notify();
-                    })),
-            )
             .child(div().text_sm().mt_2().child(tr("Масштаб интерфейса:")))
             .child(
                 h_flex().w_full().gap_2().flex_wrap().children(
@@ -503,10 +527,32 @@ impl Render for SettingsView {
             .when_some(self.animations_notice, |el, notice| {
                 el.child(notice.render(cx))
             })
-            // Фильтры (этап 7b): пресет в settings.toml, «на все действия».
+    }
+
+    fn reading_section(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        self.ensure_filter_inputs(window, cx);
+        let palette = current_palette(cx);
+        let settings = Settings::load();
+        let filter_width = scaled_px(420., cx);
+        section_panel(self.section.label(), cx)
+            .child(div().text_sm().text_color(palette.text_secondary).child(tr("Параметры чтения применяются при следующем открытии читалки.")))
+            .child(h_flex().gap_2().flex_wrap().children([
+                (ReaderMode::Continuous, "Вертикальная прокрутка"), (ReaderMode::Page, "Постранично"),
+            ].map(|(mode, label)| {
+                Button::new(format!("settings-reader-{mode:?}")).label(tr(label))
+                    .when(settings.reader_mode == mode, |button| button.primary())
+                    .on_click(cx.listener(move |view, _, _, cx| view.save_reader(cx, |settings| settings.reader_mode = mode)))
+            })))
+            .child(Checkbox::new("settings-reader-rtl").label(tr("Справа налево в постраничном режиме"))
+                .checked(settings.reader_rtl)
+                .on_click(cx.listener(|view, checked: &bool, _, cx| view.save_reader(cx, |settings| settings.reader_rtl = *checked))))
+            .child(Checkbox::new("settings-page-tint").label(tr("Оттенок страницы в читалке"))
+                .checked(settings.page_tint_enabled)
+                .on_click(cx.listener(|view, checked: &bool, _, cx| view.save_reader(cx, |settings| settings.page_tint_enabled = *checked))))
+            .when_some(self.reader_notice, |el, notice| el.child(notice.render(cx)))
             .child(div().text_sm().child(tr("Фильтры каталога:")))
             .child(div().text_sm().text_color(palette.text_secondary).child(
-                tr("Язык и исключённые теги применяются ко всем спискам; сортировка — к поиску и спискам по тегу."),
+                tr("Язык, исключения и число страниц действуют в каталоге, поиске и разделе «Популярно сейчас». Сортировка действует в поиске и списках по тегу."),
             ))
             .child(
                 div()
@@ -520,7 +566,7 @@ impl Render for SettingsView {
                         Input::new(
                             self.language_input
                                 .as_ref()
-                                .expect("поля фильтров созданы в ensure_filter_inputs"),
+                                    .expect("поля фильтров созданы в ensure_filter_inputs"),
                         ),
                         cx,
                     )),
@@ -574,8 +620,9 @@ impl Render for SettingsView {
                             .label(op.symbol())
                             .when(self.op == op, |b| b.primary())
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                this.op = op;
-                                this.filters_notice = None;
+                                 this.op = op;
+                                 this.filters_notice = None;
+                                 this.filters_dirty = true;
                                 cx.notify();
                             }))
                     }))
@@ -604,20 +651,42 @@ impl Render for SettingsView {
             .child(
                 Button::new("settings-save-filters")
                     .label(tr("Сохранить фильтры"))
+                    .disabled(!self.filters_dirty)
                     .on_click(cx.listener(|this, _, _, cx| this.save_filters(cx))),
             )
+            .when(self.filters_dirty, |el| el.child(div().text_sm().text_color(palette.text_secondary).child(tr("Есть неприменённые изменения."))))
             .when_some(self.filters_notice, |el, notice| {
                 el.child(notice.render(cx))
             })
-            .child(div().text_lg().mt_2().child(tr("Экспорт CBZ")))
+    }
+
+    fn save_reader(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Settings)) {
+        let mut settings = Settings::load();
+        change(&mut settings);
+        self.reader_notice = Some(SaveNotice::from_result(settings.save()));
+        cx.notify();
+    }
+
+    fn storage_section(&self, cx: &mut Context<Self>) -> Div {
+        let palette = current_palette(cx);
+        let storage = self.downloads.read(cx);
+        let busy = storage.storage_busy();
+        let empty = storage.entries.is_empty();
+        let notice = storage.cleanup_notice;
+        let clearing = storage.clearing;
+        let count = storage.entries.len();
+        let size = storage
+            .entries
+            .iter()
+            .try_fold(0_u64, |sum, entry| entry.bytes.map(|bytes| sum + bytes));
+        section_panel(self.section.label(), cx)
+            .child(div().text_lg().child(tr("Экспорт CBZ")))
             .child(
-                div()
-                    .text_sm()
-                    .w_full()
-                    .child(self.export_folder.as_ref().map_or_else(
-                        || tr("Папка не выбрана"),
-                        |path| path.display().to_string(),
-                    )),
+                div().text_sm().w_full().child(
+                    self.export_folder
+                        .as_ref()
+                        .map_or_else(|| tr("Папка не выбрана"), |path| path.display().to_string()),
+                ),
             )
             .child(
                 Button::new("settings-folder")
@@ -650,6 +719,25 @@ impl Render for SettingsView {
                 )
             })
             .child(div().text_lg().mt_2().child(tr("Хранилище")))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(palette.text_secondary)
+                    .child(if storage.loading {
+                        tr("Загрузка…")
+                    } else if let Some(bytes) = size {
+                        let mib = bytes as f64 / 1_048_576.;
+                        tr_format!(
+                            "Оффлайн-копий: {count} · {mib:.1} МиБ",
+                            "Offline copies: {count} · {mib:.1} MiB"
+                        )
+                    } else {
+                        tr_format!(
+                            "Оффлайн-копий: {count} · размер недоступен",
+                            "Offline copies: {count} · size unavailable"
+                        )
+                    }),
+            )
             .child(
                 h_flex()
                     .w_full()
@@ -691,6 +779,21 @@ impl Render for SettingsView {
                 };
                 e.child(div().text_sm().text_color(color).child(tr_static(msg)))
             })
+    }
+
+    fn account_section(&self, cx: &mut Context<Self>) -> Div {
+        let palette = current_palette(cx);
+        section_panel(self.section.label(), cx)
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(palette.text_secondary)
+                    .child(format!(
+                        "{} {}",
+                        tr("Хранилище ключа:"),
+                        tr(backend_label(self.backend))
+                    )),
+            )
             .child(
                 h_flex()
                     .w_full()
@@ -704,29 +807,125 @@ impl Render for SettingsView {
                                 cx.notify();
                             })),
                     )
+                    .child(Button::new("settings-logout").label(tr("Выйти")).on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.logout = true;
+                            cx.notify();
+                        }),
+                    )),
+            )
+    }
+}
+
+fn section_panel(title: &'static str, cx: &App) -> Div {
+    let palette = current_palette(cx);
+    v_flex()
+        .w_full()
+        .max_w(rems(48.))
+        .items_start()
+        .gap_3()
+        .p_4()
+        .rounded_lg()
+        .bg(palette.surface)
+        .border_1()
+        .border_color(palette.border)
+        .child(
+            div()
+                .text_xl()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title),
+        )
+}
+
+impl Render for SettingsView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.section == Section::Reading {
+            self.ensure_filter_inputs(window, cx);
+            for (input, key) in [
+                (&self.language_input, "Язык, например english"),
+                (
+                    &self.exclude_input,
+                    "Исключённые теги через запятую, например tag-1, group-2",
+                ),
+                (&self.sort_input, "Сортировка, например popular или date"),
+                (&self.pages_input, "Любое число"),
+            ] {
+                if let Some(input) = input {
+                    input_behavior::localize_placeholder(input, key, window, cx);
+                }
+            }
+        }
+        let wide = super::shelf::content_width(window, cx) >= scaled_px(760., cx);
+        let menu = div()
+            .flex()
+            .gap_2()
+            .flex_shrink_0()
+            .p_4()
+            .when(wide, |nav| nav.flex_col().w(rems(13.5)))
+            .when(!wide, |nav| nav.flex_wrap())
+            .children(Section::ALL.map(|section| {
+                Button::new(section.label())
+                    .label(section.label())
+                    .when(section == self.section, |button| button.primary())
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.section = section;
+                        view.scroll.set_offset(point(px(0.), px(0.)));
+                        cx.notify();
+                    }))
+            }));
+        let content = match self.section {
+            Section::Interface => self.interface_section(cx),
+            Section::Reading => self.reading_section(window, cx),
+            Section::Storage => self.storage_section(cx),
+            Section::Connection => {
+                section_panel(self.section.label(), cx).child(self.connection.clone())
+            }
+            Section::Account => self.account_section(cx),
+            Section::About => self.about(cx),
+        };
+        v_flex()
+            .size_full()
+            .child(
+                h_flex()
+                    .gap_3()
+                    .p_4()
+                    .pb_0()
+                    .flex_shrink_0()
                     .child(
-                        Button::new("settings-logout")
-                            .label(tr("Выйти"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.logout = true;
+                        Button::new("settings-back")
+                            .label(tr("← Назад"))
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.back = true;
                                 cx.notify();
                             })),
                     )
                     .child(
-                        Button::new("settings-back")
-                            .label(tr("Назад"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.back = true;
-                                cx.notify();
-                            })),
+                        div()
+                            .text_2xl()
+                            .font_weight(FontWeight::BOLD)
+                            .child(tr("Настройки")),
                     ),
             )
-            .child(self.about(cx));
-        div()
-            .id("settings-scroll")
-            .size_full()
-            .overflow_y_scroll()
-            .child(content)
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .when(!wide, |body| body.flex_col())
+                    .child(menu)
+                    .child(
+                        div()
+                            .id("settings-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .min_w_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .p_4()
+                            .child(content),
+                    ),
+            )
     }
 }
 

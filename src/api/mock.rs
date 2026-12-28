@@ -191,7 +191,7 @@ impl MangaApi for MockMangaApi {
         let unauthorized = Arc::clone(&self.unauthorized);
         // Пресет фильтров (этап 7b): мок понимает синтаксис компиляции
         // [`Filters::compile`](crate::settings::Filters::compile): `language:<lang>`
-        // игнорируется (в мок-данных нет языка), `-tag:<slug>` исключает галереи
+        // игнорируется в мок-поиске, `-tag:<slug>` исключает галереи
         // с мок-тегом; остальные слова — подстрока названия (как раньше).
         // Подборка по тегу с фильтрами передаёт имя в кавычках, включая пробелы.
         let (scope, query) = if let Some((kind, tail)) = query.split_once(":\"")
@@ -221,7 +221,7 @@ impl MangaApi for MockMangaApi {
                     .ok()
                     .map(|n| (condition[..condition.len() - value.len()].to_string(), n));
             } else if token.starts_with("language:") {
-                // Язык в мок-данных отсутствует — фильтр игнорируется.
+                // Мок-поиск оставляет проверку языка тестам каталога.
             } else {
                 words.push(token);
             }
@@ -327,8 +327,11 @@ impl MangaApi for MockMangaApi {
     }
 
     fn tags_by_ids(&self, ids: &[u64]) -> crate::api::TagsByIdFuture {
-        let mut tags = mock_tags(TagType::Artist);
-        tags.retain(|tag| ids.contains(&tag.id));
+        let tags = TagType::ALL
+            .into_iter()
+            .flat_map(mock_tags)
+            .filter(|tag| ids.contains(&tag.id))
+            .collect();
         async_compat::Compat::new(Box::pin(async move { Ok(tags) }))
     }
 
@@ -406,9 +409,7 @@ pub fn validate_key_sync(_api: &MockMangaApi, key: &SecretString) -> Result<bool
 /// (пагинация по 25 — как в реальном API: две страницы). Контента реального
 /// сервиса нет (раздел 16 `AGENTS.md`).
 ///
-/// Каждая галерея несёт два детерминированных мок-тега
-/// (`MOCK_TAG_ID_BASE + (id % MOCK_TAG_COUNT)` и сдвинутый на 15) — клик по
-/// мок-тегу на экране «Теги» возвращает непустой список галерей.
+/// Галереи с детерминированными нейтральными тегами разных типов.
 pub fn mock_galleries() -> Vec<GalleryListItem> {
     (1..=MOCK_GALLERY_COUNT)
         .map(|id| GalleryListItem {
@@ -421,12 +422,10 @@ pub fn mock_galleries() -> Vec<GalleryListItem> {
             thumbnail_height: Some(356),
             num_pages: 2,
             num_favorites: 2,
-            tag_ids: vec![
-                2937,
-                17249,
-                MOCK_TAG_ID_BASE + (id % MOCK_TAG_COUNT),
-                MOCK_TAG_ID_BASE + ((id + 14) % MOCK_TAG_COUNT),
-            ],
+            tag_ids: mock_gallery_tags(id)
+                .into_iter()
+                .map(|tag| tag.id)
+                .collect(),
             blacklisted: false,
         })
         .collect()
@@ -436,19 +435,62 @@ pub fn mock_galleries() -> Vec<GalleryListItem> {
 /// страницы). Данные выдуманные — контента реального сервиса нет.
 pub fn mock_tags(tag_type: TagType) -> Vec<Tag> {
     (1..=MOCK_TAG_COUNT)
-        .map(|id| {
-            let tag_id = MOCK_TAG_ID_BASE + (id - 1);
-            Tag {
-                id: tag_id,
-                tag_type: tag_type.as_str().to_string(),
-                name: format!("{} {} (mock)", tag_type.as_str(), id),
-                slug: format!("{}-{}", tag_type.as_str(), id),
-                url: format!("/tags/{}/{}", tag_type.as_str(), id),
-                count: (id * 7) % 100 + 1,
-                description: None,
-            }
-        })
+        .map(|id| mock_tag(tag_type, id))
         .collect()
+}
+
+fn mock_tag(tag_type: TagType, id: u64) -> Tag {
+    let offset = match tag_type {
+        TagType::Artist => 0,
+        TagType::Group => 100,
+        TagType::Parody => 200,
+        TagType::Character => 300,
+        TagType::Language => 400,
+        TagType::Category => 500,
+        TagType::Tag => 600,
+    };
+    let english = tag_type == TagType::Language && id == 1;
+    Tag {
+        id: MOCK_TAG_ID_BASE + offset + (id - 1),
+        tag_type: tag_type.as_str().to_string(),
+        name: if english {
+            "english".into()
+        } else {
+            format!("{} {} (mock)", tag_type.as_str(), id)
+        },
+        slug: if english {
+            "english".into()
+        } else {
+            format!("{}-{}", tag_type.as_str(), id)
+        },
+        url: format!("/tags/{}/{}", tag_type.as_str(), id),
+        count: (id * 7) % 100 + 1,
+        description: None,
+    }
+}
+
+fn mock_gallery_tags(id: u64) -> Vec<Tag> {
+    let first = id % MOCK_TAG_COUNT + 1;
+    let second = (id + 14) % MOCK_TAG_COUNT + 1;
+    let mut tags = vec![
+        mock_tag(TagType::Tag, first),
+        mock_tag(TagType::Tag, second),
+        mock_tag(TagType::Artist, first),
+        mock_tag(TagType::Artist, second),
+    ];
+    if !id.is_multiple_of(4) {
+        tags.push(mock_tag(TagType::Group, first));
+    }
+    if !id.is_multiple_of(3) {
+        tags.push(mock_tag(TagType::Parody, first));
+    }
+    if !id.is_multiple_of(5) {
+        tags.push(mock_tag(TagType::Character, first));
+        tags.push(mock_tag(TagType::Character, second));
+    }
+    tags.push(mock_tag(TagType::Language, 1));
+    tags.push(mock_tag(TagType::Category, first));
+    tags
 }
 
 /// Мок-детали галереи для экрана Details (форма как в живом ответе:
@@ -474,19 +516,7 @@ pub fn mock_gallery(id: u64) -> Gallery {
         }),
         scanlator: String::new(),
         upload_date: Some(1_653_241_615),
-        tags: vec![
-            Tag {
-                id: 2937,
-                tag_type: "tag".into(),
-                name: "mock".into(),
-                slug: "mock".into(),
-                url: "/tag/mock/".into(),
-                count: 1,
-                description: None,
-            },
-            mock_tags(TagType::Artist)[(id % MOCK_TAG_COUNT) as usize].clone(),
-            mock_tags(TagType::Artist)[((id + 14) % MOCK_TAG_COUNT) as usize].clone(),
-        ],
+        tags: mock_gallery_tags(id),
         num_pages: 2,
         num_favorites: 2,
         pages: (1..=2)
@@ -543,10 +573,7 @@ mod tests {
         let lang = api.search("language:japanese", 1, None).await.unwrap();
         assert_eq!(lang.total, Some(30));
 
-        // `-tag:tag-1` (мок-тег 1001) исключает галереи с этим тегом. Мок-тег
-        // у галереи детерминированный: `1001 + (id % 30)` и `1001 +
-        // ((id + 14) % 30)` — тег 1001 несут галереи 30 и 16, значит
-        // остаётся 30 - 2 = 28.
+        // Тег tag-1 несут галереи 30 и 16: остаются 28 работ.
         let excluded = api.search("-tag:tag-1", 1, None).await.unwrap();
         assert_eq!(excluded.total, Some(28));
         assert!(

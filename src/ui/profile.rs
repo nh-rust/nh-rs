@@ -22,6 +22,7 @@ static DEFAULT_AVATAR: LazyLock<Arc<Image>> = LazyLock::new(|| {
 
 /// Карточка своего аккаунта или автора комментария.
 pub(crate) struct ProfileView {
+    network: crate::network::Network,
     account: Option<(ApiHandle, SecretString)>,
     profile: Option<PublicProfile>,
     error: Option<ApiError>,
@@ -58,8 +59,13 @@ fn avatar_url(path: &str) -> Option<reqwest::Url> {
         .then_some(url)
 }
 
-async fn load_avatar(url: reqwest::Url) -> Option<Arc<RenderImage>> {
-    let client = reqwest::Client::builder()
+async fn load_avatar(
+    url: reqwest::Url,
+    network: crate::network::Network,
+) -> Option<Arc<RenderImage>> {
+    let client = network
+        .builder()
+        .ok()?
         .timeout(std::time::Duration::from_secs(10))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() < 5 && avatar_url(attempt.url().as_str()).is_some() {
@@ -95,8 +101,13 @@ async fn load_avatar(url: reqwest::Url) -> Option<Arc<RenderImage>> {
 
 impl ProfileView {
     /// Загружает свой профиль; API-ключ позволяет обновлять данные с сервера.
-    pub(crate) fn own(api: ApiHandle, key: SecretString, cx: &mut Context<Self>) -> Self {
-        let mut view = Self::empty();
+    pub(crate) fn own(
+        api: ApiHandle,
+        key: SecretString,
+        network: crate::network::Network,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut view = Self::empty(network);
         view.account = Some((api, key));
         view.refresh(cx);
         view
@@ -107,15 +118,17 @@ impl ProfileView {
         api: ApiHandle,
         key: &SecretString,
         user: (u64, &str),
+        network: crate::network::Network,
         cx: &mut Context<Self>,
     ) -> Self {
-        let mut view = Self::empty();
+        let mut view = Self::empty(network);
         view.load(api.profile(key, Some(user)), cx);
         view
     }
 
-    fn empty() -> Self {
+    fn empty(network: crate::network::Network) -> Self {
         Self {
+            network,
             account: None,
             profile: None,
             error: None,
@@ -134,6 +147,7 @@ impl ProfileView {
 
     fn load(&mut self, request: crate::api::AccountFuture<PublicProfile>, cx: &mut Context<Self>) {
         self.error = None;
+        let network = self.network.clone();
         self.task = Some(cx.spawn(async move |this: WeakEntity<Self>, cx| {
             let result = request.await;
             let url = this.update(cx, |view, cx| {
@@ -164,7 +178,7 @@ impl ProfileView {
             if let Ok(Some(url)) = url {
                 let image = cx
                     .background_executor()
-                    .spawn(async_compat::Compat::new(load_avatar(url)))
+                    .spawn(async_compat::Compat::new(load_avatar(url, network)))
                     .await;
                 let _ = this.update(cx, |view, cx| {
                     view.avatar = image;

@@ -12,6 +12,7 @@ use crate::api::{ApiError, ApiHandle, Pagination};
 use crate::ui::{profile, theme::current_palette};
 
 pub(super) struct GalleryAccount {
+    network: crate::network::Network,
     api: ApiHandle,
     key: SecretString,
     id: u64,
@@ -27,8 +28,15 @@ pub(super) struct GalleryAccount {
 }
 
 impl GalleryAccount {
-    pub(super) fn new(api: ApiHandle, key: SecretString, id: u64, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(
+        api: ApiHandle,
+        key: SecretString,
+        id: u64,
+        network: crate::network::Network,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut view = Self {
+            network,
             api,
             key,
             id,
@@ -133,7 +141,13 @@ impl GalleryAccount {
 
     fn open_profile(&mut self, user: PublicProfile, cx: &mut Context<Self>) {
         self.profile = Some(cx.new(|cx| {
-            profile::ProfileView::author(self.api.clone(), &self.key, (user.id, &user.slug), cx)
+            profile::ProfileView::author(
+                self.api.clone(),
+                &self.key,
+                (user.id, &user.slug),
+                self.network.clone(),
+                cx,
+            )
         }));
         cx.notify();
     }

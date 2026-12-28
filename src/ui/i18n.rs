@@ -74,6 +74,92 @@ fn english(text: &str) -> Option<&'static str> {
     Some(match text {
         "Настройки" => "Settings",
         "Каталог" => "Library",
+        "Популярно сейчас" => "Trending now",
+        "Группа:" => "Group:",
+        "Пародия:" => "Parody:",
+        "Персонажи:" => "Characters:",
+        "Свернуть теги" => "Show fewer tags",
+        "Ещё теги" => "More tags",
+        "Интерфейс" => "Interface",
+        "Чтение и каталог" => "Reading and library",
+        "Загрузки и хранилище" => "Downloads and storage",
+        "Подключение" => "Connection",
+        "Аккаунт" => "Account",
+        "Изменения в этом разделе применяются сразу." => {
+            "Changes in this section take effect immediately."
+        }
+        "Параметры чтения применяются при следующем открытии читалки." => {
+            "Reading preferences apply the next time you open the reader."
+        }
+        "Вертикальная прокрутка" => "Vertical scrolling",
+        "Постранично" => "Page by page",
+        "Справа налево в постраничном режиме" => {
+            "Right-to-left in page mode"
+        }
+        "Язык, исключения и число страниц действуют в каталоге, поиске и разделе «Популярно сейчас». Сортировка действует в поиске и списках по тегу." => {
+            "Language, exclusions, and page count apply in the library, search, and Trending now. Sorting applies to search and tag lists."
+        }
+        "Есть неприменённые изменения." => "There are unapplied changes.",
+        "Системный прокси" => "System proxy",
+        "Без прокси" => "No proxy",
+        "Укажите имя сервера или IP без схемы и порт от 1 до 65535." => {
+            "Enter a hostname or IP address without a scheme and a port between 1 and 65535."
+        }
+        "Проверьте формат логина и пароля прокси." => {
+            "Check the proxy username and password format."
+        }
+        "Введите пароль прокси." => "Enter the proxy password.",
+        "Запись пароля недоступна. Введите пароль и при необходимости отключите его сохранение." => {
+            "The stored password is unavailable. Enter the password and turn off saving it if necessary."
+        }
+        "Не удалось создать подключение." => {
+            "Could not create the connection."
+        }
+        "API доступен с этими настройками." => {
+            "The API is reachable with these settings."
+        }
+        "Прокси не принял учётные данные." => {
+            "The proxy rejected the credentials."
+        }
+        "Время ожидания соединения истекло." => {
+            "The connection timed out."
+        }
+        "Не удалось подключиться. Проверьте адрес, доступность сервера и настройки прокси." => {
+            "Could not connect. Check the address, server availability, and proxy settings."
+        }
+        "Подключение применено." => "Connection settings applied.",
+        "Проверка соединения…" => "Checking connection…",
+        "Применение подключения…" => "Applying connection settings…",
+        "Сервер" => "Server",
+        "Имя сервера или IP" => "Hostname or IP address",
+        "Порт" => "Port",
+        "Например, 8080" => "For example, 8080",
+        "Логин прокси" => "Proxy username",
+        "Пароль прокси" => "Proxy password",
+        "Необязательно" => "Optional",
+        "Используются переменные HTTP_PROXY, HTTPS_PROXY, ALL_PROXY, NO_PROXY и ручные настройки прокси Windows. PAC и автообнаружение не поддерживаются." => {
+            "Uses HTTP_PROXY, HTTPS_PROXY, ALL_PROXY, NO_PROXY, and manual Windows proxy settings. PAC and automatic discovery are not supported."
+        }
+        "Используются переменные HTTP_PROXY, HTTPS_PROXY, ALL_PROXY и NO_PROXY. Настройки GNOME и KDE отдельно не читаются." => {
+            "Uses HTTP_PROXY, HTTPS_PROXY, ALL_PROXY, and NO_PROXY. GNOME and KDE settings are not read separately."
+        }
+        "Имена сайтов разрешает SOCKS5-прокси." => {
+            "The SOCKS5 proxy resolves destination hostnames."
+        }
+        "Используется текущий пароль. Чтобы заменить его, введите новый." => {
+            "The current password is in use. Enter a new one to replace it."
+        }
+        "Сохранить пароль в системном хранилище" => {
+            "Save the password in the system credential store"
+        }
+        "Без сохранения пароль действует до закрытия приложения." => {
+            "An unsaved password is kept until the app closes."
+        }
+        "Проверить соединение" => "Test connection",
+        "Применить" => "Apply",
+        "Проверьте параметры в разделе «Подключение»." => {
+            "Check your settings in the Connection section."
+        }
         "Теги" => "Tags",
         "Подписки" => "Following",
         "Профиль" => "Profile",

@@ -43,7 +43,9 @@ impl SettingsView {
         self.install_result = None;
         let request = cx
             .background_executor()
-            .spawn(async_compat::Compat::new(updates::check()));
+            .spawn(async_compat::Compat::new(updates::check(
+                self.network.clone(),
+            )));
         self.checking = Some(cx.spawn(async move |this, cx| {
             let result = request.await;
             let _ = this.update(cx, |view, cx| {
@@ -62,7 +64,10 @@ impl SettingsView {
         self.install_result = None;
         let work = cx
             .background_executor()
-            .spawn(async_compat::Compat::new(updates::install(plan)));
+            .spawn(async_compat::Compat::new(updates::install(
+                plan,
+                self.network.clone(),
+            )));
         self.installing = Some(cx.spawn(async move |this, cx| {
             let result = work.await;
             if let Err(error) = &result {

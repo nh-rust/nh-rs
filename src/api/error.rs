@@ -8,6 +8,12 @@ pub enum ApiError {
     /// Сетевая ошибка: соединение, DNS, таймаут. Ключ не сохранять (§6).
     #[error("сеть недоступна: {0}")]
     Network(#[source] reqwest::Error),
+    /// Активное подключение требует настройки.
+    #[error("{0}")]
+    Connection(#[from] crate::network::ConnectionError),
+    /// Прокси требует действительные учётные данные.
+    #[error("proxy authentication required")]
+    ProxyAuth,
     /// Сервер вернул 401/403: ключ неверен или отсутствует.
     #[error("неверный ключ: {0}")]
     Unauthorized(String),
@@ -73,6 +79,8 @@ impl ApiError {
     pub fn user_message(&self) -> String {
         match self {
             Self::Network(_) => tr("Сеть недоступна. Проверьте подключение и повторите попытку."),
+            Self::Connection(_) => tr("Проверьте параметры в разделе «Подключение»."),
+            Self::ProxyAuth => tr("Прокси не принял учётные данные."),
             Self::Unauthorized(_) => tr("Неверный ключ или недостаточно прав."),
             Self::RateLimited { retry_after } => match retry_after {
                 Some(secs) => tr_format!(

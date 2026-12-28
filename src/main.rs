@@ -50,12 +50,14 @@ use crate::ui::shelf::Shelf;
 
 use gpui::prelude::*;
 use gpui::*;
+use gpui_component::Disableable as _;
 use gpui_component::Root;
 use gpui_component::button::Button;
 
 mod api;
 mod export;
 mod images;
+mod network;
 mod offline;
 mod secrets;
 mod settings;
@@ -68,6 +70,7 @@ use crate::api::client::NhentaiClient;
 use crate::api::mock::MockMangaApi;
 use crate::api::models::{Gallery, Tag};
 use crate::images::{DEFAULT_MEMORY_LIMIT_BYTES, ImageLoader, ImageLoaderHandle};
+use crate::network::Network;
 use crate::settings::{SecretBackend, Settings, ThemeSetting};
 use crate::ui::details::DetailsView;
 use crate::ui::followed::FollowedView;
@@ -93,6 +96,7 @@ struct AppView {
     screen: Screen,
     shelf: Shelf,
     downloads: Entity<offline::Downloads>,
+    connection: Entity<ui::connection::ConnectionView>,
     details_origin: Screen,
     onboarding: Entity<OnboardingView>,
     storage_choice: Entity<StorageChoiceView>,
@@ -129,8 +133,12 @@ enum Screen {
     Onboarding,
     /// Выбор хранилища при ошибке keyring (§6.2).
     StorageChoice,
+    /// Настройка подключения до входа.
+    FirstConnection,
     /// Каталог галерей (этап 3); режим «по тегу» — этап 7a.
     Library,
+    /// Подборка популярных галерей в порядке сервиса.
+    Popular,
     /// Страница тайтла (этап 3).
     Details,
     /// Чтение галереи (этап 5).
@@ -149,7 +157,7 @@ enum Screen {
 
 /// Сохраняем открытый экран вместе с полями ввода и позицией прокрутки.
 enum Previous {
-    Catalog(Entity<LibraryView>),
+    Catalog(Entity<LibraryView>, Screen),
     Details(Entity<DetailsView>, Screen),
     Saved(Entity<SavedView>),
     Tags(Entity<TagsView>),
@@ -161,7 +169,10 @@ enum Previous {
 impl AppView {
     fn current_previous(&self) -> Option<Previous> {
         match self.screen {
-            Screen::Library => self.library.clone().map(Previous::Catalog),
+            Screen::Library | Screen::Popular => self
+                .library
+                .clone()
+                .map(|view| Previous::Catalog(view, self.screen)),
             Screen::Details => self
                 .details
                 .clone()
@@ -193,7 +204,7 @@ impl AppView {
         }
         if matches!(
             self.screen,
-            Screen::Boot | Screen::Onboarding | Screen::StorageChoice
+            Screen::Boot | Screen::Onboarding | Screen::StorageChoice | Screen::FirstConnection
         ) {
             return;
         }
@@ -206,9 +217,9 @@ impl AppView {
                 self.go_home(cx);
                 return;
             }
-            Some(Previous::Catalog(library)) => {
+            Some(Previous::Catalog(library, screen)) => {
                 self.library = Some(library.clone());
-                self.screen = Screen::Library;
+                self.screen = screen;
                 library.update(cx, |view, cx| {
                     view.set_back_enabled(!self.history.is_empty());
                     view.sync_bookmarks(cx);
@@ -253,9 +264,9 @@ impl AppView {
         }
         self.details = None;
         match next {
-            Previous::Catalog(library) => {
+            Previous::Catalog(library, screen) => {
                 self.library = Some(library.clone());
-                self.screen = Screen::Library;
+                self.screen = screen;
                 library.update(cx, |view, cx| {
                     view.set_back_enabled(true);
                     view.sync_bookmarks(cx);
@@ -294,7 +305,9 @@ impl AppView {
     fn new(cx: &mut Context<Self>) -> Self {
         let settings = Settings::load();
         i18n::set_language(settings.language);
-        let api = build_api();
+        let network = Network::new(settings.proxy.clone());
+        let api = build_api(network.clone());
+        let connection = cx.new(|_| ui::connection::ConnectionView::new(network.clone()));
         let backend = effective_backend(settings.secret_backend);
         let onboarding = cx.new(|cx| OnboardingView::new(cx, api.clone(), backend, None));
         let storage_choice = cx.new(|_cx| StorageChoiceView::new());
@@ -305,12 +318,16 @@ impl AppView {
         cx.observe(&storage_choice, Self::on_storage_choice_notify)
             .detach();
 
-        let loader = Arc::new(ImageLoader::new(DEFAULT_MEMORY_LIMIT_BYTES));
+        let loader = Arc::new(ImageLoader::new(
+            DEFAULT_MEMORY_LIMIT_BYTES,
+            network.clone(),
+        ));
         let mut this = Self {
             api,
             account_key: None,
             shelf: Shelf::new(loader.clone(), cx),
             downloads: cx.new(|cx| offline::Downloads::new(loader.clone(), cx)),
+            connection,
             details_origin: Screen::Library,
             loader,
             backend,
@@ -335,7 +352,29 @@ impl AppView {
         // хранилище (блокирующий D-Bus / Credential Manager →
         // `background_executor`). Session и PassphraseFile — сразу
         // Onboarding (фразу пользователь вводит сам).
-        if backend == SecretBackend::Keyring {
+        if let Some(id) = settings
+            .proxy
+            .credential
+            .filter(|_| settings.proxy.mode.manual())
+        {
+            this.screen = Screen::Boot;
+            let lookup = cx
+                .background_executor()
+                .spawn(async move { Network::restore(settings.proxy, id) });
+            cx.spawn(async move |this, cx| {
+                let connection = lookup.await;
+                let _ = this.update(cx, |app, cx| {
+                    network.replace(connection);
+                    if app.backend == SecretBackend::Keyring {
+                        app.boot_keyring(cx);
+                    } else {
+                        app.screen = Screen::Onboarding;
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        } else if backend == SecretBackend::Keyring {
             this.boot_keyring(cx);
         }
         this
@@ -492,6 +531,13 @@ impl AppView {
         }
         self.remember();
         self.details = None;
+        if self
+            .library
+            .as_ref()
+            .is_some_and(|view| view.read(cx).is_popular(cx))
+        {
+            self.library = None;
+        }
         if let Some(library) = &self.library {
             library.update(cx, |view, cx| {
                 view.set_back_enabled(true);
@@ -501,6 +547,18 @@ impl AppView {
         }
         self.screen = Screen::Library;
         self.sync_followed(cx);
+        cx.notify();
+    }
+
+    fn open_popular(&mut self, cx: &mut Context<Self>) {
+        if self.screen == Screen::Popular {
+            return;
+        }
+        self.remember();
+        self.details = None;
+        self.library = None;
+        self.pending_tag = None;
+        self.screen = Screen::Popular;
         cx.notify();
     }
 
@@ -521,15 +579,15 @@ impl AppView {
             return;
         }
         if let Some(gallery) = entity.read(cx).loaded_gallery() {
-            let authors = gallery.artists();
+            let tags = gallery.tags.clone();
             let id = gallery.id;
             if let Some(library) = &this.library {
                 library.update(cx, |view, cx| {
-                    view.remember_artists(id, authors.clone(), cx)
+                    view.remember_details_tags(id, tags.clone(), cx)
                 });
             }
             if let Some(saved) = &this.saved {
-                saved.update(cx, |view, cx| view.remember_artists(id, authors, cx));
+                saved.update(cx, |view, cx| view.remember_details_tags(id, tags, cx));
             }
         }
         if entity.read(cx).back_requested() {
@@ -589,7 +647,9 @@ impl AppView {
             this.on_key_rejected(cx);
             return;
         }
-        if this.screen != Screen::Library || this.library.as_ref() != Some(&entity) {
+        if !matches!(this.screen, Screen::Library | Screen::Popular)
+            || this.library.as_ref() != Some(&entity)
+        {
             return;
         }
         if entity.update(cx, |v, _| v.take_back()) {
@@ -623,7 +683,16 @@ impl AppView {
         self.remember();
         self.details = None;
         let theme = Settings::load().theme;
-        let view = cx.new(|cx| SettingsView::new(theme, self.backend, self.downloads.clone(), cx));
+        let view = cx.new(|cx| {
+            SettingsView::new(
+                theme,
+                self.backend,
+                self.downloads.clone(),
+                self.connection.clone(),
+                self.loader.network().clone(),
+                cx,
+            )
+        });
         cx.observe(&view, Self::on_settings_notify).detach();
         self.settings = Some(view);
         self.screen = Screen::Settings;
@@ -639,7 +708,10 @@ impl AppView {
         };
         self.remember();
         self.details = None;
-        self.profile = Some(cx.new(|cx| ProfileView::own(self.api.clone(), key, cx)));
+        self.profile =
+            Some(cx.new(|cx| {
+                ProfileView::own(self.api.clone(), key, self.loader.network().clone(), cx)
+            }));
         self.screen = Screen::Profile;
         cx.notify();
     }
@@ -961,7 +1033,7 @@ impl AppView {
 /// `NH_RS_MOCK_API=1` (или `true`) — `MockMangaApi` (разработка UI без
 /// сети); иначе `NhentaiClient` (базовый URL настраивается через
 /// `NH_RS_API_BASE_URL`, §2.1).
-fn build_api() -> ApiHandle {
+fn build_api(network: Network) -> ApiHandle {
     let mock = std::env::var("NH_RS_MOCK_API")
         .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
@@ -969,7 +1041,7 @@ fn build_api() -> ApiHandle {
         tracing::info!("NH_RS_MOCK_API — используется MockMangaApi");
         Arc::new(MockMangaApi::new())
     } else {
-        Arc::new(NhentaiClient::new())
+        Arc::new(NhentaiClient::with_network(network))
     }
 }
 
@@ -1004,7 +1076,7 @@ impl Render for AppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let home_enabled = !matches!(
             self.screen,
-            Screen::Boot | Screen::Onboarding | Screen::StorageChoice
+            Screen::Boot | Screen::Onboarding | Screen::StorageChoice | Screen::FirstConnection
         );
         let content = match self.screen {
             Screen::Boot => div()
@@ -1032,13 +1104,55 @@ impl Render for AppView {
                 .child(
                     // Отладочная кнопка: позволяет показать экран выбора
                     // хранилища (§6.2) без реальной ошибки keyring.
-                    Button::new("app-open-storage")
-                        .label(i18n::tr_static("Выбрать хранилище"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.screen = Screen::StorageChoice;
-                            cx.notify();
-                        })),
+                    gpui_component::h_flex()
+                        .gap_2()
+                        .p_2()
+                        .flex_wrap()
+                        .child(
+                            Button::new("app-open-storage")
+                                .label(i18n::tr_static("Выбрать хранилище"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.screen = Screen::StorageChoice;
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            Button::new("app-open-connection")
+                                .label(i18n::tr("Подключение"))
+                                .disabled(self.onboarding.read(cx).busy())
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.screen = Screen::FirstConnection;
+                                    cx.notify();
+                                })),
+                        ),
                 ),
+            Screen::FirstConnection => div().size_full().child(
+                div()
+                    .id("first-connection-scroll")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .p_4()
+                    .child(
+                        gpui_component::v_flex()
+                            .gap_4()
+                            .items_start()
+                            .child(
+                                Button::new("connection-back")
+                                    .label(i18n::tr("← Назад"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.screen = Screen::Onboarding;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .text_xl()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(i18n::tr("Подключение")),
+                            )
+                            .child(self.connection.clone()),
+                    ),
+            ),
             Screen::StorageChoice => div()
                 .size_full()
                 .flex()
@@ -1059,7 +1173,7 @@ impl Render for AppView {
                             cx.notify();
                         })),
                 ),
-            Screen::Library => {
+            Screen::Library | Screen::Popular => {
                 // Поле поиска требует `&mut Window` — создаём лениво при первом показе.
                 if self.library.is_none() {
                     // Режим «по тегу» (этап 7a): выбран тег → список галерей
@@ -1067,10 +1181,12 @@ impl Render for AppView {
                     let tag = self.pending_tag.take();
                     let api = self.api.clone();
                     let loader = self.loader.clone();
+                    let popular = self.screen == Screen::Popular;
                     let library = cx.new(|cx| match tag {
                         Some((tag, filters)) => {
                             LibraryView::tagged(window, cx, api, loader, tag, filters)
                         }
+                        None if popular => LibraryView::popular(window, cx, api, loader),
                         None => LibraryView::new(window, cx, api, loader),
                     });
                     library.update(cx, |view, _| {
@@ -1114,7 +1230,9 @@ impl Render for AppView {
             Screen::Boot => "boot",
             Screen::Onboarding => "onboarding",
             Screen::StorageChoice => "storage-choice",
+            Screen::FirstConnection => "first-connection",
             Screen::Library => "library",
+            Screen::Popular => "popular",
             Screen::Details => "details",
             Screen::Reader => "reader",
             Screen::Settings => "settings",
@@ -1140,11 +1258,13 @@ impl Render for AppView {
             Screen::Boot => i18n::tr("Проверка хранилища"),
             Screen::Onboarding => i18n::tr("Первый запуск"),
             Screen::StorageChoice => i18n::tr("Хранилище ключа"),
+            Screen::FirstConnection => i18n::tr("Подключение"),
             Screen::Library => self
                 .library
                 .as_ref()
                 .map(|view| view.read(cx).window_title(cx))
                 .unwrap_or_else(|| i18n::tr("Каталог")),
+            Screen::Popular => i18n::tr("Популярно сейчас"),
             Screen::Details => self
                 .details
                 .as_ref()

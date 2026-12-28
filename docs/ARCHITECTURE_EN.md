@@ -227,3 +227,8 @@ macOS is unsupported; do not add `cfg(target_os = "macos")` code.
 - `updates::portable` matches the installation type to an official GitHub Release asset. Download checks size and SHA-256; for ZIP, only the executable is read. Replacement happens inside the install directory without elevation: atomic rename on Linux, previous-EXE backup and rollback on Windows. DEB, Flatpak, NSIS and MSI keep their normal installation mechanisms.
 - Screen appearance uses GPUI `AnimationExt`. The sidebar changes width, toggle position and label opacity over 220 ms, passing its current width to grids. `animations_enabled` is saved in `settings.toml` and immediately applied through `App::set_reduce_motion`.
 - Linux installer creates separate AppImage and ZIP `.desktop` shortcuts in the user menu. The uninstaller matches shortcuts to the selected install by `Exec` in the menu and desktop; DEB and Flatpak manage packaged shortcuts through their normal mechanisms.
+## Version 1.6.0: gallery cards and connection
+
+Trending now reuses the catalog view as a separate mode without server pagination. `ui/card_tags.rs` groups card metadata. Catalog and account favorites resolve tag IDs in batches; offline copies and saved entries with complete tags use local metadata. Legacy saved entries with missing tags can load them from gallery details.
+
+`network.rs` holds the active connection for the API, images, avatars, and updates. Applying a proxy changes the clients used by new requests while retaining the cache and API rate limiter. `ui/connection.rs` is shared between onboarding and the adaptive Settings sections; credential storage and connection checks run in the background.

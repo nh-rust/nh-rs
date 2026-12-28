@@ -70,6 +70,7 @@ Recorded API-response details:
 - `POST /tags/search` searches from the beginning of a name across the selected type. Its JSON body is `{"type":"artist","query":"mori","limit":50}` and its response is an unpaginated array. `GET /search` supports `artist:"author name"` and `pages:>=24` (also `>`, `<`, `<=` and `=`).
 - `/tags/{type}` (stage 7a) accepts `artist`, `category`, `character`, `group`, `language`, `parody` or `tag`; the default `per_page` is 120. The client uses the default page size and displays every item from `result` in one scrollable table. Both endpoints are public read endpoints and need no authorization header.
 - Live `/galleries/popular` responses return a bare array instead of an envelope.
+  Trending now keeps the response order and applies language, exclusions, and page count locally. Tags are resolved through `/tags/ids` in batches of up to 100 IDs. When exclusions are active, cards whose tags cannot be verified are hidden. The view sends no sorting or pagination parameters.
 - nhentai has **no chapters**: a `Gallery` contains a `pages` field with page objects.
 
 ## Filter preset (stage 7b)

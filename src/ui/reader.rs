@@ -179,6 +179,7 @@ impl ReaderView {
             last_page: self.current_page,
             thumbnail: self.gallery.preview_path().map(str::to_owned),
             artists: self.gallery.artists(),
+            tags: Some(self.gallery.tags.clone()),
             updated_at: crate::store::now_secs(),
         }
     }

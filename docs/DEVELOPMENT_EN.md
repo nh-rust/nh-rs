@@ -225,3 +225,6 @@ For [DEB](../BUILD_EN.md#deb), Arch uses Docker with Debian 13 amd64 and Debian/
 ## Installing the latest Linux release
 
 `bash packaging/install-linux.sh` loads GitHub Releases metadata and offers DEB, AppImage, portable ZIP or Flatpak. Set `NH_RS_REPO=owner/repo` for another repository. The script needs curl and Python 3; DEB uses APT/`sudo`, while Flatpak requires the Flatpak CLI. ZIP paths are checked before extraction. AppImage and ZIP receive separate `.desktop` shortcuts under `$XDG_DATA_HOME/applications` (by default `~/.local/share/applications`) with absolute launch paths, and the icon from `assets/` is installed when available. DEB and Flatpak provide their own shortcuts.
+## Connection and proxy tests
+
+`reqwest 0.12` uses `rustls-tls`, `json`, and `socks`; Windows also enables `system-proxy`. `uuid` creates separate keyring credential IDs. Connection tests use local proxies without contacting nhentai. Use `NH_RS_MOCK_API=1` to exercise the UI without live service content.

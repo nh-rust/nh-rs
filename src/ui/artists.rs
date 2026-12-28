@@ -12,8 +12,8 @@ use gpui_component::{button::Button, h_flex, tooltip::Tooltip};
 
 const DETAIL_LOOKUP_INTERVAL: Duration = Duration::from_secs(6);
 
-/// Результаты загрузки авторов из деталей. Пустой вектор означает, что в
-/// полученных деталях авторов действительно нет; ошибки не кэшируются.
+/// Результаты загрузки тегов из деталей. Пустой вектор означает, что в
+/// полученных деталях тегов нет; ошибки не кэшируются.
 #[derive(Default)]
 pub(super) struct ArtistLookup {
     found: HashMap<u64, Vec<Tag>>,
@@ -44,11 +44,11 @@ impl ArtistLookup {
         self.error = Some(error);
     }
 
-    pub(super) fn remember(&mut self, id: u64, artists: Vec<Tag>) -> bool {
-        if self.get(id) == Some(artists.as_slice()) {
+    pub(super) fn remember(&mut self, id: u64, tags: Vec<Tag>) -> bool {
+        if self.get(id) == Some(tags.as_slice()) {
             return false;
         }
-        self.found.insert(id, artists);
+        self.found.insert(id, tags);
         true
     }
 
@@ -100,14 +100,16 @@ impl ArtistLookup {
                 result,
                 Err(ApiError::RateLimited { .. }
                     | ApiError::Unauthorized(_)
-                    | ApiError::Network(_))
+                    | ApiError::Network(_)
+                    | ApiError::Connection(_)
+                    | ApiError::ProxyAuth)
             );
             if this
                 .update(cx, |view, cx| {
                     let lookup = lookup(view);
                     match result {
                         Ok(gallery) => {
-                            lookup.remember(id, gallery.artists());
+                            lookup.remember(id, gallery.tags);
                         }
                         Err(error) => lookup.set_error(error),
                     }
@@ -137,8 +139,8 @@ pub(super) fn error_notice(
                 .text_sm()
                 .text_color(current_palette(cx).text_secondary)
                 .child(tr_format!(
-                    "Не удалось загрузить часть авторов. {message}",
-                    "Could not load all artists. {message}"
+                    "Не удалось загрузить часть тегов. {message}",
+                    "Could not load all tags. {message}"
                 )),
         )
         .child(
@@ -236,7 +238,11 @@ fn link<T: 'static>(
         .max_w_full()
         .truncate()
         .role(Role::Button)
-        .aria_label(tr_format!("Работы автора {}", "Galleries by {}", tag.name))
+        .aria_label(if tag.is_artist() {
+            tr_format!("Работы автора {}", "Galleries by {}", tag.name)
+        } else {
+            tr_format!("Работы по тегу {}", "Galleries tagged {}", tag.name)
+        })
         .tab_index(0)
         .cursor_pointer()
         .text_color(palette.accent)
@@ -254,6 +260,16 @@ fn link<T: 'static>(
                 cx.notify();
             }
         }))
+}
+
+pub(super) fn tag_link<T: 'static>(
+    tag: Tag,
+    select: fn(&mut T, Tag),
+    cx: &mut Context<T>,
+) -> Stateful<Div> {
+    let name = tag.name.clone();
+    link(tag, name.clone(), select, cx)
+        .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
 }
 
 #[cfg(all(test, debug_assertions))]

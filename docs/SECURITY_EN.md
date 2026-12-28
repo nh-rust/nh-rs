@@ -64,3 +64,6 @@ The keyring service ID is `com.skadi-project.nh-rs`; the entry name is `api-key`
 - API client with wiremock: 200, 401/403, 429 with and without `Retry-After`, timeout, connection failure, malformed JSON, 422 and the single 429 retry (`Retry-After` ≤ 5 seconds succeeds after waiting; longer delays fail without sleeping).
 - Lazy validation (stage 6): `MockMangaApi::set_unauthorized` injects 401/403 on content endpoints; `key_rejected` is raised only for `Unauthorized` (covered by a catalog-delegate unit test).
 - Tests and fixtures never contain real keys.
+## Proxy credentials
+
+The proxy password is separate from the API key. Opt in to Credential Manager or Secret Service storage, or keep it in memory for the current session. `settings.toml` records the mode, address, port, username, and credential ID. Connection diagnostics do not send the API key. A failed manual proxy does not fall back to a direct connection. HTTP Basic credentials are not separately encrypted on the hop to an HTTP proxy; HTTPS uses TLS to the proxy. SOCKS5 authentication does not encrypt its credentials on its own.

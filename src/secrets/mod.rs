@@ -66,7 +66,12 @@ impl KeyringStore {
     /// `None`, если запись в системном хранилище инициализировать нельзя —
     /// вызывающий код предлагает запасной вариант (§6.2 `AGENTS.md`).
     pub fn new() -> Option<Self> {
-        let entry = keyring::Entry::new(KEYRING_SERVICE_ID, KEYRING_USER).ok()?;
+        Self::for_entry(KEYRING_USER)
+    }
+
+    /// Отдельная запись в системном хранилище приложения.
+    pub(crate) fn for_entry(name: &str) -> Option<Self> {
+        let entry = keyring::Entry::new(KEYRING_SERVICE_ID, name).ok()?;
         Some(Self {
             entry: Arc::new(entry),
         })

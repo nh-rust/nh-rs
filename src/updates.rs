@@ -52,16 +52,15 @@ fn compare(current: &str, tag: &str) -> Update {
 }
 
 /// Запрашивает только метаданные выпуска, без учётных данных сервиса манги.
-pub(crate) async fn check() -> Update {
-    check_at(LATEST).await
+pub(crate) async fn check(network: crate::network::Network) -> Update {
+    check_at(LATEST, network).await
 }
 
-async fn check_at(url: &str) -> Update {
-    let Ok(client) = reqwest::Client::builder()
-        .user_agent(concat!("nh-rs/", env!("CARGO_PKG_VERSION")))
-        .timeout(Duration::from_secs(12))
-        .build()
-    else {
+async fn check_at(url: &str, network: crate::network::Network) -> Update {
+    let Ok(builder) = network.builder() else {
+        return Update::Unavailable;
+    };
+    let Ok(client) = builder.timeout(Duration::from_secs(12)).build() else {
         return Update::Unavailable;
     };
     let Ok(response) = client
@@ -144,7 +143,11 @@ mod tests {
                 .mount(&server)
                 .await;
             assert_eq!(
-                check_at(&format!("{}{endpoint}", server.uri())).await,
+                check_at(
+                    &format!("{}{endpoint}", server.uri()),
+                    crate::network::Network::for_tests(Duration::from_secs(12))
+                )
+                .await,
                 expected
             );
         }

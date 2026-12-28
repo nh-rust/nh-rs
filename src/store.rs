@@ -48,6 +48,9 @@ pub struct BookmarkEntry {
     /// Известные авторы работы. В старых записях это поле отсутствует.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub artists: Vec<crate::api::Tag>,
+    /// Все теги при наличии полного списка; старые записи содержат только авторов.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tags: Option<Vec<crate::api::Tag>>,
 }
 
 /// Запись истории чтения: последняя посещённая страница галереи.
@@ -67,6 +70,9 @@ pub struct HistoryEntry {
     /// Известные авторы работы. В старых записях это поле отсутствует.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub artists: Vec<crate::api::Tag>,
+    /// Полные метаданные, доступные и без подключения.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tags: Option<Vec<crate::api::Tag>>,
     /// Время последнего обновления (unix-секунды).
     pub updated_at: u64,
 }
@@ -203,7 +209,23 @@ pub fn toggle_bookmark_in(
     thumbnail: Option<&str>,
     artists: Vec<crate::api::Tag>,
 ) -> std::io::Result<bool> {
+    toggle_bookmark_entry(
+        dir,
+        BookmarkEntry {
+            id,
+            title: title.to_owned(),
+            num_pages,
+            added_at: now_secs(),
+            thumbnail: thumbnail.map(str::to_owned),
+            artists,
+            tags: None,
+        },
+    )
+}
+
+fn toggle_bookmark_entry(dir: &Path, entry: BookmarkEntry) -> std::io::Result<bool> {
     let mut entries = load_bookmarks_in(dir);
+    let id = entry.id;
     let position = entries.iter().position(|entry| entry.id == id);
     let bookmarked = match position {
         Some(_) => {
@@ -211,17 +233,7 @@ pub fn toggle_bookmark_in(
             false
         }
         None => {
-            entries.insert(
-                0,
-                BookmarkEntry {
-                    id,
-                    title: title.to_string(),
-                    num_pages,
-                    added_at: now_secs(),
-                    thumbnail: thumbnail.map(str::to_owned),
-                    artists,
-                },
-            );
+            entries.insert(0, entry);
             true
         }
     };
@@ -266,14 +278,27 @@ pub fn toggle_bookmark(
     title: &str,
     num_pages: u32,
     thumbnail: Option<&str>,
-    artists: Vec<crate::api::Tag>,
+    tags: Vec<crate::api::Tag>,
+    complete: bool,
 ) -> std::io::Result<bool> {
     let dir = Settings::project_dirs()
         .map(|dirs| dirs.data_dir().to_path_buf())
         .ok_or_else(|| {
             std::io::Error::new(std::io::ErrorKind::NotFound, "каталог данных недоступен")
         })?;
-    toggle_bookmark_in(&dir, id, title, num_pages, thumbnail, artists)
+    let artists = tags.iter().filter(|tag| tag.is_artist()).cloned().collect();
+    toggle_bookmark_entry(
+        &dir,
+        BookmarkEntry {
+            id,
+            title: title.to_owned(),
+            num_pages,
+            added_at: now_secs(),
+            thumbnail: thumbnail.map(str::to_owned),
+            artists,
+            tags: complete.then_some(tags),
+        },
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -298,23 +323,33 @@ pub fn record_reading_in(
     thumbnail: Option<&str>,
     artists: Vec<crate::api::Tag>,
 ) -> std::io::Result<HistoryEntry> {
+    record_history_entry(
+        dir,
+        HistoryEntry {
+            id,
+            title: title.to_owned(),
+            num_pages,
+            last_page,
+            thumbnail: thumbnail.map(str::to_owned),
+            artists,
+            tags: None,
+            updated_at: now_secs(),
+        },
+    )
+}
+
+fn record_history_entry(dir: &Path, mut entry: HistoryEntry) -> std::io::Result<HistoryEntry> {
     let mut entries = load_history_in(dir);
-    let thumbnail = thumbnail.map(str::to_owned).or_else(|| {
-        entries
-            .iter()
-            .find(|entry| entry.id == id)
-            .and_then(|entry| entry.thumbnail.clone())
-    });
+    let id = entry.id;
+    if let Some(previous) = entries.iter().find(|entry| entry.id == id) {
+        if entry.thumbnail.is_none() {
+            entry.thumbnail = previous.thumbnail.clone();
+        }
+        if entry.tags.is_none() {
+            entry.tags = previous.tags.clone();
+        }
+    }
     entries.retain(|entry| entry.id != id);
-    let entry = HistoryEntry {
-        id,
-        title: title.to_string(),
-        num_pages,
-        last_page,
-        thumbnail,
-        artists,
-        updated_at: now_secs(),
-    };
     entries.insert(0, entry.clone());
     entries.truncate(HISTORY_LIMIT);
     save_history_in(dir, &entries)?;
@@ -350,15 +385,7 @@ pub fn record_reading(entry: HistoryEntry) -> std::io::Result<()> {
         .ok_or_else(|| {
             std::io::Error::new(std::io::ErrorKind::NotFound, "каталог данных недоступен")
         })?;
-    record_reading_in(
-        &dir,
-        entry.id,
-        &entry.title,
-        entry.num_pages,
-        entry.last_page,
-        entry.thumbnail.as_deref(),
-        entry.artists,
-    )?;
+    record_history_entry(&dir, entry)?;
     Ok(())
 }
 
@@ -612,6 +639,7 @@ mod tests {
                 added_at: 1,
                 thumbnail: None,
                 artists: vec![],
+                tags: None,
             },
             BookmarkEntry {
                 id: 10,
@@ -620,6 +648,7 @@ mod tests {
                 added_at: 2,
                 thumbnail: None,
                 artists: vec![],
+                tags: None,
             },
         ];
         assert_eq!(import_bookmarks_in(&dir, incoming).unwrap(), 1);

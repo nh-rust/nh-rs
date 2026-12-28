@@ -210,6 +210,8 @@ impl Filters {
 pub struct Settings {
     /// Бэкенд хранения API-ключа.
     pub secret_backend: SecretBackend,
+    /// Режим и адрес прокси, без пароля.
+    pub proxy: crate::network::ProxySettings,
     /// Тема оформления (§9).
     pub theme: ThemeSetting,
     /// Накладывать мягкий оттенок темы на изображения страниц в ридере.
@@ -244,6 +246,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             secret_backend: SecretBackend::default(),
+            proxy: crate::network::ProxySettings::default(),
             theme: ThemeSetting::default(),
             page_tint_enabled: true,
             language: LanguageSetting::default(),
@@ -434,6 +437,7 @@ mod tests {
     #[test]
     fn serde_roundtrip() {
         let settings = Settings {
+            proxy: Default::default(),
             secret_backend: SecretBackend::Session,
             theme: ThemeSetting::Light,
             page_tint_enabled: true,

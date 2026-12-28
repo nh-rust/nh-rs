@@ -1,6 +1,6 @@
 [package]
 name = "nh-rs"
-version = "1.5.2"
+version = "1.6.0"
 edition = "2024"
 description = "Desktop manga browser for the nhentai API, built with Rust and GPUI"
 license = "MIT"
@@ -33,7 +33,7 @@ gpui-kit-assets = "=1.0.0"
 http = "1.6.0"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 moka = { version = "0.12.16", features = ["sync"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "socks"] }
 secrecy = "0.10.3"
 semver = "1.0.28"
 serde = { version = "1.0.230", features = ["derive"] }
@@ -46,6 +46,7 @@ tokio = { version = "1.55.0", features = ["sync", "time"] }
 toml = "1.2.3"
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+uuid = { version = "1.29.3", features = ["v4", "serde"] }
 zeroize = "1.9.2"
 zip = { version = "9.10.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
@@ -58,6 +59,7 @@ keyring = { version = "3", default-features = false, features = ["sync-secret-se
 
 [target.'cfg(target_os = "windows")'.dependencies]
 keyring = { version = "3", default-features = false, features = ["windows-native"] }
+reqwest = { version = "0.12", default-features = false, features = ["system-proxy"] }
 
 [dev-dependencies]
 # test-support: TestAppContext и #[gpui::test] для UI-тестов (этап 5).

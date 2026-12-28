@@ -197,7 +197,15 @@ impl DetailsView {
 
     /// Подключает аккаунтную часть отдельно от локального чтения и закладок.
     pub(crate) fn connect_account(&mut self, key: secrecy::SecretString, cx: &mut Context<Self>) {
-        let account = cx.new(|cx| account::GalleryAccount::new(self.api.clone(), key, self.id, cx));
+        let account = cx.new(|cx| {
+            account::GalleryAccount::new(
+                self.api.clone(),
+                key,
+                self.id,
+                self.loader.network().clone(),
+                cx,
+            )
+        });
         cx.observe(&account, |_, _, cx| cx.notify()).detach();
         self.account = Some(account);
     }
@@ -314,7 +322,8 @@ impl DetailsView {
             &title,
             num_pages,
             gallery.preview_path(),
-            gallery.artists(),
+            gallery.tags.clone(),
+            true,
         ) {
             Ok(bookmarked) => self.bookmarked = bookmarked,
             Err(err) => {

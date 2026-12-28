@@ -95,7 +95,7 @@ impl TokenBucket {
 
 /// Реальный клиент nhentai API.
 pub struct NhentaiClient {
-    http: reqwest::Client,
+    network: crate::network::Network,
     base_url: String,
     limiter: Arc<Mutex<TokenBucket>>,
 }
@@ -108,11 +108,12 @@ impl NhentaiClient {
         route: &str,
         query: Vec<(&'static str, u32)>,
     ) -> super::AccountFuture<T> {
-        let http = self.http.clone();
+        let http = self.network.api();
         let limiter = self.limiter.clone();
         let url = format!("{}{route}", self.base_url);
         let key = key.clone();
         async_compat::Compat::new(Box::pin(async move {
+            let http = http?;
             let header = Self::key_header(key)?;
             let response = Self::send(&limiter, || {
                 http.request(method.clone(), &url)
@@ -133,11 +134,24 @@ impl NhentaiClient {
         Ok(header)
     }
 
-    /// Создаёт клиент с базовым URL из `NH_RS_API_BASE_URL` или дефолтным.
+    /// Базовый URL API, в том числе для диагностики подключения.
+    pub(crate) fn base_url() -> String {
+        std::env::var("NH_RS_API_BASE_URL").unwrap_or_else(|_| DEFAULT_BASE_URL.to_string())
+    }
+
+    /// Создаёт автономный клиент с системными настройками сети.
     pub fn new() -> Self {
-        let base_url =
-            std::env::var("NH_RS_API_BASE_URL").unwrap_or_else(|_| DEFAULT_BASE_URL.to_string());
-        Self::with_base_url(&base_url)
+        Self::with_network(crate::network::Network::new(Default::default()))
+    }
+
+    /// Использует общее подключение приложения; лимит API сохраняется при смене прокси.
+    pub(crate) fn with_network(network: crate::network::Network) -> Self {
+        Self::build(
+            Self::base_url(),
+            network,
+            DEFAULT_RATE_CAPACITY,
+            DEFAULT_RATE_PERIOD_SECS,
+        )
     }
 
     /// Создаёт клиент с указанным базовым URL (тесты, dev-сборки).
@@ -147,41 +161,33 @@ impl NhentaiClient {
 
     /// Создаёт клиент с базовым URL и таймаутом запросов (тесты, §11).
     pub fn with_base_url_and_timeout(base_url: &str, timeout: std::time::Duration) -> Self {
-        Self {
-            http: reqwest::Client::builder()
-                .user_agent(concat!(
-                    "nh-rs/",
-                    env!("CARGO_PKG_VERSION"),
-                    " (",
-                    env!("CARGO_PKG_REPOSITORY"),
-                    ")"
-                ))
-                .timeout(timeout)
-                .build()
-                .expect("не удалось построить HTTP-клиент"),
-            base_url: base_url.to_string(),
-            limiter: Arc::new(Mutex::new(TokenBucket::new(
-                DEFAULT_RATE_CAPACITY,
-                DEFAULT_RATE_PERIOD_SECS,
-            ))),
-        }
+        Self::build(
+            base_url.to_owned(),
+            crate::network::Network::for_tests(timeout),
+            DEFAULT_RATE_CAPACITY,
+            DEFAULT_RATE_PERIOD_SECS,
+        )
     }
 
     /// Создаёт клиент с настраиваемым rate limit (тесты бакета).
     pub fn with_rate_limit(base_url: &str, capacity: f64, period_secs: f64) -> Self {
+        Self::build(
+            base_url.to_owned(),
+            crate::network::Network::for_tests(std::time::Duration::from_secs(20)),
+            capacity,
+            period_secs,
+        )
+    }
+
+    fn build(
+        base_url: String,
+        network: crate::network::Network,
+        capacity: f64,
+        period_secs: f64,
+    ) -> Self {
         Self {
-            http: reqwest::Client::builder()
-                .user_agent(concat!(
-                    "nh-rs/",
-                    env!("CARGO_PKG_VERSION"),
-                    " (",
-                    env!("CARGO_PKG_REPOSITORY"),
-                    ")"
-                ))
-                .timeout(std::time::Duration::from_secs(20))
-                .build()
-                .expect("не удалось построить HTTP-клиент"),
-            base_url: base_url.to_string(),
+            network,
+            base_url,
             limiter: Arc::new(Mutex::new(TokenBucket::new(capacity, period_secs))),
         }
     }
@@ -209,10 +215,19 @@ impl NhentaiClient {
                 })?;
             }
 
-            let response = make_request().send().await.map_err(ApiError::Network)?;
+            let response = make_request().send().await.map_err(|error| {
+                if crate::network::proxy_auth_required(&error) {
+                    ApiError::ProxyAuth
+                } else {
+                    ApiError::Network(error.without_url())
+                }
+            })?;
             let status = response.status();
             if status.is_success() {
                 return Ok(response);
+            }
+            if status == reqwest::StatusCode::PROXY_AUTHENTICATION_REQUIRED {
+                return Err(ApiError::ProxyAuth);
             }
 
             let retry_after = response
@@ -314,11 +329,12 @@ impl MangaApi for NhentaiClient {
     fn validate_key(&self, key: &SecretString) -> ValidateKeyFuture {
         // Копируем данные во фьючерс, чтобы он был 'static (trait-объект
         // `dyn Future + Send` требует 'static по умолчанию).
-        let http = self.http.clone();
+        let http = self.network.api();
         let base_url = self.base_url.clone();
         let limiter = Arc::clone(&self.limiter);
         let key = key.clone();
         async_compat::Compat::new(Box::pin(async move {
+            let http = http?;
             let url = format!("{}user", base_url);
             // Ключ раскрывается только здесь — в момент построения заголовка (§6).
             // `HeaderValue::set_sensitive(true)` — значение не попадёт в логи
@@ -337,10 +353,11 @@ impl MangaApi for NhentaiClient {
     }
 
     fn list_galleries(&self, page: u32, per_page: Option<u32>) -> GalleryListFuture {
-        let http = self.http.clone();
+        let http = self.network.api();
         let base_url = self.base_url.clone();
         let limiter = Arc::clone(&self.limiter);
         async_compat::Compat::new(Box::pin(async move {
+            let http = http?;
             // Каталог: `page` (1-based) + `per_page` (до 100, §2.2).
             let mut query = vec![("page".to_string(), page.to_string())];
             if let Some(per_page) = per_page {
@@ -353,12 +370,13 @@ impl MangaApi for NhentaiClient {
     }
 
     fn search(&self, query: &str, page: u32, sort: Option<&str>) -> GalleryListFuture {
-        let http = self.http.clone();
+        let http = self.network.api();
         let base_url = self.base_url.clone();
         let limiter = Arc::clone(&self.limiter);
         let query = query.to_string();
         let sort = sort.map(str::to_string);
         async_compat::Compat::new(Box::pin(async move {
+            let http = http?;
             // Поиск: `query` + `page` + `sort` (этап 7b); эндпоинт всегда
             // отдаёт 25 на страницу, `per_page` не отправляется (§2.2).
             let mut params = vec![
@@ -375,10 +393,11 @@ impl MangaApi for NhentaiClient {
     }
 
     fn gallery(&self, id: u64) -> GalleryFuture {
-        let http = self.http.clone();
+        let http = self.network.api();
         let base_url = self.base_url.clone();
         let limiter = Arc::clone(&self.limiter);
         async_compat::Compat::new(Box::pin(async move {
+            let http = http?;
             // Детали: страницы входят в объект галереи (§2.2).
             let url = format!("{}galleries/{id}", base_url);
             let response = Self::send(&limiter, move || http.get(&url)).await?;
@@ -387,10 +406,11 @@ impl MangaApi for NhentaiClient {
     }
 
     fn popular(&self) -> GalleryListFuture {
-        let http = self.http.clone();
+        let http = self.network.api();
         let base_url = self.base_url.clone();
         let limiter = Arc::clone(&self.limiter);
         async_compat::Compat::new(Box::pin(async move {
+            let http = http?;
             // эндпоинт может вернуть конверт или «голый» массив — лояльный
             // десериализатор [`Pagination`] принимает обе формы (§2.2).
             let url = format!("{}galleries/popular", base_url);
@@ -400,10 +420,11 @@ impl MangaApi for NhentaiClient {
     }
 
     fn random(&self) -> RandomGalleryFuture {
-        let http = self.http.clone();
+        let http = self.network.api();
         let base_url = self.base_url.clone();
         let limiter = Arc::clone(&self.limiter);
         async_compat::Compat::new(Box::pin(async move {
+            let http = http?;
             let url = format!("{}galleries/random", base_url);
             let response = Self::send(&limiter, move || http.get(&url)).await?;
             Self::json(response).await
@@ -411,13 +432,14 @@ impl MangaApi for NhentaiClient {
     }
 
     fn list_tags(&self, tag_type: TagType, page: u32, per_page: Option<u32>) -> TagListFuture {
-        let http = self.http.clone();
+        let http = self.network.api();
         let base_url = self.base_url.clone();
         let limiter = Arc::clone(&self.limiter);
         // Тип тега — часть URL-пути (`GET /tags/{type}`), значения фиксированы
         // ([`TagType::as_str`]) — пользовательского ввода в пути нет.
         let tag_type = tag_type.as_str().to_string();
         async_compat::Compat::new(Box::pin(async move {
+            let http = http?;
             // `page` (1-based) + `per_page`; серверное значение по умолчанию —
             // 120 (этап 7a). Публичный read-эндпоинт: авторизация не нужна.
             let mut query = vec![("page".to_string(), page.to_string())];
@@ -431,22 +453,24 @@ impl MangaApi for NhentaiClient {
     }
 
     fn tags_by_ids(&self, ids: &[u64]) -> crate::api::TagsByIdFuture {
-        let http = self.http.clone();
+        let http = self.network.api();
         let limiter = self.limiter.clone();
         let url = format!("{}tags/ids", self.base_url);
         let ids = ids.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
         async_compat::Compat::new(Box::pin(async move {
+            let http = http?;
             let response = Self::send(&limiter, || http.get(&url).query(&[("ids", &ids)])).await?;
             Self::json(response).await
         }))
     }
 
     fn search_tags(&self, tag_type: TagType, query: &str) -> TagListFuture {
-        let http = self.http.clone();
+        let http = self.network.api();
         let url = format!("{}tags/search", self.base_url);
         let limiter = self.limiter.clone();
         let body = serde_json::json!({"type":tag_type.as_str(),"query":query.trim().to_lowercase(),"limit":50});
         async_compat::Compat::new(Box::pin(async move {
+            let http = http?;
             let response = Self::send(&limiter, || http.post(&url).json(&body)).await?;
             let result: Vec<crate::api::Tag> = Self::json(response).await?;
             Ok(crate::api::Pagination {
@@ -465,11 +489,12 @@ impl MangaApi for NhentaiClient {
         per_page: Option<u32>,
         sort: Option<&str>,
     ) -> GalleryListFuture {
-        let http = self.http.clone();
+        let http = self.network.api();
         let base_url = self.base_url.clone();
         let limiter = Arc::clone(&self.limiter);
         let sort = sort.map(str::to_string);
         async_compat::Compat::new(Box::pin(async move {
+            let http = http?;
             // `GET /galleries/tagged`: `tag_id` (числовой) + `page` + `per_page`
             // (до 100) + `sort` (этап 7b: из пресета фильтров). Публичный
             // read-эндпоинт: авторизация не нужна.
