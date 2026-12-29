@@ -81,7 +81,7 @@ JPEG, PNG, GIF and WebP are explicitly enabled in `image`. GPUI adds its own for
 Jiff 1.x resolves the system time zone and its offset at publication or comment time. Named zones use `tzdata` on Linux and `tzdb-bundle-platform` on Windows. Tests cover fixed offsets and five named zones.
 See the [comparison with Jiff and instructions for reproducing it](AUDIT-1.8.1.md#оценка-замены-chrono) (Russian).
 
-Check the target platform and `build.rs` when reviewing dependencies. The Windows build uses `embed-resource` to compile application resources, even though `cargo machete --with-metadata` flags it as unused. Both Linux editions of 1.8.1 use `zbus` 5.19.1 and 6.9.0 for D-Bus. The 4.4.0 entry in `Cargo.lock` comes from the inactive `secret-service` dependency. See the [review results](AUDIT-1.8.1.md#d-bus-и-выход-из-настроек) (Russian).
+Check the target platform and `build.rs` when reviewing dependencies. The Windows build uses `embed-resource` to compile application resources, even though `cargo machete --with-metadata` flags it as unused. Both Linux editions of 1.8.1 use `zbus` 5.19.2 and 6.10.0 and `zvariant` 5.15.2. The `zbus` 4.4.0 entry in `Cargo.lock` comes from the inactive `secret-service` dependency. When updating, check the [active graphs and preliminary RustSec advisories](AUDIT-1.8.1.md#финальная-проверка-linux) (Russian).
 
 Environment variables:
 
