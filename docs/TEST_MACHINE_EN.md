@@ -8,6 +8,7 @@ This document records the test environments and historical results from
 December 26–27, 2026. The development log records later results for
 [1.7.0](PROGRESS_EN.md#version-170--local-web-access-2026-12-28) and
 [1.8.0](PROGRESS_EN.md#version-180--gallery-links-and-system-tray-2026-12-29).
+See the [1.8.1 audit](AUDIT-1.8.1.md#финальная-проверка-linux) for current test environments and build results (Russian).
 
 ## Summary
 

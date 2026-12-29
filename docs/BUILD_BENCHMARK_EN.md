@@ -3,6 +3,7 @@
 > English translation of [BUILD_BENCHMARK.md](BUILD_BENCHMARK.md). This document is AI-assisted and may contain errors.
 
 Measurements were taken on Linux on December 26, 2026.
+See the [1.8.1 audit](AUDIT-1.8.1.md#финальная-проверка-linux) for current test environments and build results (Russian).
 
 ## Debug build (`dev`)
 

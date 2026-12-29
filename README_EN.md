@@ -66,7 +66,7 @@ Both scripts ask which edition to install before asking for a format. Press Ente
 
 ## 🚀 Project status
 
-The source version is **1.8.1 in development**. See the [changelog](CHANGELOG_EN.md), [review plan](docs/PLAN_EN.md), [audit results](docs/AUDIT-1.8.1.md#финальная-проверка-linux) (Russian) and [releases page](https://github.com/nh-rust/nh-rs/releases) for published packages.
+**1.8.1 is being prepared for release.** Read the [release notes](docs/RELEASE-1.8.1_EN.md), [changelog](CHANGELOG_EN.md), [review plan](docs/PLAN_EN.md) and [audit results](docs/AUDIT-1.8.1.md#финальная-проверка-linux) (Russian). The installers use the [latest published release](https://github.com/nh-rust/nh-rs/releases/latest).
 
 See the [reading guide](docs/USER_GUIDE_EN.md#-reading) for image size limits.
 
@@ -127,7 +127,7 @@ cargo run
 
 Use `cargo check` for a quick check without linking the application. Debug-build settings are described in the [development guide](docs/DEVELOPMENT_EN.md#build-and-run).
 
-Development environment variables are `NH_RS_MOCK_API=1` for network-free test data, `NH_RS_API_BASE_URL` for the API base URL, and `NH_RS_IMAGE_HOSTS` and `NH_RS_PREVIEW_HOSTS` for comma-separated lists of page and thumbnail mirrors.
+For development, `NH_RS_API_BASE_URL` sets the API endpoint. `NH_RS_MOCK_API=1` replaces API calls with test data. For offline testing, point both `NH_RS_IMAGE_HOSTS` and `NH_RS_PREVIEW_HOSTS` at a local image server and [isolate the test profile](docs/DEVELOPMENT_EN.md#tests).
 
 System dependencies and detailed checks are listed in [docs/DEVELOPMENT_EN.md](docs/DEVELOPMENT_EN.md).
 

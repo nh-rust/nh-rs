@@ -2,7 +2,7 @@
 
 [Русская версия](PROGRESS.md)
 
-**Current source version:** 1.8.1 (in development)
+**Current source version:** 1.8.1 (release preparation)
 **Updated:** 2026-12-30
 
 | Stage | Name                                     | Status | Tag                               | Date       |
@@ -34,6 +34,8 @@
 Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 ### Version 1.8.1 — security review and optimization (2026-12-29)
+
+- **Release preparation.** [Release notes](RELEASE-1.8.1_EN.md), installation examples and AppStream metadata are ready for review. The development entry is dated December 30. Set the actual release date and rebuild both editions from the approved revision as described in the [publication checklist](../BUILD_EN.md#publishing-on-github).
 
 - **2026-12-30, [Linux review complete](AUDIT-1.8.1.md#финальная-проверка-linux) (Russian).** Applied the four Windows commits through `eb4c0ed` by fast-forward. With user approval, `5811c33` updated `zbus` to 5.19.2 and 6.10.0 and `zvariant` to 5.15.2. The Windows GNU and MSVC graphs are unchanged. All four full `deny` runs passed. `cargo audit` exited 1 only for inactive `zbus 4.4.0`. Nine maintenance warnings remain, six in active Linux graphs.
 - **Native Linux.** Both editions passed formatting, check, Clippy, rustdoc, dev and release builds and three full test runs each (198 / 205). The GUI restored the sidebar thumbnail, resumed on page 2 and reopened the offline copy with the image server stopped and cache set aside. D-Bus tray checks passed. The audit is complete. Release, tagging and merging into `main` remain separate decisions.
