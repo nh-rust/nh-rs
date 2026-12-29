@@ -102,6 +102,19 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
 cargo tree -d        # there must be no duplicate gpui versions
 ```
 
+### Dependency licenses
+
+[deny.toml](../deny.toml) lists accepted SPDX expressions. With the Cargo cache and advisory database populated, run these checks with `cargo-deny` 0.22.3:
+
+```bash
+cargo deny --frozen check
+cargo deny --frozen --features local-web check
+```
+
+Use `--locked` in place of `--frozen` to refresh data. The main checks cover all targets, including build and test dependencies. Adding `--target` limits the graph and may flag unused exceptions for other targets.
+
+When upgrading, review package manifests and license files. An `OR` expression requires one permitted option; `AND` requires all parts. MPL and CDLA permissions apply to exact versions. Before distribution, separately check required notices, license texts and source availability. [Rationale and checks](AUDIT-1.8.1.md#проверка-лицензий) (Russian).
+
 ## Tests
 
 For experiments with local settings on Linux, set isolated `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME` and `XDG_STATE_HOME` before starting Cargo. Give each source copy a separate `--target-dir`: copies with the same package name and version can reuse another copy's test executable. For UI checks, use a separate `HOME` and test `settings.toml` with `secret_backend = "session"`, and disable access to the user's D-Bus session. `NH_RS_MOCK_API` does not isolate settings or the system credential store.

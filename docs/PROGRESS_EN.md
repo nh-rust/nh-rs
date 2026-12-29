@@ -56,7 +56,7 @@ Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 - Linux baseline: formatting, regular check, Clippy, tests (183 / 190), rustdoc, dev and release builds passed for both editions. Release sizes: 47.69 / 49.25 MiB.
 - [Step 2 results](AUDIT-1.8.1.md#итоговые-проверки-этапа-2) (Russian): the same Linux checks passed with 192 / 199 tests. Release sizes: 47.92 / 49.48 MiB, up 0.48% for both editions.
 - Windows GNU: dev cross-checks and Clippy passed for both editions. Missing D3D11 shaders blocked release checks. Native Windows was not tested.
-- License policy for `cargo deny check` is still pending approval. No release published.
+- [License policy](AUDIT-1.8.1.md#проверка-лицензий): full `cargo deny` passed for both editions (829 / 841 packages) and six target graphs. Distribution notices, license texts and source availability need separate verification. No release published.
 
 ### Version 1.8.0 — gallery links and system tray (2026-12-29)
 
