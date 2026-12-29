@@ -33,6 +33,13 @@
 
 Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
+### Version 1.8.1 — security review and optimization (2026-12-29)
+
+- [Baseline and report in Russian](AUDIT-1.8.1.md) for `c3f6954`. Steps 0–1 recorded; fixes and optimizations await approval.
+- Linux: formatting, regular check, Clippy, tests (183 / 190), rustdoc, dev and release builds passed for both editions. Release sizes: 47.69 / 49.25 MiB.
+- Windows GNU: dev cross-checks and Clippy passed for both editions. Missing D3D11 shaders blocked release checks. Native Windows was not tested.
+- `cargo audit` and `cargo deny check` reported a `zbus` advisory, unmaintained dependencies and missing license approvals. No release published.
+
 ### Version 1.8.0 — gallery links and system tray (2026-12-29)
 
 - Added gallery link actions, optional system tray and login startup, temporary cache clearing, sign-out confirmation, update checks and tray control for `local-web`.
