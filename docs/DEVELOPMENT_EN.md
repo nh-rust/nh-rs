@@ -226,7 +226,7 @@ Tray menu icons use the same `resvg` 0.49 as GPUI. The SVG outlines in `src/desk
 
 The complete [Flatpak](../BUILD_EN.md#flatpak) and [WiX MSI](../BUILD_EN.md#msi) examples are in [BUILD_EN.md](../BUILD_EN.md).
 
-The release profile is set in `Cargo.toml` (`lto = "thin"`, `codegen-units = 1`, `strip = true`). Run all commands from the repository root.
+The release profile is set in `Cargo.toml` (`lto = "fat"`, `opt-level = 3`, `codegen-units = 1`, `strip = true`). Full LTO reduces executable size at the cost of longer final compilation. Run all commands from the repository root.
 
 ### Common release step
 

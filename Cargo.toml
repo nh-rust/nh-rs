@@ -40,10 +40,10 @@ opt-level = 2
 [profile.dev.package.fast_image_resize]
 opt-level = 3
 
-# Релиз-профиль (§10 `AGENTS.md`): тонкий LTO, один codegen-unit,
-# отладочные символы урезаются (strip) — меньше бинарник и артефакты.
+# Полный LTO уменьшает размер обеих сборок. Замеры: docs/AUDIT-1.8.1.md, §5.
 [profile.release]
-lto = "thin"
+lto = "fat"
+opt-level = 3
 codegen-units = 1
 strip = true
 

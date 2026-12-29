@@ -15,6 +15,7 @@ All notable project changes are documented here. The format is based on [Keep a 
 - The cache releases its image references immediately on eviction and clearing.
 - The reader releases distant pages and cancels obsolete loads when navigating or closing.
 - Debug builds decode and resize pages faster.
+- Release builds use full LTO to reduce executable size.
 
 ## [1.8.0] - 2026-12-29
 

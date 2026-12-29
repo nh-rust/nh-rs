@@ -4,7 +4,7 @@
 
 > English translation of [BUILD.md](BUILD.md). This document is AI-assisted and may contain errors.
 
-Instructions for **nh-rs 1.8.0**, x86-64. Build the Linux version on Linux and the Windows version on Windows 10/11 x64. If you only need an executable, use the Linux or Windows section.
+Instructions for **nh-rs**, x86-64. Example filenames use release 1.8.0. Scripts read the version from `Cargo.toml`. Build on [Linux](#linux) or [Windows 10/11 x64](#windows). For personal use, see [Building for a specific CPU](#building-for-a-specific-cpu).
 
 | Platform | Format | Additional requirements | Result |
 | --- | --- | --- | --- |
@@ -334,6 +334,33 @@ $Log
 ```
 
 Code `0` means success, `3010` means success with reboot required and `1602` means cancellation. For `1603`, find the first `Return value 3` in the log and inspect the message immediately before it.
+
+## Building for a specific CPU
+
+In 1.8.1 the default release profile uses `lto = "fat"` and `opt-level = 3`. For use on the build machine only, `-C target-cpu=native` also enables instructions supported by its processor. Speed gains depend on the workload. This executable can crash on another CPU or in a VM with different CPU features. Do not distribute it.
+
+Install the dependencies for your OS. From the project root, use a shell without custom `RUSTFLAGS` or `CARGO_ENCODED_RUSTFLAGS`. The flag applies only to this build. The separate `target/native` directory keeps standard artifacts and `dist/` intact.
+
+**Linux (Bash):**
+
+```bash
+RUSTFLAGS='-C target-cpu=native' cargo build --release --locked --target-dir target/native
+```
+
+**Windows (x64 Developer PowerShell with MSVC and Windows SDK):**
+
+```powershell
+$previous = $env:RUSTFLAGS
+try {
+    $env:RUSTFLAGS = '-C target-cpu=native'
+    cargo build --release --locked --target-dir target/native
+    if ($LASTEXITCODE -ne 0) { throw 'Cargo build failed' }
+} finally {
+    $env:RUSTFLAGS = $previous
+}
+```
+
+Output: `target/native/release/nh-rs` on Linux or `target\native\release\nh-rs.exe` on Windows. Append `--features local-web` to the `cargo build` command for the web edition. Both editions use the same filename, so save the first separately if needed. Use your platform's standard script for portable builds.
 
 ## Result checks
 

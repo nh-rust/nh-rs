@@ -107,6 +107,8 @@ See the [reading guide](docs/USER_GUIDE_EN.md#-reading) for image size limits.
 
 See [BUILD_EN.md](BUILD_EN.md) for dependencies, step-by-step build instructions and package formats for each operating system.
 
+[Building for a specific CPU](BUILD_EN.md#building-for-a-specific-cpu) describes optional optimization for personal use.
+
 The scripts save all selected artifacts in `dist/` with the version in their names:
 
 - Linux: `bash packaging/build-linux.sh bin zip deb appimage flatpak`

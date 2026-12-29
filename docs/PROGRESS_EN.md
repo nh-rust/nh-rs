@@ -35,9 +35,10 @@ Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 ### Version 1.8.1 — security review and optimization (2026-12-29)
 
+- 🟡 After step 5: switched both editions to `fat / 3`. Added [personal build instructions](../BUILD_EN.md#building-for-a-specific-cpu). Linux fmt, check, Clippy, 198 / 205 tests, rustdoc and dev passed. Windows GNU check and Clippy passed. Release and DEB verification with full LTO is in progress.
 - [Step 5](AUDIT-1.8.1.md#5-сборка-и-проверка-приложения) (Russian): optimized eight crates in dev/test. Time to create a `RenderImage` fell by 42–68% across five synthetic pages. Linux: 198 / 205 tests, both release builds, mock UI workflows, HTTP on an isolated network, installation and removal of both DEBs on Debian 13. Windows GNU: dev check and Clippy. Native Windows and Windows release builds remain untested.
 - The user chose to wait for upstream font library updates. The `skrifa` prototype patches remain outside the project.
-- Review steps 0–5 are complete. Release builds retain `thin / 3`. The separate `fat / 3` experiment produced 8.1% smaller Linux executables. Version 1.8.1 remains in development without a release tag.
+- Review steps 0–5 are complete. The `thin / 3` and `fat / 3` comparison in `ce468bb` found 8.1% smaller Linux executables with full LTO. Version 1.8.1 remains in development without a release tag.
 - [Step 4](AUDIT-1.8.1.md#4-профилирование-ридера) (Russian): measurements and code changes complete. Opening the reader reads TOML once instead of twice. Linux: 198 / 205 tests, release sizes 50,524,176 / 52,165,184 bytes. Windows GNU: dev check and Clippy. Native Windows untested. Kept `reqwest` 0.12.28.
 - **Incident:** an auxiliary profiling test overwrote the local `settings.toml`. No backup was found; previous settings have not been restored. The test was removed and checks were repeated in isolated directories.
 - Cache: the FIFO owns pixels and enforces both limits, while Moka holds weak references. Clearing released all 64 test images. Linux: 196 / 203 tests and both release builds; Windows GNU: dev check and Clippy.

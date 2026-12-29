@@ -479,6 +479,9 @@ The stage is split into substages, each with its own commit and tag (§12).
 - [x] 3b. [Evaluate a `reqwest` upgrade separately](AUDIT-1.8.1.md#отдельное-предложение-по-reqwest) (Russian): TLS, root certificates, proxies and duplicates. Keep the current version pending approval.
 - [x] 4. [Measure loading, decoding, resizing, scrolling, reader and Moka memory, UI thread work and request cancellation](AUDIT-1.8.1.md#4-профилирование-ридера) (Russian). Repeat measurements after changes and retain only verified improvements.
 - [x] 5. [Compare dev and release profiles, linking and caching](AUDIT-1.8.1.md#5-сборка-и-проверка-приложения) (Russian). Measure page processing and check application workflows, `local-web` and both DEB packages.
+- [ ] 5a. Switch both editions to `fat / 3`, retest Linux builds and packages, document optional `target-cpu=native`.
+- [ ] 5b. Review dependency licenses and add `deny.toml`.
+- [ ] 5c. Prepare separate instructions and a script for the native Windows review.
 
 ### Separate task — migrate from Chrono to Jiff
 
