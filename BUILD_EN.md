@@ -372,7 +372,7 @@ Output: `target/native/release/nh-rs` on Linux or `target\native\release\nh-rs.e
 
 ## Publishing on GitHub
 
-After release approval, set the release date in both changelogs and change the 1.8.1 entry in [AppStream](assets/io.github.skadi_project.nh_rs.metainfo.xml) from development to stable with the same date. Update both README badges and status sections. The changelogs are embedded in the app, so rebuild both editions from the final revision. The [audit hashes](docs/AUDIT-1.8.1.md#файлы-release) identify the tested binaries only.
+The [changelog](CHANGELOG_EN.md#181---2026-12-30) and [AppStream metadata](assets/io.github.skadi_project.nh_rs.metainfo.xml) date the stable 1.8.1 release to December 30, 2026. Build both editions from the same revision with the updated changelogs embedded in the app. The [audit hashes](docs/AUDIT-1.8.1.md#файлы-release) identify the tested binaries only.
 
 1. Check the [license and notice requirements](docs/AUDIT-1.8.1.md#проверка-лицензий) and rerun the dependency checks. Verify package versions, embedded notes in both languages and the portable marker `nh-rs-portable.txt` in each ZIP.
 2. Use tag `v1.8.1` for the approved revision. Use the [English](docs/RELEASE-1.8.1_EN.md) and [Russian](docs/RELEASE-1.8.1.md) release notes. When copying the text to GitHub Releases, omit the relative language links. Upload both editions as separate assets using the filenames above. In-app updates require exact ZIP, AppImage and standalone BIN/EXE names and the corresponding `size` and `digest` (`sha256:…`) fields from the GitHub Releases API.

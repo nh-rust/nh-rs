@@ -1,5 +1,7 @@
 # nh-rs 1.8.1
 
+December 30, 2026
+
 [Русская версия](RELEASE-1.8.1.md)
 
 The reader now releases memory as you turn pages. When you sign out from Settings, the app checks that it has removed your saved key.

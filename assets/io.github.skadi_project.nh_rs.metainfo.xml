@@ -25,7 +25,7 @@
     <content_attribute id="sex-themes">intense</content_attribute>
   </content_rating>
   <releases>
-    <release version="1.8.1" type="development" date="2026-12-30">
+    <release version="1.8.1" type="stable" date="2026-12-30">
       <description>
         <p>Signing out from Settings waits for key removal and offers a retry. The reader limits image sizes and cancels page downloads that are no longer needed. Linux builds include D-Bus reliability fixes.</p>
         <p xml:lang="ru">При выходе из аккаунта через настройки приложение ждёт удаления ключа и позволяет повторить попытку. Ридер проверяет размеры изображений и отменяет ненужные загрузки страниц. На Linux исправлена обработка сообщений D-Bus.</p>

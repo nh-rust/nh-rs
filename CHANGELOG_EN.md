@@ -6,7 +6,7 @@
 
 All notable project changes are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
-## [1.8.1] - Unreleased
+## [1.8.1] - 2026-12-30
 
 - On Linux, updated zbus and zvariant to prevent malformed D-Bus messages from interrupting the connection or consuming excessive memory.
 - Logging out from settings now waits for key removal and offers a retry if it fails.

@@ -2,7 +2,7 @@
 
 [Русская версия](PROGRESS.md)
 
-**Current source version:** 1.8.1 (release preparation)
+**Current source version:** 1.8.1 (stable)
 **Updated:** 2026-12-30
 
 | Stage | Name                                     | Status | Tag                               | Date       |
@@ -35,10 +35,10 @@ Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 ### Version 1.8.1 — security review and optimization (2026-12-29)
 
-- **Release preparation.** [Release notes](RELEASE-1.8.1_EN.md), installation examples and AppStream metadata are ready for review. The development entry is dated December 30. Set the actual release date and rebuild both editions from the approved revision as described in the [publication checklist](../BUILD_EN.md#publishing-on-github).
+- **December 30, 2026.** The stable 1.8.1 release date is recorded in both changelogs and AppStream. The maintainer will build the packages. [Release notes](RELEASE-1.8.1_EN.md) · [Publication checklist](../BUILD_EN.md#publishing-on-github)
 
 - **2026-12-30, [Linux review complete](AUDIT-1.8.1.md#финальная-проверка-linux) (Russian).** Applied the four Windows commits through `eb4c0ed` by fast-forward. With user approval, `5811c33` updated `zbus` to 5.19.2 and 6.10.0 and `zvariant` to 5.15.2. The Windows GNU and MSVC graphs are unchanged. All four full `deny` runs passed. `cargo audit` exited 1 only for inactive `zbus 4.4.0`. Nine maintenance warnings remain, six in active Linux graphs.
-- **Native Linux.** Both editions passed formatting, check, Clippy, rustdoc, dev and release builds and three full test runs each (198 / 205). The GUI restored the sidebar thumbnail, resumed on page 2 and reopened the offline copy with the image server stopped and cache set aside. D-Bus tray checks passed. The audit is complete. Release, tagging and merging into `main` remain separate decisions.
+- **Native Linux.** Both editions passed formatting, check, Clippy, rustdoc, dev and release builds and three full test runs each (198 / 205). The GUI restored the sidebar thumbnail, resumed on page 2 and reopened the offline copy with the image server stopped and cache set aside. D-Bus tray checks passed. The audit is complete. Publication requires separate approval.
 
 - **2026-12-30:** rebuilt both MSVC release executables at `cdcbafb` (35,822,592 / 37,552,640 bytes). Verified hashes, shaders and icons. Checked sign-in, catalog, resume on page 2, return to details and quit from the tray in both dev and release builds.
 
@@ -48,7 +48,7 @@ Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 - [`fat / 3` verification](AUDIT-1.8.1.md#проверки-после-перехода-на-полный-lto): Linux fmt, check, Clippy, 198 / 205 tests, rustdoc, dev, release, isolated HTTP, mock UI and both DEB install and removal checks passed. Release executables shrank by 8.14 / 8.13%, DEBs by 2.97 / 3.07%. Verified the [personal CPU build](../BUILD_EN.md#building-for-a-specific-cpu) on Linux. Windows GNU check and Clippy passed.
 - [Step 5](AUDIT-1.8.1.md#5-сборка-и-проверка-приложения) (Russian): optimized eight crates in dev/test. Time to create a `RenderImage` fell by 42–68% across five synthetic pages. Linux: 198 / 205 tests, both release builds, mock UI workflows, HTTP on an isolated network, installation and removal of both DEBs on Debian 13. Windows GNU: dev check and Clippy. Native Windows and Windows release builds remain untested.
 - The user chose to wait for upstream font library updates. The `skrifa` prototype patches remain outside the project.
-- Review steps 0–5 are complete. The `thin / 3` and `fat / 3` comparison in `ce468bb` found 8.1% smaller Linux executables with full LTO. Version 1.8.1 remains in development without a release tag.
+- Review steps 0–5 are complete. The `thin / 3` and `fat / 3` comparison in `ce468bb` found 8.1% smaller Linux executables with full LTO.
 - [Step 4](AUDIT-1.8.1.md#4-профилирование-ридера) (Russian): measurements and code changes complete. Opening the reader reads TOML once instead of twice. Linux: 198 / 205 tests, release sizes 50,524,176 / 52,165,184 bytes. Windows GNU: dev check and Clippy. Native Windows untested. Kept `reqwest` 0.12.28.
 - **Incident:** an auxiliary profiling test overwrote the local `settings.toml`. No backup was found; previous settings have not been restored. The test was removed and checks were repeated in isolated directories.
 - Cache: the FIFO owns pixels and enforces both limits, while Moka holds weak references. Clearing released all 64 test images. Linux: 196 / 203 tests and both release builds; Windows GNU: dev check and Clippy.
@@ -66,7 +66,7 @@ Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 - Linux baseline: formatting, regular check, Clippy, tests (183 / 190), rustdoc, dev and release builds passed for both editions. Release sizes: 47.69 / 49.25 MiB.
 - [Step 2 results](AUDIT-1.8.1.md#итоговые-проверки-этапа-2) (Russian): the same Linux checks passed with 192 / 199 tests. Release sizes: 47.92 / 49.48 MiB, up 0.48% for both editions.
 - Windows GNU: dev cross-checks and Clippy passed for both editions. Missing D3D11 shaders blocked release checks. Native Windows was not tested.
-- [License policy](AUDIT-1.8.1.md#проверка-лицензий): full `cargo deny` passed for both editions (829 / 841 packages) and six target graphs. Distribution notices, license texts and source availability need separate verification. No release published.
+- [License policy](AUDIT-1.8.1.md#проверка-лицензий): full `cargo deny` passed for both editions (829 / 841 packages) and six target graphs. Distribution notices, license texts and source availability need separate verification.
 
 ### Version 1.8.0 — gallery links and system tray (2026-12-29)
 
