@@ -353,6 +353,7 @@ impl Network {
         Self(Arc::new(RwLock::new(Connection::build(settings, None))))
     }
 
+    #[cfg(test)]
     pub(crate) fn for_tests(timeout: Duration) -> Self {
         let settings = ProxySettings {
             mode: ProxyMode::Direct,

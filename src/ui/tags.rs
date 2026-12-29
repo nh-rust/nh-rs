@@ -265,11 +265,6 @@ impl TagsView {
         std::mem::take(&mut self.tag_selected)
     }
 
-    /// Запрошен ли возврат (AppView: показать Library).
-    pub fn back_requested(&self) -> bool {
-        self.back
-    }
-
     /// Забирает запрос возврата.
     pub fn take_back(&mut self) -> bool {
         std::mem::take(&mut self.back)

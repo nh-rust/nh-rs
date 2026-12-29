@@ -33,7 +33,7 @@
 | `tags_by_ids(ids)`                             | `GET /tags/ids`          | `Tag[]`                           |
 | `gallery(id)`                                  | `GET /galleries/{id}`    | `Gallery`                        |
 | `popular()`                                    | `GET /galleries/popular` | `Pagination<GalleryListItem>`    |
-| `random()`                                     | `GET /galleries/random`  | `RandomGallery` (только `id`)    |
+| `random()` (только тесты)                      | `GET /galleries/random`  | `RandomGallery` (только `id`)    |
 
 Выбор реализации — при старте приложения (`src/main.rs`):
 `NH_RS_MOCK_API=1` (или `true`) → `MockMangaApi`, иначе `NhentaiClient`.
@@ -74,7 +74,7 @@
 | Список тегов   | `GET /tags/{type}`       | `type` ∈ artist, category, character, group, language, parody, tag; `page`, `per_page` (до 120) | `Pagination<Tag>` |
 | Детали тайтла  | `GET /galleries/{id}`    | `id`                                                    | `Gallery`                          |
 | Популярные     | `GET /galleries/popular` | —                                                       | массив элементов списка            |
-| Случайная      | `GET /galleries/random`  | —                                                       | `{"id": N}`                        |
+| Случайная (тесты) | `GET /galleries/random`  | —                                                    | `{"id": N}`                        |
 | Проверка ключа | `GET /user`      | —                                                       | Достаточно успешного HTTP-статуса   |
 
 Особенности по записанным ответам API:

@@ -13,13 +13,6 @@ use std::marker::PhantomData;
 use serde::de::{MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 
-/// Ответ `GET /user` (проверка ключа, §2.1).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Profile {
-    /// Имя пользователя.
-    pub username: String,
-}
-
 /// Состояние галереи в избранном аккаунта.
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct Favorite {
@@ -399,6 +392,7 @@ pub struct PageInfo {
 }
 
 /// Ответ `GET /galleries/random`: ID случайной галереи.
+#[cfg(test)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RandomGallery {
     /// Числовой ID случайной галереи.

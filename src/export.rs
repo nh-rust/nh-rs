@@ -34,7 +34,8 @@ const FORBIDDEN_CHARS: &[char] = &['/', '\\', ':', '*', '?', '"', '<', '>', '|']
 /// Ошибка экспорта CBZ.
 #[derive(Debug, thiserror::Error)]
 pub enum ExportError {
-    /// Каталог загрузок недоступен (`ProjectDirs::download_dir`).
+    /// Проверка сообщения старого экспорта без выбора папки.
+    #[cfg(test)]
     #[error("каталог загрузок недоступен")]
     NoDownloadDir,
     /// Не удалось создать или записать файл.
@@ -52,6 +53,7 @@ impl ExportError {
     /// Сообщение для пользователя (без технических деталей, §15 `AGENTS.md`).
     pub fn user_message_key(&self) -> &'static str {
         match self {
+            #[cfg(test)]
             Self::NoDownloadDir => "Каталог загрузок недоступен",
             Self::Io(_) | Self::Zip(_) | Self::Closed => "Не удалось сохранить архив",
         }

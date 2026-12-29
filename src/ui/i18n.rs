@@ -435,9 +435,6 @@ fn english(text: &str) -> Option<&'static str> {
         "Повторить скачивание" => "Retry download",
         "Забыл пароль" => "Forgot password",
         "Повторите парольную фразу" => "Repeat the passphrase",
-        "Парольная фраза слишком короткая." => {
-            "The passphrase is too short."
-        }
         "Парольные фразы не совпадают" => "Passphrases do not match",
         "Защита файла целиком зависит от стойкости вашего пароля. Восстановить фразу нельзя." => {
             "The file's protection depends entirely on the strength of your password. The passphrase cannot be recovered."

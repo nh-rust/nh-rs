@@ -11,7 +11,7 @@
 //!   Запись атомарная: временный файл → `rename`.
 
 use std::collections::{HashMap, VecDeque};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -78,11 +78,13 @@ impl MemoryCache {
     }
 
     /// Лимит кэша в байтах.
+    #[cfg(test)]
     pub fn limit(&self) -> u64 {
         self.limit
     }
 
     /// Суммарный размер записей в байтах.
+    #[cfg(test)]
     pub fn cached_bytes(&self) -> u64 {
         self.bytes.load(Ordering::Relaxed)
     }
@@ -92,6 +94,7 @@ impl MemoryCache {
     /// Считаем по собственному учёту (`sizes`), а не по
     /// `moka::entry_count()`: счётчик moka обновляется фоновой задачей
     /// (eventual), сразу после `insert` может показывать устаревшее.
+    #[cfg(test)]
     pub fn len(&self) -> u64 {
         self.sizes
             .lock()
@@ -100,6 +103,7 @@ impl MemoryCache {
     }
 
     /// Пуст ли кэш.
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
@@ -174,11 +178,6 @@ impl DiskCache {
     pub fn new(dir: PathBuf) -> std::io::Result<Self> {
         std::fs::create_dir_all(&dir)?;
         Ok(Self { dir })
-    }
-
-    /// Каталог кэша.
-    pub fn dir(&self) -> &Path {
-        &self.dir
     }
 
     /// Путь файла кэша для URL: `<dir>/<sha256-hex(url)>`.

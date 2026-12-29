@@ -23,7 +23,7 @@ All methods return futures wrapped in `async_compat::Compat`, so they can run on
 | `tags_by_ids(ids)` | `GET /tags/ids` | `Tag[]` |
 | `gallery(id)` | `GET /galleries/{id}` | `Gallery` |
 | `popular()` | `GET /galleries/popular` | `Pagination<GalleryListItem>` |
-| `random()` | `GET /galleries/random` | `RandomGallery`, containing only `id` |
+| `random()` (tests only) | `GET /galleries/random` | `RandomGallery`, containing only `id` |
 
 The implementation is selected when the application starts (`src/main.rs`): `NH_RS_MOCK_API=1` or `true` selects `MockMangaApi`; otherwise `NhentaiClient` is used.
 
@@ -59,7 +59,7 @@ Publishing a comment with `POST /galleries/{id}/comments` requires a User Token,
 | Tag list | `GET /tags/{type}` | `type` ∈ artist, category, character, group, language, parody, tag; `page`, `per_page` (up to 120) | `Pagination<Tag>` |
 | Gallery details | `GET /galleries/{id}` | `id` | `Gallery` |
 | Popular | `GET /galleries/popular` | — | List-item array |
-| Random | `GET /galleries/random` | — | `{"id": N}` |
+| Random (tests only) | `GET /galleries/random` | — | `{"id": N}` |
 | Key validation | `GET /user` | — | Any successful HTTP status is sufficient |
 
 Recorded API-response details:

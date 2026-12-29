@@ -285,6 +285,7 @@ impl GalleryDelegate {
             .collect()
     }
 
+    #[cfg(test)]
     fn remember_tags(&mut self, tags: Vec<Tag>) {
         self.tags.remember(&[], tags);
     }
@@ -307,11 +308,6 @@ impl GalleryDelegate {
     /// Активен ли пресет фильтров (этап 7b): язык или исключения заданы.
     pub fn filters_active(&self) -> bool {
         self.filters.is_active()
-    }
-
-    /// Текущий пресет фильтров (этап 7b).
-    pub fn filters(&self) -> &Filters {
-        &self.filters
     }
 
     /// Планирует следующий запрос с учётом режима (тег), пользовательского
@@ -365,6 +361,7 @@ impl GalleryDelegate {
     }
 
     /// Галерея строки текущего списка (`row` — индекс видимой строки).
+    #[cfg(test)]
     pub fn gallery_at(&self, row: usize) -> Option<&GalleryListItem> {
         self.items.get(row)
     }

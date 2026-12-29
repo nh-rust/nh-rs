@@ -126,7 +126,7 @@ src/
     mock.rs          ✅ MockMangaApi: тестовые данные всех методов трейта
     client.rs        ✅ NhentaiClient: reqwest + rustls, token bucket, все эндпоинты
     models.rs        ✅ Gallery, GalleryListItem, GalleryTitle, Tag, TagType, PageInfo,
-                     Pagination (конверт или массив), PublicProfile, RandomGallery
+                     Pagination (конверт или массив), PublicProfile, RandomGallery (тесты)
     error.rs         ✅ ApiError: ошибки сети, подключения, авторизации и ответа;
                      user_message() для UI
   images/
@@ -261,7 +261,7 @@ flowchart TD
 Ленивая валидация ключа: каталог, детали, теги и подписки могут передать
 `AppView` флаг `key_rejected` после 401/403. `AppView` удаляет ключ
 согласно бэкенду (в фоне) и возвращает пользователя на Onboarding с
-уведомлением. В мок-режиме поведение инжектируется через
+уведомлением. В тестах поведение воспроизводится через
 `MockMangaApi::set_unauthorized`.
 
 При старте `ui::theme::init_components` выбирает шрифты из списка GPUI

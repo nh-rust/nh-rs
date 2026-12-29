@@ -42,7 +42,6 @@
 //! Library → Settings. Состояние экранов — entities; переходы через
 //! `cx.observe` + `entity.update` (раздел 7).
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
-#![allow(dead_code)] // Этапы 3–10: код добавляется наперёд и подключается по этапам.
 
 use std::sync::Arc;
 

@@ -225,7 +225,7 @@ impl ReaderView {
             id: self.gallery.id,
             title: self.gallery.display_title().to_owned(),
             num_pages: self.gallery.num_pages.max(self.gallery.pages.len() as u32),
-            last_page: self.current_page,
+            last_page: self.current_page(),
             thumbnail: self.gallery.preview_path().map(str::to_owned),
             artists: self.gallery.artists(),
             tags: Some(self.gallery.tags.clone()),
@@ -250,11 +250,6 @@ impl ReaderView {
                 })
                 .ok();
             });
-    }
-
-    /// Режим чтения (этап 8b) — для тестов и диагностики.
-    pub fn mode(&self) -> ReaderMode {
-        self.mode
     }
 
     /// Предыдущая страница (постраничный режим, этап 8b).

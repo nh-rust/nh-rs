@@ -40,9 +40,11 @@ Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 - Logout from settings confirms success only after key removal. A GPUI test covers retry on failure and duplicate requests.
 - Separate limits for response bodies and page decoding were selected using 223 image headers and 9 API responses. See [measurements and limitations](AUDIT-1.8.1.md#объёмы-данных-и-выбор-лимитов) (Russian).
 - In an isolated project `jiff 1.1.1` matched `chrono 0.4.45` in 110 formatting comparisons. Jiff has a narrower date range. No migration was made.
+- Removed the crate-wide `dead_code` exemption, unused methods and duplicate logic. Test helpers are isolated. `cargo machete --with-metadata` flagged `embed-resource`, which is required by `build.rs:8` on Windows.
 - Linux baseline: formatting, regular check, Clippy, tests (183 / 190), rustdoc, dev and release builds passed for both editions. Release sizes: 47.69 / 49.25 MiB.
+- [Step 2 results](AUDIT-1.8.1.md#итоговые-проверки-этапа-2) (Russian): the same Linux checks passed with 192 / 199 tests. Release sizes: 47.92 / 49.48 MiB, up 0.48% for both editions. Manual scenarios and package checks remain scheduled for the final review.
 - Windows GNU: dev cross-checks and Clippy passed for both editions. Missing D3D11 shaders blocked release checks. Native Windows was not tested.
-- `cargo audit` and `cargo deny check` reported a `zbus` advisory, unmaintained dependencies and missing license approvals. No release published.
+- License policy for `cargo deny check` is still pending approval. No release published.
 
 ### Version 1.8.0 — gallery links and system tray (2026-12-29)
 

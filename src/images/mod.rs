@@ -146,6 +146,7 @@ impl ImageLoader {
 
     /// Конструктор для тестов и разработки: зеркала, лимит памяти и каталог
     /// дискового кэша задаются явно (`None` — дисковый кэш выключен).
+    #[cfg(test)]
     pub fn for_tests(
         hosts: Vec<String>,
         memory_limit_bytes: u64,
@@ -194,12 +195,8 @@ impl ImageLoader {
         Ok(())
     }
 
-    /// Лимит кэша в памяти (байты) — для diagnostics/тестов.
-    pub fn memory_limit(&self) -> u64 {
-        self.memory.limit()
-    }
-
     /// Суммарный размер кэша в памяти (байты).
+    #[cfg(test)]
     pub fn cached_bytes(&self) -> u64 {
         self.memory.cached_bytes()
     }

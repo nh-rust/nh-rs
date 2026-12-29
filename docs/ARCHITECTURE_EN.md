@@ -58,7 +58,7 @@ src/
     mock.rs            ✅ MockMangaApi: test data for every trait method
     client.rs          ✅ NhentaiClient: reqwest + rustls, token bucket and endpoints
     models.rs          ✅ Gallery, GalleryListItem, GalleryTitle, Tag, TagType, PageInfo,
-                         Pagination (envelope or array), PublicProfile, RandomGallery
+                         Pagination (envelope or array), PublicProfile, RandomGallery (tests)
     error.rs           ✅ ApiError: network, connection, authorization and response errors;
                          user_message() for UI
   images/

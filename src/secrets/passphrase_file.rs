@@ -171,11 +171,6 @@ impl PassphraseFileSession {
         PassphraseFileStore::validate_passphrase(&passphrase)?;
         Ok(Self { store, passphrase })
     }
-
-    /// Путь к файлу ключа.
-    pub fn path(&self) -> &Path {
-        self.store.path()
-    }
 }
 
 impl SecretStore for PassphraseFileSession {

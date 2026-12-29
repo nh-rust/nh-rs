@@ -19,7 +19,7 @@ use std::sync::Arc;
 use secrecy::SecretString;
 
 pub use error::ApiError;
-pub use models::{Gallery, GalleryListItem, Pagination, RandomGallery, Tag, TagType};
+pub use models::{Gallery, GalleryListItem, Pagination, Tag, TagType};
 
 /// Фьючерс проверки ключа для исполнителя GPUI (§7 `AGENTS.md`).
 pub type ValidateKeyFuture =
@@ -35,8 +35,10 @@ pub type GalleryFuture =
     async_compat::Compat<Pin<Box<dyn Future<Output = Result<Gallery, ApiError>> + Send>>>;
 
 /// Фьючерс случайной галереи.
-pub type RandomGalleryFuture =
-    async_compat::Compat<Pin<Box<dyn Future<Output = Result<RandomGallery, ApiError>> + Send>>>;
+#[cfg(test)]
+pub type RandomGalleryFuture = async_compat::Compat<
+    Pin<Box<dyn Future<Output = Result<models::RandomGallery, ApiError>> + Send>>,
+>;
 
 /// Список тегов без пагинации, полученный по идентификаторам.
 pub type TagsByIdFuture =
@@ -109,7 +111,8 @@ pub trait MangaApi: Send + Sync {
     /// Популярные галереи: `GET /galleries/popular`.
     fn popular(&self) -> GalleryListFuture;
 
-    /// Случайная галереи: `GET /galleries/random` (только ID).
+    /// Проверка контракта `GET /galleries/random` (только ID).
+    #[cfg(test)]
     fn random(&self) -> RandomGalleryFuture;
 
     /// Список тегов типа: `GET /tags/{type}` с `page` (1-based) и `per_page`.
@@ -155,11 +158,6 @@ impl AuthenticatedClient {
         Self { key }
     }
 
-    /// Значение ключа (вызывать только при построении запроса).
-    pub fn key(&self) -> &SecretString {
-        &self.key
-    }
-
     /// Значение заголовка `Authorization` (§2.1: `Key <key>`).
     pub fn auth_header_value(&self) -> String {
         use secrecy::ExposeSecret;
@@ -169,7 +167,9 @@ impl AuthenticatedClient {
 
 #[cfg(test)]
 mod tests {
-    use super::models::{Gallery, GalleryListItem, GalleryTitle, PageInfo, Pagination, Profile};
+    use super::models::{
+        Gallery, GalleryListItem, GalleryTitle, PageInfo, Pagination, PublicProfile,
+    };
     use super::*;
     use secrecy::SecretString;
 
@@ -185,8 +185,13 @@ mod tests {
     fn key_not_in_model_debug() {
         let rendered = format!(
             "{:?} {:?} {:?} {:?}",
-            Profile {
-                username: "tester".into()
+            PublicProfile {
+                id: 1,
+                username: "tester".into(),
+                slug: "tester".into(),
+                avatar_url: String::new(),
+                about: String::new(),
+                favorite_tags: String::new(),
             },
             Gallery {
                 id: 1,

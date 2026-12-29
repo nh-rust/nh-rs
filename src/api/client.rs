@@ -29,8 +29,8 @@ use serde::de::DeserializeOwned;
 use super::error::ApiError;
 use super::models::TagType;
 use super::{
-    AuthenticatedClient, GalleryFuture, GalleryListFuture, MangaApi, RandomGalleryFuture,
-    TagListFuture, ValidateKeyFuture,
+    AuthenticatedClient, GalleryFuture, GalleryListFuture, MangaApi, TagListFuture,
+    ValidateKeyFuture,
 };
 
 /// Базовый URL API по умолчанию (§2.1).
@@ -157,12 +157,14 @@ impl NhentaiClient {
         )
     }
 
-    /// Создаёт клиент с указанным базовым URL (тесты, dev-сборки).
+    /// Создаёт клиент с указанным базовым URL для тестов.
+    #[cfg(test)]
     pub fn with_base_url(base_url: &str) -> Self {
         Self::with_rate_limit(base_url, DEFAULT_RATE_CAPACITY, DEFAULT_RATE_PERIOD_SECS)
     }
 
     /// Создаёт клиент с базовым URL и таймаутом запросов (тесты, §11).
+    #[cfg(test)]
     pub fn with_base_url_and_timeout(base_url: &str, timeout: std::time::Duration) -> Self {
         Self::build(
             base_url.to_owned(),
@@ -173,6 +175,7 @@ impl NhentaiClient {
     }
 
     /// Создаёт клиент с настраиваемым rate limit (тесты бакета).
+    #[cfg(test)]
     pub fn with_rate_limit(base_url: &str, capacity: f64, period_secs: f64) -> Self {
         Self::build(
             base_url.to_owned(),
@@ -431,7 +434,8 @@ impl MangaApi for NhentaiClient {
         }))
     }
 
-    fn random(&self) -> RandomGalleryFuture {
+    #[cfg(test)]
+    fn random(&self) -> super::RandomGalleryFuture {
         let http = self.network.api();
         let base_url = self.base_url.clone();
         let limiter = Arc::clone(&self.limiter);

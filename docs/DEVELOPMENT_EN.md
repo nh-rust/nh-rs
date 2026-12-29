@@ -77,6 +77,8 @@ JPEG, PNG, GIF and WebP are explicitly enabled in `image`. GPUI adds its own for
 For publication times, `chrono` with the `clock` feature determines the system time-zone offset on the publication date. Tests use fixed offsets so results do not depend on the computer’s settings.
 See the [comparison with Jiff and instructions for reproducing it](AUDIT-1.8.1.md#оценка-замены-chrono) (Russian).
 
+Check the target platform and `build.rs` when reviewing dependencies. The Windows build uses `embed-resource` to compile application resources, even though `cargo machete --with-metadata` flags it as unused. Both Linux editions of 1.8.1 use `zbus` 5.19.1 and 6.9.0 for D-Bus. The 4.4.0 entry in `Cargo.lock` comes from the inactive `secret-service` dependency. See the [review results](AUDIT-1.8.1.md#d-bus-и-выход-из-настроек) (Russian).
+
 Environment variables:
 
 - `NH_RS_MOCK_API=1` or `true` — use `MockMangaApi` and test data without a network;

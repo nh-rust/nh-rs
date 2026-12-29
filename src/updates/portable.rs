@@ -96,21 +96,21 @@ impl Format {
 
 pub(super) fn has_local_web_asset(version: &Version, assets: &[Asset]) -> bool {
     let name = format!("{}-{version}", BuildVariant::LocalWeb.artifact_prefix());
-    #[cfg(target_os = "linux")]
-    let compatible = [
-        format!("{name}{}", Format::Standalone.suffix()),
-        format!("{name}-linux-x86_64.zip"),
-        format!("{name}-x86_64.AppImage"),
-        format!("{name}-x86_64.flatpak"),
-        format!("nh-rs-local-web_{version}-1_amd64.deb"),
-    ];
-    #[cfg(windows)]
-    let compatible = [
-        format!("{name}{}", Format::Standalone.suffix()),
-        format!("{name}-windows-x64.zip"),
-        format!("{name}-setup-x64.exe"),
-        format!("{name}-x64.msi"),
-    ];
+    let mut compatible = vec![format!("{name}{}", Format::Standalone.suffix())];
+    if cfg!(windows) {
+        compatible.extend([
+            format!("{name}{}", Format::WindowsZip.suffix()),
+            format!("{name}-setup-x64.exe"),
+            format!("{name}-x64.msi"),
+        ]);
+    } else {
+        compatible.extend([
+            format!("{name}{}", Format::LinuxZip.suffix()),
+            format!("{name}{}", Format::AppImage.suffix()),
+            format!("{name}-x86_64.flatpak"),
+            format!("nh-rs-local-web_{version}-1_amd64.deb"),
+        ]);
+    }
     cfg!(target_arch = "x86_64") && assets.iter().any(|asset| compatible.contains(&asset.name))
 }
 
@@ -444,6 +444,25 @@ mod tests {
 
     fn asset(format: Format, bytes: &[u8]) -> Asset {
         variant_asset(BuildVariant::Minimum, format, bytes)
+    }
+
+    #[test]
+    fn local_web_assets_match_platform_and_exact_version() {
+        let version = Version::new(2, 0, 0);
+        for (format, supported) in [
+            (Format::LinuxZip, cfg!(target_os = "linux")),
+            (Format::AppImage, cfg!(target_os = "linux")),
+            (Format::WindowsZip, cfg!(windows)),
+            (Format::Standalone, true),
+        ] {
+            let assets = [variant_asset(BuildVariant::LocalWeb, format, ELF)];
+            assert_eq!(
+                has_local_web_asset(&version, &assets),
+                supported && cfg!(target_arch = "x86_64")
+            );
+            assert!(!has_local_web_asset(&Version::new(2, 0, 1), &assets));
+            assert!(!has_local_web_asset(&version, &[asset(format, ELF)]));
+        }
     }
 
     fn plan(target: &Path, format: Format, asset: Asset) -> Option<InstallPlan> {

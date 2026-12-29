@@ -208,6 +208,7 @@ pub fn import_bookmarks_in(dir: &Path, incoming: Vec<BookmarkEntry>) -> std::io:
 ///
 /// Возвращает новое состояние («в избранном» или «убрана»). Повторное
 /// добавление уже существующей галереи обновляет название и число страниц.
+#[cfg(test)]
 pub fn toggle_bookmark_in(
     dir: &Path,
     id: u64,
@@ -355,6 +356,7 @@ pub fn load_history_in(dir: &Path) -> Vec<HistoryEntry> {
 /// (или создаётся новой), список обрезается до [`HISTORY_LIMIT`].
 ///
 /// Возвращает записанную запись (для тестов и diagnostics).
+#[cfg(test)]
 pub fn record_reading_in(
     dir: &Path,
     id: u64,
@@ -404,6 +406,7 @@ pub fn save_history_in(dir: &Path, entries: &[HistoryEntry]) -> std::io::Result<
 }
 
 /// Последняя посещённая страница галереи в `dir`, если история есть.
+#[cfg(test)]
 pub fn last_page_for_in(dir: &Path, id: u64) -> Option<usize> {
     load_history_in(dir)
         .iter()

@@ -10,13 +10,9 @@ use secrecy::{ExposeSecret, SecretString};
 
 use super::error::ApiError;
 use super::models::{
-    Gallery, GalleryListItem, GalleryTitle, ImageInfo, PageInfo, Pagination, RandomGallery, Tag,
-    TagType,
+    Gallery, GalleryListItem, GalleryTitle, ImageInfo, PageInfo, Pagination, Tag, TagType,
 };
-use super::{
-    GalleryFuture, GalleryListFuture, MangaApi, RandomGalleryFuture, TagListFuture,
-    ValidateKeyFuture,
-};
+use super::{GalleryFuture, GalleryListFuture, MangaApi, TagListFuture, ValidateKeyFuture};
 
 /// Ключ, который принимает mock (тестовый, не настоящий).
 pub const MOCK_API_KEY: &str = "mock-api-key";
@@ -35,9 +31,8 @@ pub const MOCK_TAG_ID_BASE: u64 = 1001;
 /// Mock-клиент API с настраиваемым поведением проверки ключа.
 #[derive(Default)]
 pub struct MockMangaApi {
-    /// Сохранённые ключи (для проверки «ключ найден после сохранения»).
-    saved_keys: Mutex<Vec<String>>,
     /// Счётчик `random()`: детерминированное циклическое ID (тесты).
+    #[cfg(test)]
     random_ix: Arc<Mutex<u64>>,
     /// Инъекция «ключ не принят»: контент-эндпоинты возвращают
     /// [`ApiError::Unauthorized`] — ленивая валидация ключа (этап 6, §6).
@@ -51,24 +46,6 @@ impl MockMangaApi {
         Self::default()
     }
 
-    /// Сколько ключей сохранено (для тестов).
-    pub fn saved_keys_count(&self) -> usize {
-        self.saved_keys.lock().expect("saved_keys poisoned").len()
-    }
-
-    /// Ключ был сохранён (тест «ключ не теряется»).
-    pub fn has_saved_key(&self) -> bool {
-        self.saved_keys_count() > 0
-    }
-
-    /// Сохраняет ключ во «внутреннее хранилище» mock-клиента.
-    pub fn save_key(&self, key: &SecretString) {
-        self.saved_keys
-            .lock()
-            .expect("saved_keys poisoned")
-            .push(key.expose_secret().to_string());
-    }
-
     /// Включает/выключает инъекцию «ключ не принят сервисом» (401/403):
     /// контент-эндпоинты ([`MangaApi::list_galleries`], [`MangaApi::search`],
     /// [`MangaApi::gallery`], [`MangaApi::list_tags`],
@@ -77,6 +54,7 @@ impl MockMangaApi {
     ///
     /// Для тестов ленивой валидации ключа (этап 6): экраны фиксируют
     /// `Unauthorized` и возвращают пользователя на Onboarding.
+    #[cfg(test)]
     pub fn set_unauthorized(&self, value: bool) {
         *self.unauthorized.lock().expect("unauthorized poisoned") = value;
     }
@@ -174,15 +152,7 @@ impl MangaApi for MockMangaApi {
             if *unauthorized.lock().expect("unauthorized poisoned") {
                 return Err(ApiError::Unauthorized("mock: ключ не принят".into()));
             }
-            let all = mock_galleries();
-            let start = page.saturating_sub(1) as usize * per_page;
-            let result: Vec<_> = all.into_iter().skip(start).take(per_page).collect();
-            Ok(Pagination {
-                result,
-                num_pages: Some(MOCK_GALLERY_COUNT.div_ceil(per_page as u64) as u32),
-                per_page: Some(per_page as u32),
-                total: Some(MOCK_GALLERY_COUNT),
-            })
+            Ok(paginate(mock_galleries(), page, per_page))
         }))
     }
 
@@ -253,20 +223,7 @@ impl MangaApi for MockMangaApi {
                 .filter(|item| item.display_title().to_lowercase().contains(&needle))
                 .filter(|item| !item.tag_ids.iter().any(|id| excluded_tag_ids.contains(id)))
                 .collect();
-            let total = matched.len() as u64;
-            let num_pages = if total == 0 {
-                1
-            } else {
-                total.div_ceil(per_page as u64) as u32
-            };
-            let start = page.saturating_sub(1) as usize * per_page;
-            let result: Vec<_> = matched.into_iter().skip(start).take(per_page).collect();
-            Ok(Pagination {
-                result,
-                num_pages: Some(num_pages),
-                per_page: Some(per_page as u32),
-                total: Some(total),
-            })
+            Ok(paginate(matched, page, per_page))
         }))
     }
 
@@ -294,7 +251,8 @@ impl MangaApi for MockMangaApi {
         }))
     }
 
-    fn random(&self) -> RandomGalleryFuture {
+    #[cfg(test)]
+    fn random(&self) -> super::RandomGalleryFuture {
         let random_ix = Arc::clone(&self.random_ix);
         async_compat::Compat::new(Box::pin(async move {
             let mut ix = random_ix.lock().expect("random_ix poisoned");
@@ -303,7 +261,7 @@ impl MangaApi for MockMangaApi {
             } else {
                 *ix + 1
             };
-            Ok(RandomGallery { id: *ix })
+            Ok(super::models::RandomGallery { id: *ix })
         }))
     }
 
@@ -314,15 +272,7 @@ impl MangaApi for MockMangaApi {
             if *unauthorized.lock().expect("unauthorized poisoned") {
                 return Err(ApiError::Unauthorized("mock: ключ не принят".into()));
             }
-            let all = mock_tags(tag_type);
-            let start = page.saturating_sub(1) as usize * per_page;
-            let result: Vec<_> = all.into_iter().skip(start).take(per_page).collect();
-            Ok(Pagination {
-                result,
-                num_pages: Some(MOCK_TAG_COUNT.div_ceil(per_page as u64) as u32),
-                per_page: Some(per_page as u32),
-                total: Some(MOCK_TAG_COUNT),
-            })
+            Ok(paginate(mock_tags(tag_type), page, per_page))
         }))
     }
 
@@ -367,21 +317,19 @@ impl MangaApi for MockMangaApi {
                 .into_iter()
                 .filter(|item| item.tag_ids.contains(&tag_id))
                 .collect();
-            let total = matched.len() as u64;
-            let num_pages = if total == 0 {
-                1
-            } else {
-                total.div_ceil(per_page as u64) as u32
-            };
-            let start = page.saturating_sub(1) as usize * per_page;
-            let result: Vec<_> = matched.into_iter().skip(start).take(per_page).collect();
-            Ok(Pagination {
-                result,
-                num_pages: Some(num_pages),
-                per_page: Some(per_page as u32),
-                total: Some(total),
-            })
+            Ok(paginate(matched, page, per_page))
         }))
+    }
+}
+
+fn paginate<T>(items: Vec<T>, page: u32, per_page: usize) -> Pagination<T> {
+    let total = items.len();
+    let start = page.saturating_sub(1) as usize * per_page;
+    Pagination {
+        result: items.into_iter().skip(start).take(per_page).collect(),
+        num_pages: Some(total.div_ceil(per_page).max(1) as u32),
+        per_page: Some(per_page as u32),
+        total: Some(total as u64),
     }
 }
 
@@ -393,15 +341,6 @@ fn mock_profile(id: u64) -> super::models::PublicProfile {
         avatar_url: String::new(),
         about: "A sample profile.".into(),
         favorite_tags: "demo".into(),
-    }
-}
-
-/// Синхронная проверка ключа (тесты UI-логики без GPUI-исполнителя).
-pub fn validate_key_sync(_api: &MockMangaApi, key: &SecretString) -> Result<bool, ApiError> {
-    if key.expose_secret() == MOCK_API_KEY {
-        Ok(true)
-    } else {
-        Ok(false)
     }
 }
 

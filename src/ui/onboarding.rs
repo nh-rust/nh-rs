@@ -48,10 +48,13 @@ pub enum OnboardingOutcome {
     /// Хранилище недоступно — показать выбор хранилища (§6.2).
     StorageUnavailable,
     /// Парольная фраза слишком короткая (§6.2: минимум 8 символов).
+    #[cfg(target_os = "linux")]
     PassphraseInvalid,
     /// Парольные фразы не совпадают (§6.2: ввод дважды).
+    #[cfg(target_os = "linux")]
     PassphraseMismatch,
     /// Файл `api-key.age` удалён кнопкой «Забыл пароль» (§6.2).
+    #[cfg(target_os = "linux")]
     FileDeleted,
 }
 
@@ -316,14 +319,7 @@ impl OnboardingView {
                     })
                     .ok();
                 }
-                Err(SecretsError::StorageUnavailable) => {
-                    this.update(cx, |view, cx| {
-                        view.busy = false;
-                        view.outcome = Some(OnboardingOutcome::StorageUnavailable);
-                        cx.notify();
-                    })
-                    .ok();
-                }
+                #[cfg(target_os = "linux")]
                 Err(SecretsError::PassphraseTooShort) => {
                     this.update(cx, |view, cx| {
                         view.busy = false;
@@ -494,23 +490,20 @@ impl Render for OnboardingView {
                     tr("Системное хранилище недоступно. Выберите вариант хранения."),
                     palette.error,
                 ),
+                #[cfg(target_os = "linux")]
                 OnboardingOutcome::PassphraseInvalid => {
-                    // Минимальная длина фразы — только Linux (§6.2): вне Linux
-                    // модуль passphrase_file не компилируется, а исход
-                    // PassphraseInvalid невозможен (поля фразы там нет).
-                    #[cfg(target_os = "linux")]
                     let text = tr_format!(
                         "Парольная фраза слишком короткая (минимум {} символов).",
                         "The passphrase is too short (at least {} characters required).",
                         secrets::passphrase_file::MIN_PASSPHRASE_LEN
                     );
-                    #[cfg(not(target_os = "linux"))]
-                    let text = tr("Парольная фраза слишком короткая.");
                     (text, palette.error)
                 }
+                #[cfg(target_os = "linux")]
                 OnboardingOutcome::PassphraseMismatch => {
                     (tr("Парольные фразы не совпадают"), palette.error)
                 }
+                #[cfg(target_os = "linux")]
                 OnboardingOutcome::FileDeleted => (
                     tr("Файл ключа удалён. Введите API-ключ заново."),
                     palette.text_secondary,

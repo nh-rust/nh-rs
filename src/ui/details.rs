@@ -142,14 +142,6 @@ impl DetailsView {
         }
     }
 
-    /// Прогресс текущего экспорта для верхней строки приложения.
-    pub(crate) fn download_progress(&self) -> Option<(usize, usize)> {
-        self.export
-            .as_ref()
-            .filter(|progress| progress.running)
-            .map(|progress| (progress.done, progress.total))
-    }
-
     /// Создаёт экран и запускает загрузку деталей галереи с указанным ID.
     ///
     /// `loader` — общий загрузчик изображений приложения (AppView создаёт
