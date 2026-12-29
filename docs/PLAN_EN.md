@@ -482,7 +482,12 @@ The stage is split into substages, each with its own commit and tag (§12).
 - [x] 5a. Switch both editions to `fat / 3`, [retest Linux builds and packages](AUDIT-1.8.1.md#проверки-после-перехода-на-полный-lto), document optional `target-cpu=native`.
 - [x] 5b. [Review dependency licenses](AUDIT-1.8.1.md#проверка-лицензий) and add `deny.toml`.
 - [x] 5c. Prepare [instructions](AUDIT-WINDOWS-1.8.1.md) and a [script](../packaging/windows/audit-1.8.1.ps1) for the native Windows review.
-- [ ] 5d. Verify both MSVC builds, UI and packages on Windows. Record results and remaining limitations.
+- [ ] 5d. Complete the [native Windows review](AUDIT-1.8.1.md#нативная-проверка-windows) (Russian).
+  - [x] Check both MSVC builds, investigate rustdoc errors and profile-dependent sidebar tests, verify logs, executables and dependency graphs.
+  - [x] Exercise the mock desktop UI, D3D11, tray, reader, history and CBZ export in both editions.
+  - [ ] Check Credential Manager from an empty store, storage failure, autostart and system proxy on a separate test system.
+  - [ ] Exercise `local-web` with QR pairing and a browser on an isolated private network.
+  - [ ] Verify ZIP, NSIS, MSI and the install lifecycle in a disposable VM. Retest Linux after the changes and review the new D-Bus entries in RustSec.
 
 ### Separate task — migrate from Chrono to Jiff
 
@@ -490,4 +495,4 @@ The stage is split into substages, each with its own commit and tag (§12).
 - [x] Migrate publication and comment times to Jiff 1.x. Preserve Unix seconds, `%Y-%m-%d %H:%M:%S (UTC%:z)` and reading history.
 - [x] Bring the [compatibility cases](check-publication-time.rs) into application tests: five time zones, RU/EN, DST transitions, fractional offsets, epoch boundaries, 2038, 2100, year 10000 and `i64` extremes. Check both edge cases and the system zone on Linux.
 - [x] Remove `chrono`, review both dependency trees and advisories, run checks and compare release sizes. Update documentation and release notes.
-- [ ] Check the system zone on native Windows when available.
+- [x] Check the native Windows system zone: both executables showed the expected Gallery 7 time in Russian and English (`UTC+04:00`).

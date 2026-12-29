@@ -3,7 +3,7 @@
 [Русская версия](PROGRESS.md)
 
 **Current source version:** 1.8.1 (in development)
-**Updated:** 2026-12-29
+**Updated:** 2026-12-30
 
 | Stage | Name                                     | Status | Tag                               | Date       |
 | ----- | ---------------------------------------- | ------ | --------------------------------- | ---------- |
@@ -29,13 +29,17 @@
 | 1.6.0 | Trending, galleries, reader, and proxies | ✅      | `v1.6.0`                          | 2026-12-28 |
 | 1.7.0 | Local web access                         | ✅      | `v1.7.0`                          | 2026-12-28 |
 | 1.8.0 | Gallery links and system tray            | ✅      | `v1.8.0`                          | 2026-12-29 |
-| 1.8.1 | Security review and optimization         | 🟡      | —                                 | 2026-12-29 |
+| 1.8.1 | Security review and optimization         | ⛔      | —                                 | 2026-12-30 |
 
 Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 ### Version 1.8.1 — security review and optimization (2026-12-29)
 
-- [Native Windows instructions and script](AUDIT-WINDOWS-1.8.1.md) prepared. Tested the script with stub commands in PowerShell 7.4.19 on Linux. Windows PowerShell 5.1, MSVC, D3D11 and manual Windows checks remain pending.
+- **2026-12-30:** rebuilt both MSVC release executables at `cdcbafb` (35,822,592 / 37,552,640 bytes). Verified hashes, shaders and icons. Checked sign-in, catalog, resume on page 2, return to details and quit from the tray in both dev and release builds.
+
+- **5d, [native Windows](AUDIT-1.8.1.md#нативная-проверка-windows) (Russian).** Checked both `5cb5c12` MSVC release builds, shaders, icons, D3D11, mock sign-in, catalog, search, tags, favorites, bookmarks, reader, history, CBZ, RU/EN timestamps, scaling, themes and tray. Fixed rustdoc links in `4120c1b` and isolated sidebar tests from the user profile in `cdcbafb`. Formatting, check, Clippy, rustdoc, dev, `tree -d` and four test runs per edition passed (188 / 195). One earlier abnormal test process exit remains unexplained.
+- **Dependencies:** all four full `cargo deny` checks passed. `cargo audit` returned 1 for inactive `zbus 4.4.0`, with nine maintenance warnings. Retest Linux after the fixes and review the preliminary RustSec entries for `zbus` and `zvariant` before release.
+- **Blockers:** Credential Manager signed in before any test input. No isolated LAN or accessible disposable VM. The credential lifecycle and storage failure, autostart, system proxy, `local-web` network workflow, ZIP, NSIS and MSI remain unverified. A [fresh profile and separate test system](AUDIT-WINDOWS-1.8.1.md) are required. Review remains open; no tag or publication.
 - [`fat / 3` verification](AUDIT-1.8.1.md#проверки-после-перехода-на-полный-lto): Linux fmt, check, Clippy, 198 / 205 tests, rustdoc, dev, release, isolated HTTP, mock UI and both DEB install and removal checks passed. Release executables shrank by 8.14 / 8.13%, DEBs by 2.97 / 3.07%. Verified the [personal CPU build](../BUILD_EN.md#building-for-a-specific-cpu) on Linux. Windows GNU check and Clippy passed.
 - [Step 5](AUDIT-1.8.1.md#5-сборка-и-проверка-приложения) (Russian): optimized eight crates in dev/test. Time to create a `RenderImage` fell by 42–68% across five synthetic pages. Linux: 198 / 205 tests, both release builds, mock UI workflows, HTTP on an isolated network, installation and removal of both DEBs on Debian 13. Windows GNU: dev check and Clippy. Native Windows and Windows release builds remain untested.
 - The user chose to wait for upstream font library updates. The `skrifa` prototype patches remain outside the project.
