@@ -193,10 +193,11 @@ Tray menu icons use the same `resvg` 0.49 as GPUI. The SVG outlines in `src/desk
 
 - The virtualized page list uses native `gpui::list`, not `gpui-component::List`: `ListState::new(count, ListAlignment::Top, overdraw)` and a renderer `(ix, &mut Window, &mut App) -> AnyElement`. Scrolling uses `list_state.set_scroll_handler(...)`; `ListScrollEvent.visible_range` supplies visible indexes for preloading.
 - Every list item has a fixed height. The placeholder height is derived from `PageInfo.width/height` multiplied by viewport width (`placeholder_height` in `ui/reader.rs`); the image is `img(Arc<RenderImage>)` in a box of the same height with `ObjectFit::Contain` by default.
-- `ImageLoader` is an `Arc<ImageLoaderHandle>`, one per application in `AppView`, so the cache survives screen recreation. Blocking work runs in `cx.background_executor().spawn(async { ... })`; the result uses `weak.update(cx, ...)`. The download may still finish after the screen is closed, but it does not update a removed entity.
+- `ImageLoaderHandle` is an `Arc<ImageLoader>`, one per application in `AppView`, so the cache survives screen recreation. Blocking work runs in `cx.background_executor().spawn(async { ... })`; the result uses `weak.update(cx, ...)`. Keep tasks in `ReaderView::loading` so releasing the reader cancels pending work. Avoid `detach` for these tasks.
 - `ImageLoader::for_tests(hosts, limit, disk_dir)` avoids mutating the environment; `std::env::set_var` is unsafe in edition 2024 and races parallel tests. Mirror hosts are wiremock server URLs.
 - Use `tokio::sync::Semaphore`. The app requests `sync` and `time`; `local-web` adds `rt`, `net` and `macros`. Tests use `rt-multi-thread` (includes `rt`), `macros`, `net` and `io-util` for socket reads and writes.
-- Moka limits the number of entries, not bytes. The byte limit uses own accounting in `images::cache::MemoryCache` (byte counter plus insertion queue). `moka::entry_count()` is eventual; use own accounting immediately after `insert` in tests.
+- `images::cache::MemoryCache` limits both bytes and entry count in the FIFO. Moka indexes weak references. Check the FIFO and `Weak::upgrade()` immediately after `insert` in tests because `moka::entry_count()` updates asynchronously.
+- `AppView::open_reader` passes a `Settings` snapshot to `ReaderView::new`. Pass settings directly in reader tests. Use explicit temporary file paths for write benchmarks and a separate `--target-dir` for instrumented project copies. Isolate `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_CACHE_HOME` on Linux before starting Cargo and child processes.
 
 **Headless UI tests**
 

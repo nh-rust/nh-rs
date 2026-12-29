@@ -253,11 +253,10 @@ GPUI до 1.0 и ломает API между версиями — крейты �
   плейсхолдера вычисляется из `PageInfo.width/height` × ширина вьюпорта
   (`placeholder_height` в `ui/reader.rs`), картинка — `img(Arc<RenderImage>)`
   внутри бокса той же высоты (`ObjectFit::Contain` по умолчанию).
-- `ImageLoader` — `Arc<ImageLoaderHandle>`, один на приложение (поле `AppView`):
+- `ImageLoaderHandle` — `Arc<ImageLoader>`, один на приложение (поле `AppView`):
   кэш переживает пересоздание экранов. Блокирующая часть —
   `cx.background_executor().spawn(async { ... })` (`Task<T>: Future`, можно
-  `.await`); результат — `weak.update(cx, ...)` (у `WeakEntity` возвращает
-  `Result`; удалённая сущность не обновится, но сама загрузка может завершиться).
+  `.await`); результат — `weak.update(cx, ...)`. `ReaderView::loading` хранит задачи, чтобы освобождение экрана отменяло оставшуюся работу. Не вызывайте `detach` для этих задач.
 - Тесты загрузчика: конструктор `ImageLoader::for_tests(hosts, limit, disk_dir)`
   — без мутации окружения (`std::env::set_var` unsafe в edition 2024 и гонится
   параллельными тестами); зеркала — URL wiremock-серверов.
@@ -265,10 +264,8 @@ GPUI до 1.0 и ломает API между версиями — крейты �
   обычная сборка запрашивает `sync` и `time`. `local-web` добавляет `rt`,
   `net` и `macros`. Тестам нужны `rt-multi-thread` (включает `rt`),
   `macros`, `net` и `io-util` для чтения и записи в сокеты.
-- Мoka ограничивает **число** записей; байтовый лимит — собственный учёт
-  (`images::cache::MemoryCache`: счётчик байт + очередь вставки).
-  `moka::entry_count()` — eventual (обновляется фоном), для проверок сразу
-  после `insert` используйте собственный учёт.
+- `images::cache::MemoryCache` ограничивает байты и число записей в очереди вставки. Moka индексирует слабые ссылки. В тестах сразу после `insert` проверяйте очередь и `Weak::upgrade()`: `moka::entry_count()` обновляется с задержкой.
+- `AppView::open_reader` передаёт `ReaderView::new` снимок `Settings`. В тестах ридера передавайте настройки напрямую. Для замеров с записью используйте временные файлы с явными путями. Копии проекта с дополнительными тестами собирайте с отдельным `--target-dir`. Для запусков на Linux изолируйте `XDG_CONFIG_HOME`, `XDG_DATA_HOME` и `XDG_CACHE_HOME` до запуска Cargo и дочерних процессов.
 
 Паттерны headless UI-тестов (этап 5, фича `test-support` у `gpui` в dev-deps):
 

@@ -477,7 +477,7 @@ The stage is split into substages, each with its own commit and tag (§12).
 - [x] 2d. Check unused code and dependencies on both platforms and evaluate a `chrono` replacement with tests.
 - [x] 3a. Compare duplicate versions and features on Linux and Windows for both editions. Review direct `http` and `async-compat` use, `image` formats and pixel processing. Measure each change.
 - [x] 3b. [Evaluate a `reqwest` upgrade separately](AUDIT-1.8.1.md#отдельное-предложение-по-reqwest) (Russian): TLS, root certificates, proxies and duplicates. Keep the current version pending approval.
-- [ ] 4. Measure loading, decoding, resizing, scrolling, reader and Moka memory, UI thread work and request cancellation. Repeat measurements after changes and retain only verified improvements.
+- [x] 4. [Measure loading, decoding, resizing, scrolling, reader and Moka memory, UI thread work and request cancellation](AUDIT-1.8.1.md#4-профилирование-ридера) (Russian). Repeat measurements after changes and retain only verified improvements.
 - [ ] 5. Profile builds. Require measurable improvements. Verify application workflows and both DEB packages.
 
 ### Separate task — migrate from Chrono to Jiff

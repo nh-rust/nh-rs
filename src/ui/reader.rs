@@ -149,18 +149,18 @@ impl ReaderView {
     /// `loader` — общий загрузчик изображений (AppView создаёт один на
     /// приложение). `start_page` — страница (1-based), с которой открывается
     /// ридер: «Продолжить со стр. N» из истории чтения (этап 8a); `0` и `1` —
-    /// первая страница. `mode` / `rtl` — настройки чтения из `settings.toml`
-    /// (этап 8b; читает [`Settings`] вызывающий).
+    /// первая страница. Режим, RTL и оттенок страниц берутся из одного
+    /// снимка [`Settings`], прочитанного вызывающим кодом.
     /// Предзагрузка первой пачки страниц запускается сразу вокруг стартовой
     /// страницы (в постраничном режиме — текущая ±1).
     pub fn new(
         gallery: Gallery,
         loader: ImageLoaderHandle,
         start_page: usize,
-        mode: ReaderMode,
-        rtl: bool,
+        settings: &Settings,
         cx: &mut Context<Self>,
     ) -> Self {
+        let mode = settings.reader_mode;
         let count = gallery.pages.len();
         let list_state = ListState::new(count, ListAlignment::Top, LIST_OVERDRAW);
         // Индекс стартовой страницы: «Продолжить со стр. N» (этап 8a). За
@@ -175,8 +175,8 @@ impl ReaderView {
             loading: HashMap::new(),
             current_page: start + 1,
             mode,
-            rtl,
-            page_tint_enabled: crate::settings::Settings::load().page_tint_enabled,
+            rtl: settings.reader_rtl,
+            page_tint_enabled: settings.page_tint_enabled,
             reading_focus: false,
             save_notice: None,
         };
@@ -839,12 +839,19 @@ mod tests {
     use crate::api::mock::mock_gallery;
     use crate::api::models::PageInfo;
     use crate::images::ImageLoader;
-    use crate::settings::ThemeSetting;
+    use crate::settings::{Settings, ThemeSetting};
     use crate::ui::theme::{Palette, set_palette};
     use gpui::{
         AppContext, Modifiers, TestAppContext, linear_color_stop, linear_gradient, point, px,
     };
     use std::sync::Arc;
+
+    fn page_settings() -> Settings {
+        Settings {
+            reader_mode: ReaderMode::Page,
+            ..Settings::default()
+        }
+    }
 
     fn page(width: u32, height: u32) -> PageInfo {
         PageInfo {
@@ -930,7 +937,7 @@ mod tests {
         }
 
         let (view, cx) = cx.add_window_view(move |_, cx| {
-            ReaderView::new(gallery, loader, 1, ReaderMode::Page, false, cx)
+            ReaderView::new(gallery, loader, 1, &page_settings(), cx)
         });
         let size = cx.update(|window, _| window.viewport_size());
         let left = point(px(8.), size.height * 0.5);
@@ -968,8 +975,12 @@ mod tests {
                 .unwrap();
         }
         let (view, cx) = cx.add_window_view(move |_, cx| {
-            let mut reader = ReaderView::new(gallery, loader, 1, ReaderMode::Page, false, cx);
-            reader.page_tint_enabled = false;
+            let settings = Settings {
+                page_tint_enabled: false,
+                ..page_settings()
+            };
+            let reader = ReaderView::new(gallery, loader, 1, &settings, cx);
+            assert!(!reader.page_tint_enabled);
             reader
         });
 
@@ -1076,8 +1087,7 @@ mod tests {
                 .seed_disk_cache_for_tests(&page.path, &png_bytes(8, 12))
                 .unwrap();
         }
-        let view =
-            cx.new(|cx| ReaderView::new(gallery, loader.clone(), 1, ReaderMode::Page, false, cx));
+        let view = cx.new(|cx| ReaderView::new(gallery, loader.clone(), 1, &page_settings(), cx));
         drop(view);
         cx.update(|_| {});
         cx.run_until_parked();
@@ -1106,8 +1116,7 @@ mod tests {
                 }
             })
             .collect();
-        let view =
-            cx.new(|cx| ReaderView::new(gallery, loader.clone(), 1, ReaderMode::Page, false, cx));
+        let view = cx.new(|cx| ReaderView::new(gallery, loader.clone(), 1, &page_settings(), cx));
         cx.run_until_parked();
         let first = view.update(cx, |v, cx| {
             let first = Arc::downgrade(&v.pages[&0]);
@@ -1167,14 +1176,7 @@ mod tests {
         }
 
         let (view, cx) = cx.add_window_view(move |_window, cx| {
-            ReaderView::new(
-                gallery.clone(),
-                loader.clone(),
-                1,
-                ReaderMode::Continuous,
-                false,
-                cx,
-            )
+            ReaderView::new(gallery.clone(), loader.clone(), 1, &Settings::default(), cx)
         });
         cx.run_until_parked();
 
@@ -1216,14 +1218,7 @@ mod tests {
         }
 
         let (view, cx) = cx.add_window_view(move |_window, cx| {
-            ReaderView::new(
-                gallery.clone(),
-                loader.clone(),
-                1,
-                ReaderMode::Page,
-                false,
-                cx,
-            )
+            ReaderView::new(gallery.clone(), loader.clone(), 1, &page_settings(), cx)
         });
         cx.run_until_parked();
 
@@ -1292,14 +1287,7 @@ mod tests {
         let gallery = mock_gallery(7);
         let expected = gallery.pages.len();
         let (view, cx) = cx.add_window_view(move |_window, cx| {
-            ReaderView::new(
-                gallery.clone(),
-                loader.clone(),
-                1,
-                ReaderMode::Continuous,
-                false,
-                cx,
-            )
+            ReaderView::new(gallery.clone(), loader.clone(), 1, &Settings::default(), cx)
         });
 
         // Сеть настоящая: ждём завершения с таймаутом (на ошибке тест не

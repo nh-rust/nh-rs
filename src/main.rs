@@ -1133,16 +1133,7 @@ impl AppView {
         let start = start_page.unwrap_or(1);
         // Настройки чтения (этап 8b): режим и RTL переживают перезапуск.
         let settings = Settings::load();
-        let reader = cx.new(|cx| {
-            ReaderView::new(
-                gallery,
-                loader,
-                start,
-                settings.reader_mode,
-                settings.reader_rtl,
-                cx,
-            )
-        });
+        let reader = cx.new(|cx| ReaderView::new(gallery, loader, start, &settings, cx));
         // Номер текущей страницы входит в системный заголовок окна.
         cx.observe(&reader, |_, _, cx| cx.notify()).detach();
         self.reader = Some(reader);

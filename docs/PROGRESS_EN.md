@@ -35,7 +35,8 @@ Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 ### Version 1.8.1 — security review and optimization (2026-12-29)
 
-- 🟡 Step 4: profiling the reader. The user approved the [migration to Jiff](PLAN_EN.md#separate-task--migrate-from-chrono-to-jiff) and keeping `reqwest` 0.12.28.
+- [Step 4](AUDIT-1.8.1.md#4-профилирование-ридера) (Russian): measurements and code changes complete. Opening the reader reads TOML once instead of twice. Linux: 198 / 205 tests, release sizes 50,524,176 / 52,165,184 bytes. Windows GNU: dev check and Clippy. Native Windows untested. Kept `reqwest` 0.12.28. Step 5 has not started.
+- **Incident:** an auxiliary profiling test overwrote the local `settings.toml`. No backup was found; previous settings have not been restored. The test was removed and checks were repeated in isolated directories.
 - Cache: the FIFO owns pixels and enforces both limits, while Moka holds weak references. Clearing released all 64 test images. Linux: 196 / 203 tests and both release builds; Windows GNU: dev check and Clippy.
 - Reader: peak RSS while scrolling through 64 PNGs fell from 308,480 to 94,212 KiB. Rapid page turns sent 2 requests to the local server instead of 64. Linux: 198 / 205 tests, release sizes 50,524,304 / 52,165,312 bytes. Windows GNU: dev check and Clippy.
 - [Proposal for `reqwest`](AUDIT-1.8.1.md#отдельное-предложение-по-reqwest) (Russian): keep 0.12.28. In a separate copy, 0.13.5 passed Linux tests and used different trust roots. Windows checks for the candidate covered dependency trees only.
