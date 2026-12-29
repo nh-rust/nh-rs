@@ -482,12 +482,13 @@ The stage is split into substages, each with its own commit and tag (§12).
 - [x] 5a. Switch both editions to `fat / 3`, [retest Linux builds and packages](AUDIT-1.8.1.md#проверки-после-перехода-на-полный-lto), document optional `target-cpu=native`.
 - [x] 5b. [Review dependency licenses](AUDIT-1.8.1.md#проверка-лицензий) and add `deny.toml`.
 - [x] 5c. Prepare [instructions](AUDIT-WINDOWS-1.8.1.md) and a [script](../packaging/windows/audit-1.8.1.ps1) for the native Windows review.
-- [ ] 5d. Complete the [native Windows review](AUDIT-1.8.1.md#нативная-проверка-windows) (Russian).
+- [x] 5d. Complete the [native Windows review](AUDIT-1.8.1.md#нативная-проверка-windows) (Russian).
   - [x] Check both MSVC builds, investigate rustdoc errors and profile-dependent sidebar tests, verify logs, executables and dependency graphs.
   - [x] Exercise the mock desktop UI, D3D11, tray, reader, history and CBZ export in both editions.
-  - [ ] Check Credential Manager from an empty store, storage failure, autostart and system proxy on a separate test system.
-  - [ ] Exercise `local-web` with QR pairing and a browser on an isolated private network.
-  - [ ] Verify ZIP, NSIS, MSI and the install lifecycle in a disposable VM. Retest Linux after the changes and review the new D-Bus entries in RustSec.
+  - [x] The user checked Credential Manager, storage failure, autostart, the system proxy and tray icon placement.
+  - [x] The user completed the `local-web` network workflow with QR pairing and a browser.
+  - [x] The user checked ZIP, NSIS, MSI and the installation lifecycle.
+- [ ] [Final Linux checks](AUDIT-LINUX-1.8.1.md) (Russian): retest both editions after `4120c1b` and `cdcbafb`, review current RustSec entries for `zbus` and `zvariant`, and update the final report.
 
 ### Separate task — migrate from Chrono to Jiff
 
