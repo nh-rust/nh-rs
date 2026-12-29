@@ -157,8 +157,8 @@ tempfile = "3"
 
 ### 4.4 Изображения и кэш
 
-- `image` (фичи под `{{IMAGE_FORMATS}}`, обычно `jpeg`, `png`, `webp`) — декодирование.
-- `fast_image_resize` — даунскейл больших страниц (опционально).
+- `image` (`jpeg`, `png`, `gif`, `webp`) — декодирование.
+- `fast_image_resize` с `only_u8x4` — уменьшение страниц после преобразования в RGBA8. Перед добавлением другого типа пикселей пересмотреть эту функцию Cargo.
 - `moka` — in-memory кэш с лимитом по байтам.
 - `directories` — пути конфига и кэша (Linux XDG / Windows Known Folders).
 - `toml` — несекретные настройки.

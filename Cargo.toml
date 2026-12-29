@@ -28,7 +28,7 @@ axum = { version = "0.8.9", default-features = false, features = ["json", "query
 base64 = { version = "0.22", default-features = false, features = ["alloc"], optional = true }
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 directories = "6.0.0"
-fast_image_resize = "6.2.0"
+fast_image_resize = { version = "6.2.0", features = ["only_u8x4"] }
 getrandom = { version = "0.4", default-features = false, optional = true }
 gpui = "=0.3.0"
 gpui-component = "=1.0.0"
