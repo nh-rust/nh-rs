@@ -488,7 +488,7 @@ The stage is split into substages, each with its own commit and tag (§12).
   - [x] The user checked Credential Manager, storage failure, autostart, the system proxy and tray icon placement.
   - [x] The user completed the `local-web` network workflow with QR pairing and a browser.
   - [x] The user checked ZIP, NSIS, MSI and the installation lifecycle.
-- [ ] [Final Linux checks](AUDIT-LINUX-1.8.1.md) (Russian): retest both editions after `4120c1b` and `cdcbafb`, review current RustSec entries for `zbus` and `zvariant`, and update the final report.
+- [x] Complete the [final Linux checks](AUDIT-LINUX-1.8.1.md) after `4120c1b` and `cdcbafb`. Verify the approved D-Bus update in both editions, including the sidebar, offline library and repeated tests. [Results](AUDIT-1.8.1.md#финальная-проверка-linux) (Russian).
 
 ### Separate task — migrate from Chrono to Jiff
 

@@ -29,17 +29,20 @@
 | 1.6.0 | Trending, galleries, reader, and proxies | ✅      | `v1.6.0`                          | 2026-12-28 |
 | 1.7.0 | Local web access                         | ✅      | `v1.7.0`                          | 2026-12-28 |
 | 1.8.0 | Gallery links and system tray            | ✅      | `v1.8.0`                          | 2026-12-29 |
-| 1.8.1 | Security review and optimization         | 🟡      | —                                 | 2026-12-30 |
+| 1.8.1 | Security review and optimization         | ✅      | —                                 | 2026-12-30 |
 
 Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 ### Version 1.8.1 — security review and optimization (2026-12-29)
 
+- **2026-12-30, [Linux review complete](AUDIT-1.8.1.md#финальная-проверка-linux) (Russian).** Applied the four Windows commits through `eb4c0ed` by fast-forward. With user approval, `5811c33` updated `zbus` to 5.19.2 and 6.10.0 and `zvariant` to 5.15.2. The Windows GNU and MSVC graphs are unchanged. All four full `deny` runs passed. `cargo audit` exited 1 only for inactive `zbus 4.4.0`. Nine maintenance warnings remain, six in active Linux graphs.
+- **Native Linux.** Both editions passed formatting, check, Clippy, rustdoc, dev and release builds and three full test runs each (198 / 205). The GUI restored the sidebar thumbnail, resumed on page 2 and reopened the offline copy with the image server stopped and cache set aside. D-Bus tray checks passed. The audit is complete. Release, tagging and merging into `main` remain separate decisions.
+
 - **2026-12-30:** rebuilt both MSVC release executables at `cdcbafb` (35,822,592 / 37,552,640 bytes). Verified hashes, shaders and icons. Checked sign-in, catalog, resume on page 2, return to details and quit from the tray in both dev and release builds.
 
 - **5d, [native Windows](AUDIT-1.8.1.md#нативная-проверка-windows) (Russian).** Checked both `5cb5c12` MSVC release builds, shaders, icons, D3D11, mock sign-in, catalog, search, tags, favorites, bookmarks, reader, history, CBZ, RU/EN timestamps, scaling, themes and tray. Fixed rustdoc links in `4120c1b` and isolated sidebar tests from the user profile in `cdcbafb`. Formatting, check, Clippy, rustdoc, dev, `tree -d` and four test runs per edition passed (188 / 195). One earlier abnormal test process exit remains unexplained.
-- **Dependencies:** all four full `cargo deny` checks passed. `cargo audit` returned 1 for inactive `zbus 4.4.0`, with nine maintenance warnings. Retest Linux after the fixes and review the preliminary RustSec entries for `zbus` and `zvariant` before release.
-- **2026-12-30, Windows review complete.** The user confirmed completing the remaining checks: Credential Manager and storage failure, autostart, system proxy, tray icon placement, the `local-web` network workflow, ZIP, NSIS and MSI. [Final Linux checks](AUDIT-LINUX-1.8.1.md) (Russian) remain. The review is open; no tag or publication.
+- **Dependencies:** all four full `cargo deny` checks passed. `cargo audit` returned 1 for inactive `zbus 4.4.0`, with nine maintenance warnings. The Linux review below the Windows section of the report covers the preliminary RustSec entries.
+- **2026-12-30, Windows review complete.** The user confirmed completing the remaining checks: Credential Manager and storage failure, autostart, system proxy, tray icon placement, the `local-web` network workflow, ZIP, NSIS and MSI.
 - [`fat / 3` verification](AUDIT-1.8.1.md#проверки-после-перехода-на-полный-lto): Linux fmt, check, Clippy, 198 / 205 tests, rustdoc, dev, release, isolated HTTP, mock UI and both DEB install and removal checks passed. Release executables shrank by 8.14 / 8.13%, DEBs by 2.97 / 3.07%. Verified the [personal CPU build](../BUILD_EN.md#building-for-a-specific-cpu) on Linux. Windows GNU check and Clippy passed.
 - [Step 5](AUDIT-1.8.1.md#5-сборка-и-проверка-приложения) (Russian): optimized eight crates in dev/test. Time to create a `RenderImage` fell by 42–68% across five synthetic pages. Linux: 198 / 205 tests, both release builds, mock UI workflows, HTTP on an isolated network, installation and removal of both DEBs on Debian 13. Windows GNU: dev check and Clippy. Native Windows and Windows release builds remain untested.
 - The user chose to wait for upstream font library updates. The `skrifa` prototype patches remain outside the project.
