@@ -2,21 +2,21 @@
 
 [English version](BUILD_EN.md)
 
-Инструкция для **nh-rs**, архитектура **x86-64**. В примерах имён файлов указана версия исходников 1.8.1. Скрипты берут версию из `Cargo.toml`. Собирайте Linux-версию на Linux, Windows-версию — на Windows 10/11 x64. Для обычной сборки достаточно раздела [Linux](#linux) или [Windows](#windows). Для личного использования доступна [сборка под конкретное железо](#сборка-под-конкретное-железо).
+Инструкция для **nh-rs**, архитектура **x86-64**. В примерах имён файлов указана версия исходников 1.8.2. Скрипты берут версию из `Cargo.toml`. Собирайте Linux-версию на Linux, Windows-версию — на Windows 10/11 x64. Для обычной сборки достаточно раздела [Linux](#linux) или [Windows](#windows). Для личного использования доступна [сборка под конкретное железо](#сборка-под-конкретное-железо).
 
 | ОС      | Формат                       | Что нужно сверх базовой сборки                   | Результат                           |
 | ------- | ---------------------------- | ------------------------------------------------ | ----------------------------------- |
-| Linux   | [Бинарник](#linux)           | —                                                | `dist/nh-rs-1.8.1-linux-x86_64.bin` |
-| Linux   | [Portable ZIP](#linux-zip)   | Bash, Python 3                                   | `dist/nh-rs-1.8.1-linux-x86_64.zip` |
-| Linux   | [DEB](#deb)                  | Docker на Arch или нативный Debian/Ubuntu        | `dist/nh-rs_1.8.1-1_amd64.deb`      |
-| Linux   | [AppImage](#appimage)        | curl, desktop-file-utils, file, binutils         | `dist/nh-rs-1.8.1-x86_64.AppImage`  |
-| Linux   | [Flatpak](#flatpak)          | Flatpak, flatpak-builder, Freedesktop SDK и Rust | `dist/nh-rs-1.8.1-x86_64.flatpak`   |
-| Windows | [EXE](#windows)              | —                                                | `dist\nh-rs-1.8.1-windows-x64.exe`  |
-| Windows | [Portable ZIP](#windows-zip) | PowerShell, `Compress-Archive`                   | `dist\nh-rs-1.8.1-windows-x64.zip`  |
-| Windows | [Установщик EXE](#nsis)      | NSIS 3                                           | `dist\nh-rs-1.8.1-setup-x64.exe`    |
-| Windows | [MSI](#msi)                  | .NET SDK, WiX Toolset                            | `dist\nh-rs-1.8.1-x64.msi`          |
+| Linux   | [Бинарник](#linux)           | —                                                | `dist/nh-rs-1.8.2-linux-x86_64.bin` |
+| Linux   | [Portable ZIP](#linux-zip)   | Bash, Python 3                                   | `dist/nh-rs-1.8.2-linux-x86_64.zip` |
+| Linux   | [DEB](#deb)                  | Docker на Arch или нативный Debian/Ubuntu        | `dist/nh-rs_1.8.2-1_amd64.deb`      |
+| Linux   | [AppImage](#appimage)        | curl, desktop-file-utils, file, binutils         | `dist/nh-rs-1.8.2-x86_64.AppImage`  |
+| Linux   | [Flatpak](#flatpak)          | Flatpak, flatpak-builder, Freedesktop SDK и Rust | `dist/nh-rs-1.8.2-x86_64.flatpak`   |
+| Windows | [EXE](#windows)              | —                                                | `dist\nh-rs-1.8.2-windows-x64.exe`  |
+| Windows | [Portable ZIP](#windows-zip) | PowerShell, `Compress-Archive`                   | `dist\nh-rs-1.8.2-windows-x64.zip`  |
+| Windows | [Установщик EXE](#nsis)      | NSIS 3                                           | `dist\nh-rs-1.8.2-setup-x64.exe`    |
+| Windows | [MSI](#msi)                  | .NET SDK, WiX Toolset                            | `dist\nh-rs-1.8.2-x64.msi`          |
 
-В таблице — обычные артефакты. В сборке с веб-сервером префикс `nh-rs` заменяется на `nh-rs-local-web`, например `nh-rs-local-web-1.8.1-x86_64.AppImage` или `nh-rs-local-web_1.8.1-1_amd64.deb`. Имя исполняемого файла внутри пакетов остаётся `nh-rs` / `nh-rs.exe`. [English build guide](BUILD_EN.md).
+В таблице — обычные артефакты. В сборке с веб-сервером префикс `nh-rs` заменяется на `nh-rs-local-web`, например `nh-rs-local-web-1.8.2-x86_64.AppImage` или `nh-rs-local-web_1.8.2-1_amd64.deb`. Имя исполняемого файла внутри пакетов остаётся `nh-rs` / `nh-rs.exe`. [English build guide](BUILD_EN.md).
 
 ## Куда попадают сборки
 
@@ -110,7 +110,7 @@ VERSION=$(grep -m1 '^version =' Cargo.toml | cut -d '"' -f 2)
 ldd "dist/nh-rs-${VERSION}-linux-x86_64.bin"
 ```
 
-**Запуск:** `./dist/nh-rs-1.8.1-linux-x86_64.bin`. В выводе `ldd` не должно быть `not found`.
+**Запуск:** `./dist/nh-rs-1.8.2-linux-x86_64.bin`. В выводе `ldd` не должно быть `not found`.
 Для окна нужны X11 или Wayland и рабочий графический драйвер с Vulkan. Установите драйвер для своей видеокарты: одного загрузчика Vulkan недостаточно. Для системного хранения ключа нужны сеансовая шина D-Bus и Secret Service (например, GNOME Keyring или KWallet). Для выбора папки экспорта нужен `xdg-desktop-portal` с подходящим для окружения бэкендом. HTTP использует rustls, заголовки OpenSSL приложению не нужны.
 
 ### Ярлык .desktop для запуска из меню приложений
@@ -288,7 +288,7 @@ rustc -Vv
 «Разработка классических приложений на C++», MSVC v143 для x64/x86 и Windows
 10/11 SDK.
 
-**Запуск:** `& .\dist\nh-rs-1.8.1-windows-x64.exe`. Приложение собрано как
+**Запуск:** `& .\dist\nh-rs-1.8.2-windows-x64.exe`. Приложение собрано как
 графическое: при запуске из Проводника открывается окно `nh-rs` без консоли. Иконка [nh-rs.ico](assets/nh-rs.ico) уже встроена в EXE. Если GPUI не нашёл `fxc.exe`, проверьте установку Windows SDK и перед повторной сборкой укажите путь:
 
 ```powershell
@@ -298,7 +298,7 @@ if (-not $Fxc) { throw 'Установите Windows SDK с fxc.exe' }
 $env:GPUI_FXC_PATH = $Fxc.FullName
 ```
 
-Для запуска на другом ПК может понадобиться [Microsoft Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe). В терминале разработчика проверьте зависимости командой `dumpbin /dependents .\dist\nh-rs-1.8.1-windows-x64.exe`. Ключ хранится через встроенный Windows Credential Manager.
+Для запуска на другом ПК может понадобиться [Microsoft Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe). В терминале разработчика проверьте зависимости командой `dumpbin /dependents .\dist\nh-rs-1.8.2-windows-x64.exe`. Ключ хранится через встроенный Windows Credential Manager.
 
 ### Windows ZIP
 
@@ -340,7 +340,7 @@ dotnet tool install wix --version 5.0.2 --tool-path .\target\wix --allow-roll-fo
 Если окно установки исчезает, запустите MSI из PowerShell с журналом:
 
 ```powershell
-$Msi = (Resolve-Path '.\dist\nh-rs-1.8.1-x64.msi').Path
+$Msi = (Resolve-Path '.\dist\nh-rs-1.8.2-x64.msi').Path
 $Log = Join-Path $env:TEMP 'nh-rs-install.log'
 $ArgsMsi = '/i "{0}" /L*v "{1}" /norestart' -f $Msi, $Log
 $Install = Start-Process msiexec.exe -ArgumentList $ArgsMsi -Wait -PassThru
@@ -352,7 +352,7 @@ $Log
 
 ## Сборка под конкретное железо
 
-В 1.8.1 обычный release использует `lto = "fat"` и `opt-level = 3`. Если приложение будет работать только на этом компьютере, можно дополнительно разрешить компилятору инструкции текущего процессора через `-C target-cpu=native`. Ускорение зависит от задачи. На другом CPU или в виртуальной машине с другим набором инструкций программа может аварийно завершиться. Не распространяйте такую сборку.
+В 1.8.2 обычный release использует `lto = "fat"` и `opt-level = 3`. Если приложение будет работать только на этом компьютере, можно дополнительно разрешить компилятору инструкции текущего процессора через `-C target-cpu=native`. Ускорение зависит от задачи. На другом CPU или в виртуальной машине с другим набором инструкций программа может аварийно завершиться. Не распространяйте такую сборку.
 
 Установите зависимости по разделу своей ОС. Выполняйте команды из корня проекта в терминале без собственных `RUSTFLAGS` и `CARGO_ENCODED_RUSTFLAGS`. Флаг действует только на эту сборку. Отдельный каталог `target/native` оставляет обычные артефакты и `dist/` без изменений.
 
@@ -384,11 +384,12 @@ try {
 - Запустите **файл из пакета** на целевой системе. Для тестовых данных перед запуском задайте `export NH_RS_MOCK_API=1` в Bash или `$env:NH_RS_MOCK_API = '1'` в PowerShell. Для Flatpak используйте `flatpak run --env=NH_RS_MOCK_API=1 --env=NH_RS_IMAGE_HOSTS="${NH_RS_IMAGE_HOSTS:?}" --env=NH_RS_PREVIEW_HOSTS="${NH_RS_PREVIEW_HOSTS:?}" io.github.skadi_project.nh_rs`.
 - Сверьте версию внизу настроек в разделе «О приложении». Для установщиков проверьте также повторный запуск после установки и удаление приложения.
 - В обоих вариантах проверьте кнопки при сужении окна и меню трея. В `local-web` проверьте одноразовое подключение, сохранение адреса между запусками и открытие QR из скрытого окна.
+- Проверьте onboarding: логотип, переключение языка до ввода ключа и предложение языка системы при отличающемся сохранённом выборе. На дисплее выше 60 Гц проверьте прокрутку; запишите ОС, оконный стек и показания FPS.
 
 ## Публикация на GitHub
 
-Дата стабильного выпуска 1.8.1 в [журнале изменений](CHANGELOG.md#181---2026-12-30) и [AppStream](assets/io.github.skadi_project.nh_rs.metainfo.xml) — 30 декабря 2026 года. Соберите оба варианта из одной ревизии с обновлёнными журналами изменений, которые встраиваются в приложение. [Хеши из аудита](docs/AUDIT-1.8.1.md#файлы-release) относятся к проверенным файлам.
+Дата стабильного выпуска 1.8.2 в [журнале изменений](CHANGELOG.md#182---2026-12-30) и [AppStream](assets/io.github.skadi_project.nh_rs.metainfo.xml) — 30 декабря 2026 года. Соберите оба варианта из одной ревизии с обновлёнными журналами изменений, которые встраиваются в приложение. Хеши из аудита 1.8.1 относятся только к файлам той версии.
 
 1. Сверьте [лицензии и уведомления](docs/AUDIT-1.8.1.md#проверка-лицензий) и повторите проверку зависимостей. Проверьте версии пакетов, встроенные заметки на обоих языках и наличие метки `nh-rs-portable.txt` рядом с программой в каждом portable ZIP.
-2. Используйте тег `v1.8.1` для согласованной ревизии. Подготовлены заметки [на русском](docs/RELEASE-1.8.1.md) и [на английском](docs/RELEASE-1.8.1_EN.md). При переносе текста в GitHub Releases опустите относительные ссылки переключения языка. Загрузите оба варианта каждого формата из `dist/`. Для встроенного обновления нужны точные имена ZIP, AppImage и отдельных BIN/EXE, а также поля `size` и `digest` (`sha256:…`) в GitHub Releases API.
+2. Используйте тег `v1.8.2` для согласованной ревизии. Подготовлены заметки [на русском](docs/RELEASE-1.8.2.md) и [на английском](docs/RELEASE-1.8.2_EN.md). При переносе текста в GitHub Releases опустите относительные ссылки переключения языка. Загрузите оба варианта каждого формата из `dist/`. Для встроенного обновления нужны точные имена ZIP, AppImage и отдельных BIN/EXE, а также поля `size` и `digest` (`sha256:…`) в GitHub Releases API.
 3. Опубликуйте выпуск как стабильный. Убедитесь, что [страница последнего релиза](https://github.com/nh-rust/nh-rs/releases/latest) открывает нужную версию, и проверьте загрузки, которые предлагают скрипты установки Linux и Windows.

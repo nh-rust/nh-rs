@@ -2,8 +2,8 @@
 
 [Русская версия](PROGRESS.md)
 
-**Current source version:** 1.8.1 (stable)
-**Updated:** 2026-12-30
+**Current source version:** 1.8.2 (release prepared; builds pending)
+**Updated:** 2026-12-29
 
 | Stage | Name                                     | Status | Tag                               | Date       |
 | ----- | ---------------------------------------- | ------ | --------------------------------- | ---------- |
@@ -30,8 +30,15 @@
 | 1.7.0 | Local web access                         | ✅      | `v1.7.0`                          | 2026-12-28 |
 | 1.8.0 | Gallery links and system tray            | ✅      | `v1.8.0`                          | 2026-12-29 |
 | 1.8.1 | Security review and optimization         | ✅      | `v1.8.1`                          | 2026-12-30 |
+| 1.8.2 | High refresh rates and first launch      | ✅      | `v1.8.2`                          | 2026-12-30 |
 
 Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
+
+### Version 1.8.2 — high refresh rates and first launch
+
+- The user checked a high refresh rate display and confirmed rendering above 60 FPS. GPUI 0.3 has no application-wide 60 FPS cap. WGPU uses FIFO on X11 and Mailbox on Wayland; Windows waits for DWM VSync and uses a 60 Hz fallback only when the OS does not return an interval. Wayland and Windows report the display interval; X11 does not.
+- Onboarding now has the logo, immediate RU/EN switching with persistence, and a non-blocking offer to use a supported system language when it differs from the saved choice.
+- Updated the plan, guides, architecture, changelog, README, BUILD and AppStream in RU/EN. `cargo fmt --check` and `git diff --check` passed; `cargo check --all-targets` passed earlier.
 
 ### Version 1.8.1 — security review and optimization (2026-12-29)
 

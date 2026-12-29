@@ -4,21 +4,21 @@
 
 > English translation of [BUILD.md](BUILD.md). This document is AI-assisted and may contain errors.
 
-Instructions for **nh-rs**, x86-64. Example filenames use the source version 1.8.1. Scripts read the version from `Cargo.toml`. Build on [Linux](#linux) or [Windows 10/11 x64](#windows). For personal use, see [Building for a specific CPU](#building-for-a-specific-cpu).
+Instructions for **nh-rs**, x86-64. Example filenames use the source version 1.8.2. Scripts read the version from `Cargo.toml`. Build on [Linux](#linux) or [Windows 10/11 x64](#windows). For personal use, see [Building for a specific CPU](#building-for-a-specific-cpu).
 
 | Platform | Format | Additional requirements | Result |
 | --- | --- | --- | --- |
-| Linux | [Executable](#linux) | — | `dist/nh-rs-1.8.1-linux-x86_64.bin` |
-| Linux | [Portable ZIP](#linux-zip) | Bash, Python 3 | `dist/nh-rs-1.8.1-linux-x86_64.zip` |
-| Linux | [DEB](#deb) | Docker on Arch or native Debian/Ubuntu | `dist/nh-rs_1.8.1-1_amd64.deb` |
-| Linux | [AppImage](#appimage) | curl, desktop-file-utils, file, binutils | `dist/nh-rs-1.8.1-x86_64.AppImage` |
-| Linux | [Flatpak](#flatpak) | Flatpak, flatpak-builder, Freedesktop SDK and Rust | `dist/nh-rs-1.8.1-x86_64.flatpak` |
-| Windows | [EXE](#windows) | — | `dist\nh-rs-1.8.1-windows-x64.exe` |
-| Windows | [Portable ZIP](#windows-zip) | PowerShell, `Compress-Archive` | `dist\nh-rs-1.8.1-windows-x64.zip` |
-| Windows | [NSIS installer](#nsis) | NSIS 3 | `dist\nh-rs-1.8.1-setup-x64.exe` |
-| Windows | [MSI](#msi) | .NET SDK, WiX Toolset | `dist\nh-rs-1.8.1-x64.msi` |
+| Linux | [Executable](#linux) | — | `dist/nh-rs-1.8.2-linux-x86_64.bin` |
+| Linux | [Portable ZIP](#linux-zip) | Bash, Python 3 | `dist/nh-rs-1.8.2-linux-x86_64.zip` |
+| Linux | [DEB](#deb) | Docker on Arch or native Debian/Ubuntu | `dist/nh-rs_1.8.2-1_amd64.deb` |
+| Linux | [AppImage](#appimage) | curl, desktop-file-utils, file, binutils | `dist/nh-rs-1.8.2-x86_64.AppImage` |
+| Linux | [Flatpak](#flatpak) | Flatpak, flatpak-builder, Freedesktop SDK and Rust | `dist/nh-rs-1.8.2-x86_64.flatpak` |
+| Windows | [EXE](#windows) | — | `dist\nh-rs-1.8.2-windows-x64.exe` |
+| Windows | [Portable ZIP](#windows-zip) | PowerShell, `Compress-Archive` | `dist\nh-rs-1.8.2-windows-x64.zip` |
+| Windows | [NSIS installer](#nsis) | NSIS 3 | `dist\nh-rs-1.8.2-setup-x64.exe` |
+| Windows | [MSI](#msi) | .NET SDK, WiX Toolset | `dist\nh-rs-1.8.2-x64.msi` |
 
-The table lists standard-edition artifacts. The web-server edition uses the `nh-rs-local-web` prefix, for example `nh-rs-local-web-1.8.1-x86_64.AppImage` or `nh-rs-local-web_1.8.1-1_amd64.deb`. Packaged executables keep their `nh-rs` / `nh-rs.exe` names.
+The table lists standard-edition artifacts. The web-server edition uses the `nh-rs-local-web` prefix, for example `nh-rs-local-web-1.8.2-x86_64.AppImage` or `nh-rs-local-web_1.8.2-1_amd64.deb`. Packaged executables keep their `nh-rs` / `nh-rs.exe` names.
 
 ## Where builds are written
 
@@ -112,7 +112,7 @@ VERSION=$(grep -m1 '^version =' Cargo.toml | cut -d '"' -f 2)
 ldd "dist/nh-rs-${VERSION}-linux-x86_64.bin"
 ```
 
-**Run:** `./dist/nh-rs-1.8.1-linux-x86_64.bin`. `ldd` must not report `not found`. The window needs X11 or Wayland and a working Vulkan graphics driver; the loader alone is not enough. System key storage needs a D-Bus session bus and Secret Service such as GNOME Keyring or KWallet. Folder selection needs `xdg-desktop-portal` with a suitable backend. HTTP uses rustls and does not require OpenSSL headers.
+**Run:** `./dist/nh-rs-1.8.2-linux-x86_64.bin`. `ldd` must not report `not found`. The window needs X11 or Wayland and a working Vulkan graphics driver; the loader alone is not enough. System key storage needs a D-Bus session bus and Secret Service such as GNOME Keyring or KWallet. Folder selection needs `xdg-desktop-portal` with a suitable backend. HTTP uses rustls and does not require OpenSSL headers.
 
 ### `.desktop` shortcut
 
@@ -274,7 +274,7 @@ rustc -Vv
 
 `build.bat` uses `vswhere.exe`, calls `VsDevCmd.bat -arch=amd64 -host_arch=amd64`, checks `link.exe` and passes all arguments to `build.ps1`. If it reports that `link.exe` is missing, add the C++ workload, MSVC v143 and the Windows SDK in Visual Studio Installer.
 
-**Run:** `& .\dist\nh-rs-1.8.1-windows-x64.exe`. This is a GUI application and opens without a console from Explorer. The icon from [nh-rs.ico](assets/nh-rs.ico) is embedded in the EXE. If GPUI cannot find `fxc.exe`, locate it and set:
+**Run:** `& .\dist\nh-rs-1.8.2-windows-x64.exe`. This is a GUI application and opens without a console from Explorer. The icon from [nh-rs.ico](assets/nh-rs.ico) is embedded in the EXE. If GPUI cannot find `fxc.exe`, locate it and set:
 
 ```powershell
 $Fxc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\fxc.exe" |
@@ -283,7 +283,7 @@ if (-not $Fxc) { throw 'Install the Windows SDK with fxc.exe' }
 $env:GPUI_FXC_PATH = $Fxc.FullName
 ```
 
-Another PC may need the [Microsoft Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe). From a developer terminal, inspect dependencies with `dumpbin /dependents .\dist\nh-rs-1.8.1-windows-x64.exe`. The key uses the built-in Windows Credential Manager.
+Another PC may need the [Microsoft Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe). From a developer terminal, inspect dependencies with `dumpbin /dependents .\dist\nh-rs-1.8.2-windows-x64.exe`. The key uses the built-in Windows Credential Manager.
 
 ### Windows ZIP
 
@@ -325,7 +325,7 @@ Close the application and open the MSI. In the Russian-language wizard, accept t
 If the installer window disappears, run MSI with a log:
 
 ```powershell
-$Msi = (Resolve-Path '.\dist\nh-rs-1.8.1-x64.msi').Path
+$Msi = (Resolve-Path '.\dist\nh-rs-1.8.2-x64.msi').Path
 $Log = Join-Path $env:TEMP 'nh-rs-install.log'
 $ArgsMsi = '/i "{0}" /L*v "{1}" /norestart' -f $Msi, $Log
 $Install = Start-Process msiexec.exe -ArgumentList $ArgsMsi -Wait -PassThru
@@ -337,7 +337,7 @@ Code `0` means success, `3010` means success with reboot required and `1602` mea
 
 ## Building for a specific CPU
 
-In 1.8.1 the default release profile uses `lto = "fat"` and `opt-level = 3`. For use on the build machine only, `-C target-cpu=native` also enables instructions supported by its processor. Speed gains depend on the workload. This executable can crash on another CPU or in a VM with different CPU features. Do not distribute it.
+In 1.8.2 the default release profile uses `lto = "fat"` and `opt-level = 3`. For use on the build machine only, `-C target-cpu=native` also enables instructions supported by its processor. Speed gains depend on the workload. This executable can crash on another CPU or in a VM with different CPU features. Do not distribute it.
 
 Install the dependencies for your OS. From the project root, use a shell without custom `RUSTFLAGS` or `CARGO_ENCODED_RUSTFLAGS`. The flag applies only to this build. The separate `target/native` directory keeps standard artifacts and `dist/` intact.
 
@@ -369,13 +369,14 @@ Output: `target/native/release/nh-rs` on Linux or `target\native\release\nh-rs.e
 - Run the **file from the package** on the target system. For test data, set `export NH_RS_MOCK_API=1` in Bash or `$env:NH_RS_MOCK_API = '1'` in PowerShell. For Flatpak, use `flatpak run --env=NH_RS_MOCK_API=1 --env=NH_RS_IMAGE_HOSTS="${NH_RS_IMAGE_HOSTS:?}" --env=NH_RS_PREVIEW_HOSTS="${NH_RS_PREVIEW_HOSTS:?}" io.github.skadi_project.nh_rs`.
 - Check the version at the bottom of Settings under About. For installers, also check a second launch and uninstall.
 - In both editions, check the gallery buttons as the window narrows and verify the tray menu. In `local-web`, check one-time pairing, address persistence across restarts, and opening the QR page from a hidden window.
+- Check onboarding: the logo, language switch before key entry and the system language offer when the saved choice differs. On a display above 60 Hz, check scrolling and record the OS, windowing system and FPS reading.
 
 ## Publishing on GitHub
 
-The [changelog](CHANGELOG_EN.md#181---2026-12-30) and [AppStream metadata](assets/io.github.skadi_project.nh_rs.metainfo.xml) date the stable 1.8.1 release to December 30, 2026. Build both editions from the same revision with the updated changelogs embedded in the app. The [audit hashes](docs/AUDIT-1.8.1.md#файлы-release) identify the tested binaries only.
+The [changelog](CHANGELOG_EN.md#182---2026-12-30) and [AppStream metadata](assets/io.github.skadi_project.nh_rs.metainfo.xml) date the stable 1.8.2 release to December 30, 2026. Build both editions from the same revision with the updated changelogs embedded in the app. The 1.8.1 audit hashes identify only binaries from that version.
 
 1. Check the [license and notice requirements](docs/AUDIT-1.8.1.md#проверка-лицензий) and rerun the dependency checks. Verify package versions, embedded notes in both languages and the portable marker `nh-rs-portable.txt` in each ZIP.
-2. Use tag `v1.8.1` for the approved revision. Use the [English](docs/RELEASE-1.8.1_EN.md) and [Russian](docs/RELEASE-1.8.1.md) release notes. When copying the text to GitHub Releases, omit the relative language links. Upload both editions as separate assets using the filenames above. In-app updates require exact ZIP, AppImage and standalone BIN/EXE names and the corresponding `size` and `digest` (`sha256:…`) fields from the GitHub Releases API.
+2. Use tag `v1.8.2` for the approved revision. Use the [English](docs/RELEASE-1.8.2_EN.md) and [Russian](docs/RELEASE-1.8.2.md) release notes. When copying the text to GitHub Releases, omit the relative language links. Upload both editions as separate assets using the filenames above. In-app updates require exact ZIP, AppImage and standalone BIN/EXE names and the corresponding `size` and `digest` (`sha256:…`) fields from the GitHub Releases API.
 3. Publish the release as stable. Confirm that the [latest release page](https://github.com/nh-rust/nh-rs/releases/latest) points to the correct version and that the Linux and Windows install scripts offer the expected downloads.
 
 Do not publish `target/`, secrets, `*.age` files or screenshots containing real service content.

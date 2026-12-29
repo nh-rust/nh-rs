@@ -4,7 +4,7 @@
 
 > English translation of [USER_GUIDE.md](USER_GUIDE.md). This document is AI-assisted and may contain errors.
 
-Instructions for version `1.8.1`.
+Instructions for version `1.8.2`.
 
 ## 📦 Installation
 
@@ -12,7 +12,7 @@ To install the latest release interactively, run `bash packaging/install-linux.s
 
 On Linux, DEB requires `sudo` and APT; AppImage and ZIP are placed under `~/.local`. After installation, nh-rs appears in the application menu. To uninstall, run `bash packaging/uninstall-linux.sh` and select the installed format. If both Flatpak branches are installed, choose one; shared shortcuts are removed when the last branch is uninstalled. Uninstalling does not remove settings, keyring entries or user data.
 
-- **Linux:** for DEB use `sudo apt install ./nh-rs_1.8.1-1_amd64.deb`. For AppImage, run `chmod +x nh-rs-1.8.1-x86_64.AppImage` and then start it. For portable ZIP, unpack the archive and run `nh-rs`. Flatpak requires Freedesktop Platform 25.08; see [Flatpak installation](../BUILD_EN.md#flatpak).
+- **Linux:** for DEB use `sudo apt install ./nh-rs_1.8.2-1_amd64.deb`. For AppImage, run `chmod +x nh-rs-1.8.2-x86_64.AppImage` and then start it. For portable ZIP, unpack the archive and run `nh-rs`. Flatpak requires Freedesktop Platform 25.08; see [Flatpak installation](../BUILD_EN.md#flatpak).
 - **Windows:** open the MSI, choose a directory in the wizard and confirm the all-users installation. Start **nh-rs** from the Start menu. Use NSIS for a per-user installation, or EXE / unpacked ZIP for a portable run. The app starts without a console. If MSI fails, [create an installer log](../BUILD_EN.md#msi).
 
 After a manual build, packages are in `dist/` at the repository root. Dependencies and format-specific instructions are in the [manual build guide](../BUILD_EN.md).
@@ -47,7 +47,7 @@ Requirements: Linux (X11/Wayland) or Windows 10/11. Linux system keyring storage
 
 ## 🚀 First launch
 
-1. Start the application. The **Onboarding** screen opens.
+1. Start the application. The **Onboarding** screen shows the nh-rs logo and a language button. Select it before entering the key to switch between Russian and English. If the saved language differs from a supported system language, the screen offers to switch. You can dismiss the offer.
 2. Enter the API key in the masked field and select **Validate and save**. The key is checked with `GET /user`:
    - accepted key → saved in protected storage and the catalog opens;
    - HTTP 401/403 → **The service rejected the key**; check the key and access rights;
@@ -91,6 +91,8 @@ The first artist name appears below a card title. With multiple artists, the car
 ## 📖 Reading
 
 The reader reports an error if an image exceeds the size limits: 32 MiB per file, 16,384 pixels per side, 32 million pixels and 256 MiB for the main buffers of a single page. Very long pages and high-bit-depth images can exceed these limits even in small files.
+
+While scrolling, the interface updates at the rate supported by the display and graphics stack. The app does not set a general 60 FPS cap. If Windows does not report the display rate, the graphics stack uses a fallback interval of about 60 Hz. The app does not redraw continuously while the screen is idle.
 
 On a gallery page, **Copy link** puts its nhentai URL on the clipboard, and **Open in browser** opens the same page in your default browser.
 

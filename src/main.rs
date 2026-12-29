@@ -493,6 +493,22 @@ impl AppView {
         if this.onboarding != entity {
             return;
         }
+        if let Some(language) = entity.update(cx, |view, _| view.take_language_pick()) {
+            let mut settings = Settings::load();
+            settings.language = language;
+            let saved = match settings.save() {
+                Ok(()) => true,
+                Err(err) => {
+                    tracing::warn!(%err, "не удалось сохранить язык onboarding");
+                    false
+                }
+            };
+            i18n::set_language(language);
+            entity.update(cx, |view, cx| view.show_language_save_result(saved, cx));
+            cx.refresh_windows();
+            cx.notify();
+            return;
+        }
         let in_settings = this.screen == Screen::Settings
             && matches!(
                 this.history.last(),

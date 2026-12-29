@@ -6,6 +6,14 @@
 
 All notable project changes are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
+## [1.8.2] - 2026-12-30
+
+### Added
+
+- The reader and interface are not capped at 60 FPS; while scrolling, rendering follows the display and graphics stack capabilities.
+- The first launch screen shows the nh-rs logo and a button to switch between Russian and English. The choice applies immediately and is saved in settings.
+- If the selected language differs from the system language and the app includes its translation, the first launch screen offers to switch. The offer does not block API key entry.
+
 ## [1.8.1] - 2026-12-30
 
 - On Linux, updated zbus and zvariant to prevent malformed D-Bus messages from interrupting the connection or consuming excessive memory.

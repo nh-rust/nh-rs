@@ -25,6 +25,12 @@
     <content_attribute id="sex-themes">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="1.8.2" type="stable" date="2026-12-30">
+      <description>
+        <p>High refresh rate rendering and a redesigned first launch screen with a logo, an immediate language switch and a system language suggestion.</p>
+        <p xml:lang="ru">Отрисовка с высокой частотой обновления и обновлённый экран первого запуска с логотипом, переключением языка и предложением выбрать язык системы.</p>
+      </description>
+    </release>
     <release version="1.8.1" type="stable" date="2026-12-30">
       <description>
         <p>Signing out from Settings waits for key removal and offers a retry. The reader limits image sizes and cancels page downloads that are no longer needed. Linux builds include D-Bus reliability fixes.</p>

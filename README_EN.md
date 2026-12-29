@@ -10,7 +10,7 @@
 ![GPUI](https://img.shields.io/badge/GUI-GPUI-5B8DEF?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-lightgrey?style=for-the-badge)
 ![API](https://img.shields.io/badge/API-nhentai%20v2-ED2553?style=for-the-badge)
-![Version](https://img.shields.io/badge/Version-v1.8.1-green?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-v1.8.2-green?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 ![Audience](https://img.shields.io/badge/Service%20content-18%2B-critical?style=for-the-badge)
 
@@ -42,6 +42,8 @@
 - **[System tray](docs/USER_GUIDE_EN.md#system-tray):** close to tray, start at sign-in, clear the cache, get update notifications, and manage local access in the `local-web` edition.
 - **Proxy:** system (including GSettings on Linux), direct, HTTP, HTTPS, and SOCKS5 with remote DNS. Test and apply connection settings before entering a key.
 - **Interface language:** Russian, English or automatic system-language selection; the built-in interface is 100% translated into English.
+- **First launch:** logo, Russian/English switch and an offer to use a supported system language.
+- **High refresh rates:** scrolling runs above 60 frames per second on high refresh rate displays.
 - **Security:** the API key is stored in the system keyring; Linux also has an encrypted-file fallback. Logging out from settings checks that key removal succeeded.
 - **Updates:** check GitHub Releases and install updates for AppImage, standalone release BIN/EXE and marked portable ZIP files. Updates keep the installed edition; use About to switch to `local-web`.
 - **Navigation:** mouse side buttons move backward and forward, and the catalog has top and bottom pagination with direct page-number entry.
@@ -66,7 +68,7 @@ Both scripts ask which edition to install before asking for a format. Press Ente
 
 ## 🚀 Project status
 
-**Current source version 1.8.1** · Release date December 30, 2026. The installers use the [latest published release](https://github.com/nh-rust/nh-rs/releases/latest). [Release notes](docs/RELEASE-1.8.1_EN.md) · [Changelog](CHANGELOG_EN.md#181---2026-12-30) · [Review plan](docs/PLAN_EN.md) · [Audit results](docs/AUDIT-1.8.1.md#финальная-проверка-linux) (Russian)
+**Current source version 1.8.2** · Release date December 30, 2026. Release builds are prepared; installers will download them after publication on [GitHub Releases](https://github.com/nh-rust/nh-rs/releases/latest). [Release notes](docs/RELEASE-1.8.2_EN.md) · [Changelog](CHANGELOG_EN.md#182---2026-12-30) · [Plan](docs/PLAN_EN.md) · [1.8.1 review](docs/AUDIT-1.8.1.md#финальная-проверка-linux) (Russian)
 
 See the [reading guide](docs/USER_GUIDE_EN.md#-reading) for image size limits.
 

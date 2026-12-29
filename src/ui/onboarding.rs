@@ -27,12 +27,20 @@ use gpui_component::Disableable as _;
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
 use secrecy::SecretString;
+use std::sync::{Arc, LazyLock};
 
 use crate::api::{ApiError, ApiHandle};
 use crate::secrets::{self, SecretStore, SecretsError, SessionStore};
-use crate::settings::SecretBackend;
+use crate::settings::{LanguageSetting, SecretBackend, Settings};
 use crate::ui::input as input_behavior;
 use crate::ui::theme::current_palette;
+
+static ONBOARDING_LOGO: LazyLock<Arc<Image>> = LazyLock::new(|| {
+    Arc::new(Image::from_bytes(
+        ImageFormat::Png,
+        include_bytes!("../../assets/logo.png").to_vec(),
+    ))
+});
 
 /// Результат попытки onboarding (для отображения и реакции корневого вида).
 #[derive(Debug)]
@@ -101,6 +109,8 @@ pub struct OnboardingView {
     outcome: Option<OnboardingOutcome>,
     saved_key: Option<SecretString>,
     removal: Removal,
+    language_pick: Option<LanguageSetting>,
+    suggest_system_language: bool,
 }
 
 impl OnboardingView {
@@ -132,6 +142,12 @@ impl OnboardingView {
             outcome: None,
             saved_key: None,
             removal: Removal::Idle,
+            language_pick: None,
+            suggest_system_language: {
+                let language = Settings::load().language;
+                language != LanguageSetting::System
+                    && crate::ui::i18n::system_language() != crate::ui::i18n::current_language()
+            },
         }
     }
 
@@ -183,6 +199,25 @@ impl OnboardingView {
     /// Передаёт проверенный ключ текущей сессии приложению.
     pub(crate) fn take_saved_key(&mut self) -> Option<SecretString> {
         self.saved_key.take()
+    }
+
+    pub(crate) fn take_language_pick(&mut self) -> Option<LanguageSetting> {
+        self.language_pick.take()
+    }
+
+    fn pick_language(&mut self, language: LanguageSetting, cx: &mut Context<Self>) {
+        self.language_pick = Some(language);
+        self.suggest_system_language = false;
+        cx.notify();
+    }
+
+    pub(crate) fn show_language_save_result(&mut self, saved: bool, cx: &mut Context<Self>) {
+        self.notice = Some(if saved {
+            "Язык интерфейса изменён."
+        } else {
+            "Язык изменён, но не удалось сохранить настройку."
+        });
+        cx.notify();
     }
 
     /// Создаёт поля ввода при первом render (нужен `&mut Window`).
@@ -404,8 +439,55 @@ impl Render for OnboardingView {
             .justify_center()
             .p_4()
             .gap_4()
+            .child(
+                img(ImageSource::from(Arc::clone(&ONBOARDING_LOGO)))
+                    .w(rems(7.5))
+                    .h(rems(7.5))
+                    .object_fit(ObjectFit::Contain),
+            )
             .child(div().text_lg().child(tr("nh-rs — Первый запуск")))
             .child(div().text_sm().child(tr("Введите API-ключ для входа")));
+        let current_language = crate::ui::i18n::current_language();
+        let alternate_language = if current_language == LanguageSetting::Russian {
+            LanguageSetting::English
+        } else {
+            LanguageSetting::Russian
+        };
+        let alternate_label = if alternate_language == LanguageSetting::Russian {
+            "Русский"
+        } else {
+            "English"
+        };
+        view = view.child(
+            Button::new("onboarding-language")
+                .label(format!("{}: {}", tr("Язык"), alternate_label))
+                .on_click(
+                    cx.listener(move |this, _, _, cx| this.pick_language(alternate_language, cx)),
+                ),
+        );
+        if self.suggest_system_language {
+            let system_language = crate::ui::i18n::system_language();
+            let label = if system_language == LanguageSetting::Russian {
+                "Русский"
+            } else {
+                "English"
+            };
+            view = view.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(tr("Язык системы доступен в приложении:"))
+                    .child(label)
+                    .child(
+                        Button::new("onboarding-use-system-language")
+                            .label(tr("Переключить"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.pick_language(system_language, cx)
+                            })),
+                    ),
+            );
+        }
         // Уведомление (этап 6): «ключ не принят», «вы вышли» и т. п.
         if let Some(notice) = &self.notice {
             view = view.child(

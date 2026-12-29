@@ -2,7 +2,7 @@
 
 [Русская версия](ARCHITECTURE.md)
 
-> Architecture of nh-rs 1.8.1. See [PLAN_EN.md](PLAN_EN.md) for the development plan and history. This English translation is AI-assisted and may contain errors.
+> Architecture of nh-rs 1.8.2. See [PLAN_EN.md](PLAN_EN.md) for the development plan and history. This English translation is AI-assisted and may contain errors.
 
 ## Current state
 
@@ -17,6 +17,8 @@ In `ui/reader.rs`, single-page mode overlays page-turn areas on the left and rig
 `network.rs` holds the active connection for the API, images, avatars, and updates. Applying a proxy changes the clients used by new requests while retaining the cache and API rate limiter. `ui/connection.rs` is shared between onboarding and the adaptive Settings sections; credential storage and connection checks run in the background.
 
 On Linux, `network/gsettings.rs` reads `org.gnome.system.proxy` through GIO. The manual route and bypass list are read at startup, during connection checks, and when applying settings. The API, images, and updates use the same applied route snapshot.
+
+The first launch screen uses the bundled `assets/logo.png`, offers a language switch before key entry and can suggest a supported system locale. The choice is saved in `settings.toml`. GPUI/WGPU does not impose a fixed 60 FPS application cap: frame presentation follows the platform graphics stack, and unchanged screens are not continuously redrawn.
 
 `AppView` places `ui::shelf` next to the active section, except onboarding and the reader. The sidebar width is included when calculating grids. Section changes preserve `LibraryView` in the navigation stack; clicking the logo recreates the catalog with an empty stack. **Resume** uses the normal `DetailsView` load and opens the reader after a successful response. Sidebar progress updates before background writes finish. `ui::theme` applies the selected palette to the shell and `gpui_component::Theme`. There is no extra title row above screens; each screen uses the available window area. The Linux window uses a shared desktop app ID to associate its window with the application-menu entry and taskbar icon.
 

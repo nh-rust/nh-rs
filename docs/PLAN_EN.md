@@ -497,3 +497,15 @@ The stage is split into substages, each with its own commit and tag (§12).
 - [x] Bring the [compatibility cases](check-publication-time.rs) into application tests: five time zones, RU/EN, DST transitions, fractional offsets, epoch boundaries, 2038, 2100, year 10000 and `i64` extremes. Check both edge cases and the system zone on Linux.
 - [x] Remove `chrono`, review both dependency trees and advisories, run checks and compare release sizes. Update documentation and release notes.
 - [x] Check the native Windows system zone: both executables showed the expected Gallery 7 time in Russian and English (`UTC+04:00`).
+
+## Version 1.8.2 — high refresh rates and first launch
+
+**Goal:** keep the interface smooth on high refresh rate displays and improve the first launch screen.
+
+**Tasks:**
+
+- [x] Check high refresh rate rendering: the user confirmed more than 60 frames per second. Review GPUI sources for Linux X11/Wayland and Windows; do not add a fixed 60 FPS cap or continuous redraw loop, and leave presentation synchronization to the platform stack. The user did not specify the OS used for the check.
+- [x] Show `assets/logo.png` on the first launch screen. Keep it clear at different UI scales and themes, without crowding the onboarding fields or actions.
+- [x] Add a visible language switch button to the first launch screen, before API-key entry. Apply changes immediately and persist them in `settings.toml`, using the same setting as the main settings screen.
+- [x] Detect the system locale on first launch. If the app includes a translation for it and it differs from the current screen language, offer to switch; the offer must not block key entry. Keep the existing fallback behavior (English) for unsupported locales.
+- [x] Update the RU/EN user guides, architecture, changelog, version metadata and plan/progress logs. Describe high refresh rate support without promising a specific rate when it depends on the windowing stack or display.

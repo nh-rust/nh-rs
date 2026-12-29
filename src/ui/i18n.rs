@@ -82,6 +82,15 @@ fn english(text: &str) -> Option<&'static str> {
         "Язык:" => "Language:",
         "Персонажи:" => "Characters:",
         "Интерфейс" => "Interface",
+        "Язык" => "Language",
+        "Язык системы доступен в приложении:" => {
+            "Your system language is available:"
+        }
+        "Переключить" => "Switch",
+        "Язык интерфейса изменён." => "Interface language changed.",
+        "Язык изменён, но не удалось сохранить настройку." => {
+            "The language changed, but the setting could not be saved."
+        }
         "Скопировать ссылку" => "Copy link",
         "Ссылка скопирована" => "Link copied",
         "Открыть в браузере" => "Open in browser",
