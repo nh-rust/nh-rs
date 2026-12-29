@@ -29,7 +29,7 @@
 | 1.6.0 | Trending, galleries, reader, and proxies | ✅      | `v1.6.0`                          | 2026-12-28 |
 | 1.7.0 | Local web access                         | ✅      | `v1.7.0`                          | 2026-12-28 |
 | 1.8.0 | Gallery links and system tray            | ✅      | `v1.8.0`                          | 2026-12-29 |
-| 1.8.1 | Security review and optimization         | ✅      | —                                 | 2026-12-30 |
+| 1.8.1 | Security review and optimization         | ✅      | `v1.8.1`                          | 2026-12-30 |
 
 Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
@@ -38,34 +38,57 @@ Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 - **December 30, 2026.** The stable 1.8.1 release date is recorded in both changelogs and AppStream. The maintainer will build the packages. [Release notes](RELEASE-1.8.1_EN.md) · [Publication checklist](../BUILD_EN.md#publishing-on-github)
 
 - **2026-12-30, [Linux review complete](AUDIT-1.8.1.md#финальная-проверка-linux) (Russian).** Applied the four Windows commits through `eb4c0ed` by fast-forward. With user approval, `5811c33` updated `zbus` to 5.19.2 and 6.10.0 and `zvariant` to 5.15.2. The Windows GNU and MSVC graphs are unchanged. All four full `deny` runs passed. `cargo audit` exited 1 only for inactive `zbus 4.4.0`. Nine maintenance warnings remain, six in active Linux graphs.
+
 - **Native Linux.** Both editions passed formatting, check, Clippy, rustdoc, dev and release builds and three full test runs each (198 / 205). The GUI restored the sidebar thumbnail, resumed on page 2 and reopened the offline copy with the image server stopped and cache set aside. D-Bus tray checks passed. The audit is complete. Publication requires separate approval.
 
 - **2026-12-30:** rebuilt both MSVC release executables at `cdcbafb` (35,822,592 / 37,552,640 bytes). Verified hashes, shaders and icons. Checked sign-in, catalog, resume on page 2, return to details and quit from the tray in both dev and release builds.
 
 - **5d, [native Windows](AUDIT-1.8.1.md#нативная-проверка-windows) (Russian).** Checked both `5cb5c12` MSVC release builds, shaders, icons, D3D11, mock sign-in, catalog, search, tags, favorites, bookmarks, reader, history, CBZ, RU/EN timestamps, scaling, themes and tray. Fixed rustdoc links in `4120c1b` and isolated sidebar tests from the user profile in `cdcbafb`. Formatting, check, Clippy, rustdoc, dev, `tree -d` and four test runs per edition passed (188 / 195). One earlier abnormal test process exit remains unexplained.
+
 - **Dependencies:** all four full `cargo deny` checks passed. `cargo audit` returned 1 for inactive `zbus 4.4.0`, with nine maintenance warnings. The Linux review below the Windows section of the report covers the preliminary RustSec entries.
+
 - **2026-12-30, Windows review complete.** The user confirmed completing the remaining checks: Credential Manager and storage failure, autostart, system proxy, tray icon placement, the `local-web` network workflow, ZIP, NSIS and MSI.
+
 - [`fat / 3` verification](AUDIT-1.8.1.md#проверки-после-перехода-на-полный-lto): Linux fmt, check, Clippy, 198 / 205 tests, rustdoc, dev, release, isolated HTTP, mock UI and both DEB install and removal checks passed. Release executables shrank by 8.14 / 8.13%, DEBs by 2.97 / 3.07%. Verified the [personal CPU build](../BUILD_EN.md#building-for-a-specific-cpu) on Linux. Windows GNU check and Clippy passed.
+
 - [Step 5](AUDIT-1.8.1.md#5-сборка-и-проверка-приложения) (Russian): optimized eight crates in dev/test. Time to create a `RenderImage` fell by 42–68% across five synthetic pages. Linux: 198 / 205 tests, both release builds, mock UI workflows, HTTP on an isolated network, installation and removal of both DEBs on Debian 13. Windows GNU: dev check and Clippy. Native Windows and Windows release builds remain untested.
+
 - The user chose to wait for upstream font library updates. The `skrifa` prototype patches remain outside the project.
+
 - Review steps 0–5 are complete. The `thin / 3` and `fat / 3` comparison in `ce468bb` found 8.1% smaller Linux executables with full LTO.
+
 - [Step 4](AUDIT-1.8.1.md#4-профилирование-ридера) (Russian): measurements and code changes complete. Opening the reader reads TOML once instead of twice. Linux: 198 / 205 tests, release sizes 50,524,176 / 52,165,184 bytes. Windows GNU: dev check and Clippy. Native Windows untested. Kept `reqwest` 0.12.28.
+
 - **Incident:** an auxiliary profiling test overwrote the local `settings.toml`. No backup was found; previous settings have not been restored. The test was removed and checks were repeated in isolated directories.
+
 - Cache: the FIFO owns pixels and enforces both limits, while Moka holds weak references. Clearing released all 64 test images. Linux: 196 / 203 tests and both release builds; Windows GNU: dev check and Clippy.
+
 - Reader: peak RSS while scrolling through 64 PNGs fell from 308,480 to 94,212 KiB. Rapid page turns sent 2 requests to the local server instead of 64. Linux: 198 / 205 tests, release sizes 50,524,304 / 52,165,312 bytes. Windows GNU: dev check and Clippy.
+
 - [Proposal for `reqwest`](AUDIT-1.8.1.md#отдельное-предложение-по-reqwest) (Russian): keep 0.12.28. In a separate copy, 0.13.5 passed Linux tests and used different trust roots. Windows checks for the candidate covered dependency trees only.
+
 - Removed the direct `http` dependency and explicitly requested `base64/alloc` and test-only `tokio/io-util`. All six normal/build graphs kept the same packages and features. The app uses `async-compat` and all four requested `image` formats.
+
 - `fast_image_resize/only_u8x4`: pixels matched in 32 comparisons. Median dev rebuild time for this crate fell from 1.146 to 0.698 s. Both release sizes after step 3a match step 2. Linux checks passed with 192 / 199 tests. Windows GNU dev check and Clippy passed; native Windows and Windows release builds remain untested.
 
 - [Baseline and report in Russian](AUDIT-1.8.1.md) for `c3f6954`. Step 2 approved: logout, `zbus`, memory limits and a `chrono` migration assessment. HTTP, clipboard and update trust remain unchanged.
+
 - Updated `zbus` to 5.19.1 and 6.9.0. Targeted `cargo deny check advisories` reports only `chrono` for both platforms and editions. Full `cargo audit` still lists inactive `zbus` 4.4.0 via `secret-service`.
+
 - Logout from settings confirms success only after key removal. A GPUI test covers retry on failure and duplicate requests.
+
 - Separate limits for response bodies and page decoding were selected using 223 image headers and 9 API responses. See [measurements and limitations](AUDIT-1.8.1.md#объёмы-данных-и-выбор-лимитов) (Russian).
-- Publication and comment times use Jiff 1.1.1. All 110 comparisons with Chrono matched. Linux: 194 / 201 tests, each release grew by 279,368 bytes. Windows GNU: dev check and Clippy. Native Windows unavailable. `cargo deny check advisories` passed on four graphs; `cargo audit` still lists inactive `zbus` 4.4.0.
+
+- Publication and comment times use Jiff 1.1.1. All 110 comparisons with Chrono matched. Linux: 194 / 201 tests, each release grew by 279,368 bytes. Windows GNU: dev check and Clippy. `cargo deny check advisories` passed on four graphs; `cargo audit` still lists inactive `zbus` 4.4.0.
+
 - Removed the crate-wide `dead_code` exemption, unused methods and duplicate logic. Test helpers are isolated. `cargo machete --with-metadata` flagged `embed-resource`, which is required by `build.rs:8` on Windows.
+
 - Linux baseline: formatting, regular check, Clippy, tests (183 / 190), rustdoc, dev and release builds passed for both editions. Release sizes: 47.69 / 49.25 MiB.
+
 - [Step 2 results](AUDIT-1.8.1.md#итоговые-проверки-этапа-2) (Russian): the same Linux checks passed with 192 / 199 tests. Release sizes: 47.92 / 49.48 MiB, up 0.48% for both editions.
-- Windows GNU: dev cross-checks and Clippy passed for both editions. Missing D3D11 shaders blocked release checks. Native Windows was not tested.
+
+- Windows GNU: dev cross-checks and Clippy passed for both editions. Missing D3D11 shaders blocked release checks. 
+
 - [License policy](AUDIT-1.8.1.md#проверка-лицензий): full `cargo deny` passed for both editions (829 / 841 packages) and six target graphs. Distribution notices, license texts and source availability need separate verification.
 
 ### Version 1.8.0 — gallery links and system tray (2026-12-29)
