@@ -39,6 +39,7 @@ Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 - Updated `zbus` to 5.19.1 and 6.9.0. Targeted `cargo deny check advisories` reports only `chrono` for both platforms and editions. Full `cargo audit` still lists inactive `zbus` 4.4.0 via `secret-service`.
 - Logout from settings confirms success only after key removal. A GPUI test covers retry on failure and duplicate requests.
 - Separate limits for response bodies and page decoding were selected using 223 image headers and 9 API responses. See [measurements and limitations](AUDIT-1.8.1.md#объёмы-данных-и-выбор-лимитов) (Russian).
+- In an isolated project `jiff 1.1.1` matched `chrono 0.4.45` in 110 formatting comparisons. Jiff has a narrower date range. No migration was made.
 - Linux baseline: formatting, regular check, Clippy, tests (183 / 190), rustdoc, dev and release builds passed for both editions. Release sizes: 47.69 / 49.25 MiB.
 - Windows GNU: dev cross-checks and Clippy passed for both editions. Missing D3D11 shaders blocked release checks. Native Windows was not tested.
 - `cargo audit` and `cargo deny check` reported a `zbus` advisory, unmaintained dependencies and missing license approvals. No release published.

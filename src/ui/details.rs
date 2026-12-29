@@ -1339,6 +1339,19 @@ mod tests {
         assert_eq!(publication_time(i64::MAX, &chrono::Local), None);
     }
 
+    #[test]
+    fn publication_time_crosses_the_epoch_and_keeps_numeric_format() {
+        let zone = chrono::FixedOffset::east_opt(5 * 3600 + 45 * 60).unwrap();
+        for (ts, expected) in [
+            (-1, "1970-01-01 05:44:59 (UTC+05:45)"),
+            (0, "1970-01-01 05:45:00 (UTC+05:45)"),
+            (2_147_483_648, "2038-01-19 08:59:08 (UTC+05:45)"),
+        ] {
+            assert_eq!(publication_time(ts, &zone).as_deref(), Some(expected));
+        }
+        assert_eq!(publication_time(i64::MIN, &zone), None);
+    }
+
     /// Надпись кнопки экспорта CBZ (этап 9a): состояния — не запускалось,
     /// выполняется (прогресс), завершено, завершено с пропущенными, ошибка.
     #[test]

@@ -75,6 +75,7 @@ For `cargo build`, `cargo run` and `cargo test`, Cargo preserves line numbers in
 JPEG, PNG, GIF and WebP are explicitly enabled in `image`. GPUI adds its own formats, but the AVIF encoder (`ravif` and `rav1e`) is no longer compiled. To see build time per package, use `cargo build --locked --timings`; the report is written to `target/cargo-timings/cargo-timing.html`. See the [clean-build comparison](BUILD_BENCHMARK_EN.md).
 
 For publication times, `chrono` with the `clock` feature determines the system time-zone offset on the publication date. Tests use fixed offsets so results do not depend on the computer’s settings.
+See the [comparison with Jiff and instructions for reproducing it](AUDIT-1.8.1.md#оценка-замены-chrono) (Russian).
 
 Environment variables:
 
