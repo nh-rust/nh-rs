@@ -245,10 +245,7 @@ impl Render for GalleryAccount {
                         Button::new("comments-write")
                             .label(tr("Написать комментарий"))
                             .on_click(cx.listener(|this, _, _, cx| {
-                                cx.open_url(&format!(
-                                    "https://nhentai.net/g/{}/#comments",
-                                    this.id
-                                ));
+                                cx.open_url(&format!("{}#comments", super::gallery_url(this.id)));
                             })),
                     ),
             )

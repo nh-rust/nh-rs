@@ -4,7 +4,7 @@
 
 > English translation of [USER_GUIDE.md](USER_GUIDE.md). This document is AI-assisted and may contain errors.
 
-Instructions for version `1.7.0`.
+Instructions for version `1.8.0`.
 
 ## 📦 Installation
 
@@ -12,7 +12,7 @@ To install the latest release interactively, run `bash packaging/install-linux.s
 
 On Linux, DEB requires `sudo` and APT; AppImage and ZIP are placed under `~/.local`. After installation, nh-rs appears in the application menu. To uninstall, run `bash packaging/uninstall-linux.sh` and select the installed format. If both Flatpak branches are installed, choose one; shared shortcuts are removed when the last branch is uninstalled. Uninstalling does not remove settings, keyring entries or user data.
 
-- **Linux:** for DEB use `sudo apt install ./nh-rs_1.7.0-1_amd64.deb`. For AppImage, run `chmod +x nh-rs-1.7.0-x86_64.AppImage` and then start it. For portable ZIP, unpack the archive and run `nh-rs`. Flatpak requires Freedesktop Platform 25.08; see [Flatpak installation](../BUILD_EN.md#flatpak).
+- **Linux:** for DEB use `sudo apt install ./nh-rs_1.8.0-1_amd64.deb`. For AppImage, run `chmod +x nh-rs-1.8.0-x86_64.AppImage` and then start it. For portable ZIP, unpack the archive and run `nh-rs`. Flatpak requires Freedesktop Platform 25.08; see [Flatpak installation](../BUILD_EN.md#flatpak).
 - **Windows:** open the MSI, choose a directory in the wizard and confirm the all-users installation. Start **nh-rs** from the Start menu. Use NSIS for a per-user installation, or EXE / unpacked ZIP for a portable run. The app starts without a console. If MSI fails, [create an installer log](../BUILD_EN.md#msi).
 
 After a manual build, packages are in `dist/` at the repository root. Dependencies and format-specific instructions are in the [manual build guide](../BUILD_EN.md).
@@ -90,6 +90,8 @@ The first artist name appears below a card title. With multiple artists, the car
 
 ## 📖 Reading
 
+On a gallery page, **Copy link** puts its nhentai URL on the clipboard, and **Open in browser** opens the same page in your default browser.
+
 1. The catalog has a cover thumbnail beside each title. Gallery details show the cover and title. When present, groups, parodies and characters appear on separate rows beneath the artists, with the remaining tags listed below. Select a tag to browse its galleries. **Published on the site** shows the publication date and time in the computer’s time zone when present in service data; the UTC offset for that date is shown in parentheses. The page-preview grid is below; click a thumbnail to open it in the reader.
 2. **Larger page previews** switches to larger thumbnails. The exact size depends on the window width. Select **Smaller page previews** to return to normal. The choice applies to all galleries.
 3. Hold the left mouse button on a page preview to inspect it quickly. After 0.5 seconds, a full-size overlay opens over the details page. It remains open while the button is held and closes on release. A short click opens the regular reader at that page.
@@ -161,6 +163,17 @@ Open **Settings** from the sidebar. Section tabs are on the left in wide windows
 
 The settings file contains no secrets: `settings.toml` is under the application config directory (XDG on Linux, Known Folders on Windows).
 
+### System tray
+
+Turn on **Show tray icon** in **Settings → Interface → System tray**. When a tray is available, you can enable **Close to tray** and **Start at sign-in**. Startup opens the normal window when you sign into your desktop. If you move a portable ZIP installation or AppImage, re-enable startup from its new location. Turning off the tray icon also turns off login startup.
+
+- **Open nh-rs** restores the same screen, including the current reader page.
+- **Clear cache** asks for confirmation and removes temporary images. Downloaded offline copies are kept.
+- **Check for updates** posts a system notification when a newer version is available. Click it or select **A nh-rs update is available** in the tray to open **Settings → About**. From there, install a compatible portable update or open the release for manual installation.
+- **Sign out of nh-rs** removes the saved API key after confirmation and quits. **Quit nh-rs** exits and keeps you signed in. Both actions stop local access.
+
+On Linux, the tray needs a panel with StatusNotifierItem/AppIndicator support. Menu icons and notification actions depend on the desktop environment. Flatpak needs a working Background portal for login startup.
+
 ### Connection and proxy
 
 Open **Connection** on the first-launch screen before entering a key, or from Settings. Choose a mode:
@@ -182,6 +195,8 @@ your phone is connected to. Both devices must be on the same private IPv4
 subnet. Scan the QR code with your phone or open the full one-time link from
 Settings on it. The QR and link share one use and expire after two minutes.
 Select **New link and QR code** for another device or after expiration.
+
+**Turn on local access** in the tray copies the one-time link and shows its QR code in Settings when the app is visible, or in the PC's default browser when it is minimized. On Wayland desktops without background clipboard support, copy the link manually in Settings. If several network addresses are available, choose one in nh-rs first. Subsequent tray starts in the same app session reuse the selected address while it is available. Closing to tray keeps the server running; select **Turn off local access** to stop it.
 
 The browser provides the catalog, search, gallery details and reader as well
 as bookmarks and history shared with the PC, plus settings. The browser tab

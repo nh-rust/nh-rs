@@ -366,6 +366,7 @@ PowerShell for VS.
   с версией `gpui`; при нерешаемом конфликте спросите пользователя.
 - **Keyring на Linux возвращает ошибку** — не запущен провайдер Secret Service
   (GNOME Keyring/KWallet) или недоступен D-Bus; см. `docs/SECURITY.md`.
+- **Трей Linux недоступен** — нужна панель со StatusNotifierItem/AppIndicator в пользовательской D-Bus-сессии. Для `ksni` не нужны GTK или libappindicator. У Flatpak автозапуск зависит от портала Background; у `local-web` фоновое копирование на Wayland — от поддержки data control композитором.
 
 ## Установка последнего Linux-релиза
 `bash packaging/install-linux.sh` загружает метаданные GitHub Releases и предлагает DEB, AppImage, portable ZIP или Flatpak. Для другого репозитория можно задать `NH_RS_REPO=owner/repo`. Нужны `curl` и Python 3; DEB использует APT/`sudo`, Flatpak требует установленный CLI. Скрипт проверяет пути ZIP перед распаковкой. Для AppImage и ZIP он создаёт отдельные `.desktop`-ярлыки в `$XDG_DATA_HOME/applications` (по умолчанию `~/.local/share/applications`) с абсолютным путём запуска и устанавливает иконку из `assets/`, если она доступна. DEB и Flatpak поставляют ярлыки в пакетах.

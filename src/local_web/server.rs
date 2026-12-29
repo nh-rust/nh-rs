@@ -1,6 +1,7 @@
 //! A short-lived listener and its connections, owned by the desktop app.
 
 use std::io;
+use std::io::Cursor;
 use std::net::TcpListener;
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,6 +22,7 @@ use tokio::{
 use super::{
     UiEvent,
     auth::Auth,
+    browser_qr::BrowserQr,
     network::{self, Lan},
     routes::{self, Web},
 };
@@ -32,6 +34,7 @@ const MAX_CONNECTIONS: usize = 32;
 pub(crate) struct Invitation {
     pub(crate) link: secrecy::SecretString,
     pub(crate) qr: Arc<RenderImage>,
+    png: Arc<[u8]>,
 }
 
 /// Dropping the listener owner immediately revokes access and signals shutdown.
@@ -39,6 +42,7 @@ pub(crate) struct Server {
     origin: String,
     auth: Arc<Auth>,
     shutdown: Option<oneshot::Sender<()>>,
+    browser: Option<Arc<BrowserQr>>,
     pub(crate) invitation: Option<Invitation>,
 }
 
@@ -64,17 +68,32 @@ impl Server {
         };
         let (shutdown, stopped) = oneshot::channel();
         let web = Arc::new(Web::new(host, origin.clone(), api, loader, ui));
+        let browser = BrowserQr::bind(web.auth.clone())
+            .ok()
+            .and_then(|(socket, qr)| {
+                let _runtime = runtime.enter();
+                tokio::net::TcpListener::from_std(socket)
+                    .ok()
+                    .map(|listener| (listener, qr))
+            });
         let mut server = Self {
             origin,
             auth: web.auth.clone(),
             shutdown: Some(shutdown),
+            browser: browser.as_ref().map(|(_, qr)| qr.clone()),
             invitation: None,
         };
         server.renew_invitation()?;
         std::thread::Builder::new()
             .name("nh-rs-local-web".into())
             .spawn(move || {
-                runtime.block_on(serve(listener, lan, web, stopped));
+                runtime.block_on(async move {
+                    let qr = browser.map(|(listener, qr)| tokio::spawn(qr.serve(listener)));
+                    serve(listener, lan, web, stopped).await;
+                    if let Some(qr) = qr {
+                        qr.abort();
+                    }
+                });
                 runtime.shutdown_background();
             })?;
         Ok(server)
@@ -85,8 +104,18 @@ impl Server {
         &self.origin
     }
 
+    /// Show the current QR in the PC's browser, without using up the invitation.
+    pub(crate) fn browser_qr(&self) -> Option<String> {
+        let browser = self.browser.as_ref()?;
+        browser.set(Some(self.invitation.as_ref()?.png.clone()));
+        Some(browser.url())
+    }
+
     /// Invalidate the previous invitation and create a new two-minute QR.
     pub(crate) fn renew_invitation(&mut self) -> io::Result<()> {
+        if let Some(browser) = &self.browser {
+            browser.set(None);
+        }
         let token = self.auth.issue_pair()?;
         let link = format!("{}/#{}", self.origin, token.expose_secret());
         let code = qrcode::QrCode::new(&link).map_err(|_| io::Error::other("cannot create QR"))?;
@@ -108,9 +137,14 @@ impl Server {
                 }
             }
         }
+        let mut png = Cursor::new(Vec::new());
+        pixels
+            .write_to(&mut png, image::ImageFormat::Png)
+            .map_err(io::Error::other)?;
         self.invitation = Some(Invitation {
             link: link.into(),
             qr: Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])),
+            png: png.into_inner().into(),
         });
         Ok(())
     }
@@ -120,6 +154,9 @@ impl Server {
         let status = self.auth.status();
         if status.1.is_none() {
             self.invitation = None;
+            if let Some(browser) = &self.browser {
+                browser.set(None);
+            }
         }
         status
     }
@@ -127,6 +164,9 @@ impl Server {
     /// Revoke all credentials and close outstanding connections without stopping the listener.
     pub(crate) fn revoke_all(&mut self) {
         self.auth.revoke(false);
+        if let Some(browser) = &self.browser {
+            browser.set(None);
+        }
         self.invitation = None;
     }
 }

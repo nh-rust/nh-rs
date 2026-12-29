@@ -2,8 +2,8 @@
 
 [Русская версия](PROGRESS.md)
 
-**Current source version:** 1.7.0
-**Updated:** 2026-12-28
+**Current source version:** 1.8.0
+**Updated:** 2026-12-29
 
 | Stage | Name                                     | Status | Tag                               | Date       |
 | ----- | ---------------------------------------- | ------ | --------------------------------- | ---------- |
@@ -28,8 +28,17 @@
 | 1.5.2 | Single-page mode fix                     | ✅      | `v1.5.2`                          | 2026-12-27 |
 | 1.6.0 | Trending, galleries, reader, and proxies | ✅      | `v1.6.0`                          | 2026-12-28 |
 | 1.7.0 | Local web access                         | ✅      | `v1.7.0`                          | 2026-12-28 |
+| 1.8.0 | Gallery links and system tray           | ✅      | `v1.8.0`                          | 2026-12-29 |
 
 Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
+
+### Version 1.8.0 — gallery links and system tray (2026-12-29)
+
+- Added gallery link actions, optional system tray and login startup, temporary cache clearing, sign-out confirmation, update checks and tray control for `local-web`. Updated metadata and Russian and English documentation.
+- **Linux:** formatting, Clippy, debug builds, rustdoc and tests passed for both editions: 183 for `minimum`, 189 for `local-web`. No duplicate GPUI; validated AppStream, the desktop entry and Flatpak JSON.
+- **Linux with mock data:** checked menu order, restoring Settings and the same gallery page, gallery copy and browser URLs, cache confirmation, quitting, and cancelling or confirming sign-out with a session key. Verified creating and removing the XDG Autostart entry, the QR code in Settings, the one-time link on the clipboard, and opening the loopback QR from a hidden window using a browser stub. The QR page test covers loopback binding, no-store and preserving the invitation on view.
+- The update check used a stub GitHub response. Clicking an OS notification and actual startup on the next login, including via the Flatpak portal, were not tested in a desktop session.
+- **Windows:** `cargo check --target x86_64-pc-windows-gnu --all-targets` passed for both editions; native runtime was not tested.
 
 ### Version 1.7.0 — local web access (2026-12-28)
 

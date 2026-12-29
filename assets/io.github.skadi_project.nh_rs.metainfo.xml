@@ -25,6 +25,12 @@
     <content_attribute id="sex-themes">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="1.8.0" date="2026-12-29">
+      <description>
+        <p>Copy gallery links or open them in the browser. Enable the system tray, close to tray or start at sign-in. Check for updates and manage local access from the tray.</p>
+        <p xml:lang="ru">Копируйте ссылки на работы или открывайте их в браузере. Включайте системный трей, сворачивание при закрытии и запуск при входе в систему. Проверяйте обновления и управляйте локальным доступом из трея.</p>
+      </description>
+    </release>
     <release version="1.7.0" date="2026-12-28">
       <description>
         <p>Choose the local-web edition to browse, read and view comments on a phone over the local network. Pair with a one-time QR code and share bookmarks, reading history and appearance with the desktop app.</p>

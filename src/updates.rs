@@ -38,7 +38,7 @@ impl BuildVariant {
 }
 
 /// Результат проверки. Отсутствие публичного релиза не подтверждает актуальность.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Update {
     Current,
     Available {

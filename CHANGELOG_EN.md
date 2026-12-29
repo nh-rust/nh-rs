@@ -6,6 +6,15 @@
 
 All notable project changes are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
+## [1.8.0] - 2026-12-29
+
+### Added
+
+- Gallery details have icon buttons for copying the gallery link or opening it on nhentai in the default browser.
+- Interface settings can enable the system tray, close to tray, and start nh-rs at sign-in. Reopening the window restores the current screen.
+- The tray menu can clear the temporary cache, check for updates, sign out after confirmation, or quit the app. An update notification opens the About section.
+- The `local-web` edition can toggle local access from the tray, copy the one-time link, and show its QR code inside nh-rs or in the PC's browser.
+
 ## [1.7.0] - 2026-12-28
 
 ### Added

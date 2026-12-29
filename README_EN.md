@@ -10,7 +10,7 @@
 ![GPUI](https://img.shields.io/badge/GUI-GPUI-5B8DEF?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-lightgrey?style=for-the-badge)
 ![API](https://img.shields.io/badge/API-nhentai%20v2-ED2553?style=for-the-badge)
-![Version](https://img.shields.io/badge/Version-v1.7.0-green?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-v1.8.0-green?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 ![Audience](https://img.shields.io/badge/Service%20content-18%2B-critical?style=for-the-badge)
 
@@ -30,7 +30,7 @@
 - **Catalog and search:** responsive grid and search by title, artists, groups, and tags.
 - **Trending now:** a separate selection from the service, with refresh and catalog filters.
 - **Filters:** language, page-count condition, excluded tags and sort order saved as a preset.
-- **Gallery details:** large cover, clickable artists and tags, separate rows for groups, parodies and characters, publication date and time in the local time zone, configurable page previews and quick preview enlargement.
+- **Gallery details:** large cover, clickable artists and tags, separate rows for groups, parodies and characters, publication date and time in the local time zone, page previews, and buttons to copy the gallery link or open it in a browser.
 - **Reader:** vertical scrolling or single-page reading with highlighted page-turn areas and RTL support, plus page preloading and caching.
 - **Shelf library:** local bookmarks, reading history and resume from the last page.
 - **Following:** follow artists and groups from their galleries and see a new-work counter.
@@ -39,6 +39,7 @@
 - **Offline and export:** read downloaded works offline and save galleries as CBZ archives.
 - **Appearance:** seven themes with color previews and an optional tint for reader pages.
 - **Settings:** key management, reading preferences, offline storage usage, and separate cleanup options.
+- **[System tray](docs/USER_GUIDE_EN.md#system-tray):** close to tray, start at sign-in, clear the cache, get update notifications, and manage local access in the `local-web` edition.
 - **Proxy:** system (including GSettings on Linux), direct, HTTP, HTTPS, and SOCKS5 with remote DNS. Test and apply connection settings before entering a key.
 - **Interface language:** Russian, English or automatic system-language selection; the built-in interface is 100% translated into English.
 - **Security:** the API key is stored in the system keyring; Linux also has the encrypted-file fallback described in the security guide.
@@ -65,7 +66,7 @@ Both scripts ask which edition to install before asking for a format. Press Ente
 
 ## 🚀 Project status
 
-The source version is **1.7.0**. See the [changelog](CHANGELOG_EN.md#170---2026-12-28) for changes and the [releases page](https://github.com/nh-rust/nh-rs/releases) for published packages.
+The source version is **1.8.0**. See the [changelog](CHANGELOG_EN.md#180---2026-12-29) for changes and the [releases page](https://github.com/nh-rust/nh-rs/releases) for published packages.
 
 - [What's new](CHANGELOG_EN.md)
 - [Report a problem](https://github.com/nh-rust/nh-rs/issues)

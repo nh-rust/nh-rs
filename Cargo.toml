@@ -1,6 +1,6 @@
 [package]
 name = "nh-rs"
-version = "1.7.0"
+version = "1.8.0"
 edition = "2024"
 description = "Desktop manga browser for the nhentai API, built with Rust and GPUI"
 license = "MIT"
@@ -63,12 +63,17 @@ gpui_platform = { version = "=0.3.0", default-features = false, features = ["fon
 
 [target.'cfg(target_os = "linux")'.dependencies]
 age = "0.13"
+ashpd = { version = "0.14.3", default-features = false, features = ["background", "async-io"] }
 gio = "0.22.11"
 keyring = { version = "3", default-features = false, features = ["sync-secret-service", "crypto-rust"] }
+ksni = { version = "0.4.0", default-features = false, features = ["blocking", "zruntime", "ayatana"] }
+wl-clipboard-rs = { version = "0.9.5", optional = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 keyring = { version = "3", default-features = false, features = ["windows-native"] }
 reqwest = { version = "0.12", default-features = false, features = ["system-proxy"] }
+tray-icon = { version = "0.29.0", default-features = false }
+windows-registry = "0.6.1"
 
 [dev-dependencies]
 # test-support: TestAppContext и #[gpui::test] для UI-тестов (этап 5).
@@ -83,6 +88,7 @@ embed-resource = "3.0.12"
 local-web = [
   "dep:axum", "dep:base64", "dep:getrandom", "dep:hyper", "dep:hyper-util",
   "dep:if-addrs", "dep:qrcode", "dep:subtle", "tokio/net", "tokio/rt", "tokio/macros",
+  "dep:wl-clipboard-rs",
 ]
 
 # Метаданные пакета deb (§10 `AGENTS.md`, этап 10): бинарник, desktop-файл

@@ -456,3 +456,12 @@ The stage is split into substages, each with its own commit and tag (§12).
 **Platform checks:** end-to-end flow verified on Linux with mocks. See the [progress log](PROGRESS_EN.md).
 
 **User decisions:** web feature scope approved; transport is HTTP on LAN with UI warning, 30-minute idle / 8-hour maximum sessions and a revoke-all button.
+
+## Version 1.8.0 — gallery links and system tray
+
+- [x] **1.8a:** add icon buttons to copy gallery URLs and open them in the browser.
+- [x] **1.8b:** implement the optional Windows and Linux tray, close to tray, restore the current screen, and login startup. Show menu icons where supported.
+- [x] **1.8c:** quit, confirm sign-out and key removal, clear the temporary cache, open update settings from a notification, and manage local access with QR display in the desktop app or browser.
+- [x] **1.8d:** sync metadata and bilingual documentation, check both editions, and record the Linux and Windows results.
+
+**Platform checks:** Linux testing and Windows cross-checks; see the [progress log](PROGRESS_EN.md) for coverage and limitations.

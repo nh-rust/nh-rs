@@ -1,6 +1,7 @@
 //! Optional, process-local HTTP access to the desktop library.
 
 mod auth;
+mod browser_qr;
 pub(crate) mod network;
 mod routes;
 mod server;
@@ -10,6 +11,9 @@ pub(crate) use server::Server;
 use crate::api::{ApiError, ApiHandle, Pagination, models::Comment};
 use crate::settings::{LanguageSetting, ThemeSetting};
 use crate::store::HistoryEntry;
+
+/// Warning shared by the desktop control and loopback-only QR view.
+pub(crate) const LAN_WARNING: &str = "Используйте только доверенную локальную сеть. HTTP не шифрует страницы и данные сессии: другие участники сети могут их перехватить.";
 
 /// Changes to show on the desktop, and appearance writes that must run on its UI thread.
 pub(crate) enum UiEvent {

@@ -51,10 +51,10 @@ use crate::ui::shelf::Shelf;
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::Disableable as _;
-use gpui_component::Root;
 use gpui_component::button::Button;
 
 mod api;
+mod desktop;
 mod export;
 mod images;
 #[cfg(feature = "local-web")]
@@ -161,8 +161,10 @@ enum Screen {
 
 /// Сохраняем открытый экран вместе с полями ввода и позицией прокрутки.
 enum Previous {
+    Startup(Screen),
     Catalog(Entity<LibraryView>, Screen),
     Details(Entity<DetailsView>, Screen),
+    Reader(Entity<ReaderView>, Entity<DetailsView>, Screen),
     Saved(Entity<SavedView>),
     Tags(Entity<TagsView>),
     Settings(Entity<SettingsView>),
@@ -173,6 +175,9 @@ enum Previous {
 impl AppView {
     fn current_previous(&self) -> Option<Previous> {
         match self.screen {
+            Screen::Boot | Screen::Onboarding | Screen::StorageChoice | Screen::FirstConnection => {
+                Some(Previous::Startup(self.screen))
+            }
             Screen::Library | Screen::Popular => self
                 .library
                 .clone()
@@ -181,12 +186,16 @@ impl AppView {
                 .details
                 .clone()
                 .map(|d| Previous::Details(d, self.details_origin)),
+            Screen::Reader => {
+                let reader = self.reader.clone()?;
+                let details = self.details.clone()?;
+                Some(Previous::Reader(reader, details, self.details_origin))
+            }
             Screen::Saved => self.saved.clone().map(Previous::Saved),
             Screen::Tags => self.tags.clone().map(Previous::Tags),
             Screen::Settings => self.settings.clone().map(Previous::Settings),
             Screen::Profile => self.profile.clone().map(Previous::Profile),
             Screen::Followed => Some(Previous::Followed),
-            _ => None,
         }
     }
     fn remember(&mut self) {
@@ -221,6 +230,7 @@ impl AppView {
                 self.go_home(cx);
                 return;
             }
+            Some(Previous::Startup(screen)) => self.screen = screen,
             Some(Previous::Catalog(library, screen)) => {
                 self.library = Some(library.clone());
                 self.screen = screen;
@@ -235,6 +245,12 @@ impl AppView {
                 self.details = Some(details);
                 self.details_origin = origin;
                 self.screen = Screen::Details;
+            }
+            Some(Previous::Reader(reader, details, origin)) => {
+                self.reader = Some(reader);
+                self.details = Some(details);
+                self.details_origin = origin;
+                self.screen = Screen::Reader;
             }
             Some(Previous::Saved(saved)) => {
                 saved.update(cx, |v, cx| v.refresh(cx));
@@ -266,8 +282,12 @@ impl AppView {
         if let Some(current) = self.current_previous() {
             self.history.push(current);
         }
+        if self.screen == Screen::Reader {
+            self.reader = None;
+        }
         self.details = None;
         match next {
+            Previous::Startup(screen) => self.screen = screen,
             Previous::Catalog(library, screen) => {
                 self.library = Some(library.clone());
                 self.screen = screen;
@@ -282,6 +302,12 @@ impl AppView {
                 self.details = Some(details);
                 self.details_origin = origin;
                 self.screen = Screen::Details;
+            }
+            Previous::Reader(reader, details, origin) => {
+                self.reader = Some(reader);
+                self.details = Some(details);
+                self.details_origin = origin;
+                self.screen = Screen::Reader;
             }
             Previous::Saved(saved) => {
                 saved.update(cx, |v, cx| v.refresh(cx));
@@ -390,8 +416,7 @@ impl AppView {
                     if app.backend == SecretBackend::Keyring {
                         app.boot_keyring(cx);
                     } else {
-                        app.screen = Screen::Onboarding;
-                        cx.notify();
+                        app.finish_boot(Screen::Onboarding, cx);
                     }
                 });
             })
@@ -415,24 +440,33 @@ impl AppView {
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = task.await;
             this.update(cx, |this, cx| {
-                match result {
+                let screen = match result {
                     Ok(Some(key)) => {
                         this.account_key = Some(key);
                         // Ключ есть — сразу каталог; валидация ленивая (§6):
                         // 401/403 с контент-экрана вернёт на Onboarding.
-                        this.screen = Screen::Library;
+                        Screen::Library
                     }
-                    Ok(None) => this.screen = Screen::Onboarding,
+                    Ok(None) => Screen::Onboarding,
                     Err(err) => {
                         tracing::warn!(%err, "хранилище недоступно при старте");
-                        this.screen = Screen::StorageChoice;
+                        Screen::StorageChoice
                     }
-                }
-                cx.notify();
+                };
+                this.finish_boot(screen, cx);
             })
             .ok();
         })
         .detach();
+    }
+
+    fn finish_boot(&mut self, screen: Screen, cx: &mut Context<Self>) {
+        if let Some(Previous::Startup(previous @ Screen::Boot)) = self.history.last_mut() {
+            *previous = screen;
+        } else {
+            self.screen = screen;
+        }
+        cx.notify();
     }
 
     fn on_onboarding_notify(
@@ -440,16 +474,29 @@ impl AppView {
         entity: Entity<OnboardingView>,
         cx: &mut Context<AppView>,
     ) {
-        if this.onboarding != entity || this.screen != Screen::Onboarding {
+        if this.onboarding != entity {
             return;
         }
-        match entity.read(cx).outcome() {
-            Some(OnboardingOutcome::StorageUnavailable) => this.screen = Screen::StorageChoice,
+        let in_settings = this.screen == Screen::Settings
+            && matches!(
+                this.history.last(),
+                Some(Previous::Startup(Screen::Onboarding))
+            );
+        if !in_settings && this.screen != Screen::Onboarding {
+            return;
+        }
+        let next = match entity.read(cx).outcome() {
+            Some(OnboardingOutcome::StorageUnavailable) => Screen::StorageChoice,
             Some(OnboardingOutcome::KeySaved) => {
                 this.account_key = entity.update(cx, |view, _| view.take_saved_key());
-                this.screen = Screen::Library;
+                Screen::Library
             }
             _ => return,
+        };
+        if in_settings {
+            *this.history.last_mut().unwrap() = Previous::Startup(next);
+        } else {
+            this.screen = next;
         }
         cx.notify();
     }
@@ -497,6 +544,7 @@ impl AppView {
         #[cfg(feature = "local-web")]
         self.local_access.update(cx, |view, cx| view.stop(cx));
         self.account_key = None;
+        self.close_reader(cx);
         self.saved = None;
         self.settings = None;
         self.profile = None;
@@ -704,6 +752,7 @@ impl AppView {
             return;
         }
         self.remember();
+        self.close_reader(cx);
         self.details = None;
         let theme = Settings::load().theme;
         let view = cx.new(|cx| {
@@ -1433,7 +1482,7 @@ impl Render for AppView {
             .size_full()
             .bg(palette.background)
             .text_color(palette.text)
-            .when(home_enabled && !reader, |e| {
+            .when(home_enabled && !reader && self.account_key.is_some(), |e| {
                 e.child(self.sidebar(window, cx))
             })
             .when(reader, |e| {
@@ -1502,6 +1551,7 @@ fn main() {
         .with_assets(gpui_kit_assets::Assets)
         .run(move |cx| {
             ui::theme::init_components(cx);
+            cx.set_app_identity(desktop::APP_ID, "nh-rs");
             // Тема из settings.toml до открытия окна (§9, этап 6): палитра
             // в глобаль + виджеты gpui-component. До открытия окон нет —
             // `Theme::change` просто применит режим.
@@ -1511,32 +1561,6 @@ fn main() {
             cx.set_reduce_motion(!settings.animations_enabled);
             set_palette(Palette::selected(settings.theme), cx);
             ui::scale::apply(settings.ui_scale, cx);
-            let mut initial = size(px(1340.), px(860.));
-            if let Some(display) = cx.primary_display() {
-                let available = display.bounds().size;
-                initial.width = initial.width.min(available.width * 0.94);
-                initial.height = initial.height.min(available.height * 0.9);
-            }
-            cx.open_window(
-                WindowOptions {
-                    titlebar: Some(TitlebarOptions {
-                        title: Some(env!("CARGO_PKG_NAME").into()),
-                        ..Default::default()
-                    }),
-                    app_id: Some("io.github.skadi_project.nh_rs".into()),
-                    icon: image::load_from_memory(include_bytes!("../assets/logo.png"))
-                        .ok()
-                        .map(|icon| Arc::new(icon.to_rgba8())),
-                    window_bounds: Some(WindowBounds::centered(None, initial, cx)),
-                    window_min_size: Some(size(px(560.), px(480.))),
-                    ..Default::default()
-                },
-                |window, cx| {
-                    let view = cx.new(AppView::new);
-                    // Components require their `Root` host as the window root view.
-                    cx.new(|cx| Root::new(view, window, cx))
-                },
-            )
-            .detach_and_log_err(cx);
+            desktop::Desktop::start(&settings, cx);
         });
 }

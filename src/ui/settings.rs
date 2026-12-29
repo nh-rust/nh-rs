@@ -12,10 +12,11 @@
 //! - «Выйти» → удаление ключа согласно бэкенду (§6.2) и Onboarding.
 
 mod about;
+pub(crate) use about::update_message;
 #[cfg(feature = "local-web")]
 mod local_access;
 #[cfg(feature = "local-web")]
-pub(crate) use local_access::LocalAccess;
+pub(crate) use local_access::{LocalAccess, TrayInvitation};
 
 use crate::ui::i18n::{TRANSLATION_PERCENT, tr, tr_format, tr_static};
 use crate::ui::scale::{self, scaled_px};
@@ -179,6 +180,21 @@ impl Section {
 }
 
 impl SettingsView {
+    pub(crate) fn show_storage(&mut self, cx: &mut Context<Self>) {
+        self.show_section(Section::Storage, cx);
+    }
+
+    #[cfg(feature = "local-web")]
+    pub(crate) fn show_local_access(&mut self, cx: &mut Context<Self>) {
+        self.show_section(Section::LocalAccess, cx);
+    }
+
+    fn show_section(&mut self, section: Section, cx: &mut Context<Self>) {
+        self.section = section;
+        self.scroll.set_offset(point(px(0.), px(0.)));
+        cx.notify();
+    }
+
     /// Создаёт экран настроек для текущей темы и бэкенда. Поля фильтров
     /// предзаполняются текущим пресетом при первом render
     /// ([`ensure_filter_inputs`](Self::ensure_filter_inputs) читает
@@ -192,6 +208,9 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(&downloads, |_, _, cx| cx.notify()).detach();
+        if let Some(desktop) = crate::desktop::Desktop::get(cx) {
+            cx.observe(&desktop, |_, _, cx| cx.notify()).detach();
+        }
         let settings = Settings::load();
         Self {
             section: Section::default(),
@@ -562,6 +581,65 @@ impl SettingsView {
             )
             .when_some(self.animations_notice, |el, notice| {
                 el.child(notice.render(cx))
+            })
+            .when_some(crate::desktop::Desktop::get(cx), |el, desktop| {
+                let integration = desktop.read(cx);
+                let prefs = integration.preferences();
+                let busy = integration.busy();
+                let available = integration.tray_available();
+                let options = [
+                    (
+                        "settings-tray",
+                        "Показывать иконку в трее",
+                        prefs.enabled,
+                        busy,
+                    ),
+                    (
+                        "settings-close-to-tray",
+                        "Сворачивать в трей при закрытии",
+                        prefs.close_to_tray,
+                        busy || !available,
+                    ),
+                    (
+                        "settings-autostart",
+                        "Запускать при входе в систему",
+                        prefs.autostart,
+                        busy || !available,
+                    ),
+                ];
+                el.child(div().text_sm().mt_2().child(tr("Системный трей")))
+                    .children(options.into_iter().map(|(id, label, checked, disabled)| {
+                        let desktop = desktop.clone();
+                        Checkbox::new(id)
+                            .label(tr_static(label))
+                            .checked(checked)
+                            .disabled(disabled)
+                            .on_click(move |checked, _, cx| {
+                                desktop.update(cx, |view, cx| {
+                                    let mut prefs = view.preferences();
+                                    match id {
+                                        "settings-tray" => prefs.enabled = *checked,
+                                        "settings-close-to-tray" => prefs.close_to_tray = *checked,
+                                        _ => prefs.autostart = *checked,
+                                    }
+                                    view.apply_preferences(prefs, cx);
+                                });
+                            })
+                    }))
+                    .when_some(
+                        integration.settings_error().or_else(|| {
+                            (prefs.enabled && !busy && !available)
+                                .then_some("Системный трей недоступен в текущем окружении.")
+                        }),
+                        |el, error| {
+                            el.child(
+                                div()
+                                    .text_sm()
+                                    .text_color(palette.error)
+                                    .child(tr_static(error)),
+                            )
+                        },
+                    )
             })
     }
 

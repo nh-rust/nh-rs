@@ -239,6 +239,7 @@ For [DEB](../BUILD_EN.md#deb), Arch uses Docker with Debian 13 amd64 and Debian/
 - **fontconfig/wayland/xkbcommon is missing during build:** install the development packages for your distribution from System dependencies.
 - **gpui/gpui-component version conflict:** compare the `gpui-component` Cargo.toml with the selected `gpui` version; ask the user if the conflict cannot be resolved.
 - **Linux keyring returns an error:** Secret Service (GNOME Keyring/KWallet) or D-Bus is not running; see `docs/SECURITY_EN.md`.
+- **Linux tray is unavailable:** the user's D-Bus session needs a panel supporting StatusNotifierItem/AppIndicator. `ksni` does not need GTK or libappindicator. Flatpak login startup requires the Background portal; the `local-web` tray clipboard on Wayland requires compositor support for data control.
 
 ## Installing the latest Linux release
 

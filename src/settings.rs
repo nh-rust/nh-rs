@@ -230,6 +230,8 @@ pub struct Settings {
     pub reader_rtl: bool,
     /// Показывать декоративные UI-анимации.
     pub animations_enabled: bool,
+    /// System tray and login startup preferences.
+    pub tray: TraySettings,
     /// Компактное отображение каталога, поиска и подборок.
     pub catalog_dense: bool,
     /// Увеличенный вдвое размер миниатюр страниц на экране деталей.
@@ -255,6 +257,7 @@ impl Default for Settings {
             reader_mode: ReaderMode::default(),
             reader_rtl: false,
             animations_enabled: true,
+            tray: TraySettings::default(),
             catalog_dense: false,
             details_previews_large: false,
             export_dir: None,
@@ -262,6 +265,18 @@ impl Default for Settings {
             tag_sorts: std::collections::BTreeMap::new(),
         }
     }
+}
+
+/// Optional desktop integration; older settings keep all options off.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct TraySettings {
+    /// Register a tray icon for this session.
+    pub enabled: bool,
+    /// Keep the app running after the desktop window closes.
+    pub close_to_tray: bool,
+    /// Start nh-rs when the user logs into the desktop.
+    pub autostart: bool,
 }
 
 /// Способ сортировки тегов в конкретной вкладке.
@@ -437,6 +452,11 @@ mod tests {
     #[test]
     fn serde_roundtrip() {
         let settings = Settings {
+            tray: TraySettings {
+                enabled: true,
+                close_to_tray: true,
+                autostart: false,
+            },
             proxy: Default::default(),
             secret_backend: SecretBackend::Session,
             theme: ThemeSetting::Light,
@@ -461,6 +481,7 @@ mod tests {
         assert_eq!(back.theme, ThemeSetting::Light);
         assert_eq!(back.language, LanguageSetting::English);
         assert_eq!(back.ui_scale, UiScale::Percent125);
+        assert_eq!(back.tray, settings.tray);
         assert!(back.catalog_dense);
         assert!(back.details_previews_large);
         assert!(back.export_skip_prompt);
@@ -477,6 +498,7 @@ mod tests {
         assert_eq!(settings.reader_mode, ReaderMode::Continuous);
         assert!(!settings.reader_rtl);
         assert!(settings.animations_enabled);
+        assert_eq!(settings.tray, TraySettings::default());
         assert_eq!(settings.ui_scale, UiScale::Percent100);
     }
 

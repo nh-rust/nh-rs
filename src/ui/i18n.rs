@@ -82,10 +82,43 @@ fn english(text: &str) -> Option<&'static str> {
         "Язык:" => "Language:",
         "Персонажи:" => "Characters:",
         "Интерфейс" => "Interface",
+        "Скопировать ссылку" => "Copy link",
+        "Ссылка скопирована" => "Link copied",
+        "Открыть в браузере" => "Open in browser",
+        "Системный трей" => "System tray",
+        "Показывать иконку в трее" => "Show tray icon",
+        "Сворачивать в трей при закрытии" => "Close to tray",
+        "Запускать при входе в систему" => "Start at sign-in",
+        "Системный трей недоступен в текущем окружении." => {
+            "The system tray is unavailable in the current desktop environment."
+        }
+        "Не удалось изменить автозапуск." => {
+            "Could not change login startup."
+        }
+        "Не удалось сохранить настройки трея." => {
+            "Could not save tray settings."
+        }
+        "Открыть nh-rs" => "Open nh-rs",
+        "Выйти из nh-rs" => "Sign out of nh-rs",
+        "Закрыть nh-rs" => "Quit nh-rs",
+        "Выйти из текущего аккаунта?" => "Sign out of the current account?",
+        "Сохранённый API-ключ будет удалён, а nh-rs закроется. При следующем запуске потребуется ввести ключ заново." => {
+            "Your saved API key will be removed and nh-rs will quit. You will need to enter a key the next time you start nh-rs."
+        }
+        "Не удалось удалить API-ключ. Выход не выполнен." => {
+            "Could not remove the API key. You are still signed in."
+        }
+        "Доступно обновление nh-rs" => "A nh-rs update is available",
+        "Не удалось скопировать ссылку автоматически. Скопируйте её в разделе «Локальный доступ»." => {
+            "The link could not be copied automatically. Copy it in Local access."
+        }
         "Чтение и каталог" => "Reading and library",
         "Загрузки и хранилище" => "Downloads and storage",
         "Подключение" => "Connection",
         "Локальный доступ" => "Local access",
+        "Одноразовая ссылка больше не действует." => {
+            "The one-time link is no longer valid."
+        }
         "Обновите на версию с поддержкой local-web" => {
             "Upgrade to a version with local-web support"
         }

@@ -165,35 +165,24 @@ pub fn read_keyring_key() -> Result<Option<SecretString>, SecretsError> {
 /// `session`: ключ жил только в памяти временного хранилища и затирается при
 /// drop — делать нечего.
 pub fn delete_stored_key(backend: SecretBackend) {
+    if let Err(error) = try_delete_stored_key(backend) {
+        tracing::warn!(%error, "не удалось удалить сохранённый ключ");
+    }
+}
+
+/// Remove the stored key before confirming sign-out. Session keys are dropped by the caller.
+pub(crate) fn try_delete_stored_key(backend: SecretBackend) -> Result<(), SecretsError> {
     match backend {
-        SecretBackend::Keyring => {
-            if let Some(store) = store_for_backend(SecretBackend::Keyring) {
-                if let Err(err) = store.delete() {
-                    tracing::warn!(%err, "не удалось удалить ключ из системного хранилища");
-                }
-            } else {
-                tracing::warn!("системное хранилище недоступно — ключ не удалён");
-            }
-        }
+        SecretBackend::Keyring => store_for_backend(backend)
+            .ok_or(SecretsError::StorageUnavailable)?
+            .delete(),
         #[cfg(target_os = "linux")]
-        SecretBackend::PassphraseFile => match passphrase_file::PassphraseFileStore::new() {
-            Some(store) => {
-                if let Err(err) = store.delete_file() {
-                    tracing::warn!(%err, "не удалось удалить api-key.age");
-                }
-            }
-            None => tracing::warn!("каталог данных недоступен — api-key.age не найден"),
-        },
-        // Вне Linux passphrase_file недоступен (§6.2); AppView передаёт
-        // эффективный бэкенд, но match должен быть полным.
+        SecretBackend::PassphraseFile => passphrase_file::PassphraseFileStore::new()
+            .ok_or(SecretsError::StorageUnavailable)?
+            .delete_file(),
         #[cfg(not(target_os = "linux"))]
-        SecretBackend::PassphraseFile => {
-            tracing::warn!("passphrase_file недоступен вне Linux");
-        }
-        SecretBackend::Session => {
-            // Ключ сессионного хранилища живёт в памяти и затирается при drop.
-            tracing::debug!("session: ключ затирается при drop, удаление не требуется");
-        }
+        SecretBackend::PassphraseFile => Err(SecretsError::StorageUnavailable),
+        SecretBackend::Session => Ok(()),
     }
 }
 

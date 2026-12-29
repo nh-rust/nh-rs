@@ -40,7 +40,7 @@ use gpui::prelude::*;
 use gpui::*;
 use gpui_component::Disableable as _;
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{h_flex, v_flex};
+use gpui_component::{IconName, WindowExt as _, h_flex, notification::Notification, v_flex};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -730,6 +730,10 @@ impl DetailsView {
     }
 }
 
+fn gallery_url(id: u64) -> String {
+    format!("https://nhentai.net/g/{id}/")
+}
+
 /// Смещение определяется на момент публикации, включая сезонный перевод часов.
 fn publication_time(timestamp: i64, zone: &impl TimeZone) -> Option<String> {
     let date = zone.timestamp_opt(timestamp, 0).single()?;
@@ -872,9 +876,28 @@ impl Render for DetailsView {
                             this.toggle_bookmark(bookmark_title.clone(), bookmark_pages, cx);
                         })),
                 );
-                let actions = actions.when_some(self.account.clone(), |row, account| {
-                    row.child(account.read(cx).favorite_button(&account, cx))
-                });
+                let actions = actions
+                    .when_some(self.account.clone(), |row, account| {
+                        row.child(account.read(cx).favorite_button(&account, cx))
+                    })
+                    .child(
+                        Button::new("details-copy-link")
+                            .icon(IconName::Copy)
+                            .label(tr("Скопировать ссылку"))
+                            .on_click(move |_, window, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(gallery_url(id)));
+                                window.push_notification(
+                                    Notification::success(tr("Ссылка скопирована")),
+                                    cx,
+                                );
+                            }),
+                    )
+                    .child(
+                        Button::new("details-open-browser")
+                            .icon(IconName::ExternalLink)
+                            .label(tr("Открыть в браузере"))
+                            .on_click(move |_, _, cx| cx.open_url(&gallery_url(id))),
+                    );
                 let preview_size_label = tr_static(if self.previews_large {
                     "Уменьшить превью страниц"
                 } else {
@@ -1209,6 +1232,11 @@ impl Render for DetailsView {
 #[cfg(test)]
 mod tests {
     use super::{DetailsView, ExportProgress, publication_time};
+
+    #[test]
+    fn gallery_link_uses_the_public_id() {
+        assert_eq!(super::gallery_url(42), "https://nhentai.net/g/42/");
+    }
 
     #[test]
     fn publication_time_uses_local_date_and_offset() {

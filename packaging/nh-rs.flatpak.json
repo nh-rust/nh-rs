@@ -8,7 +8,8 @@
   "command": "nh-rs",
   "finish-args": [
     "--share=network", "--share=ipc", "--socket=wayland", "--socket=fallback-x11",
-    "--device=dri", "--talk-name=org.freedesktop.secrets", "--filesystem=xdg-download"
+    "--device=dri", "--talk-name=org.freedesktop.secrets", "--filesystem=xdg-download",
+    "--talk-name=org.kde.StatusNotifierWatcher", "--talk-name=org.freedesktop.Notifications"
   ],
   "build-options": {"append-path": "/usr/lib/sdk/rust-stable/bin"},
   "modules": [{

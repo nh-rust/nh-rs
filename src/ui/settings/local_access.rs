@@ -27,12 +27,23 @@ pub(crate) struct LocalAccess {
     loader: ImageLoaderHandle,
     ui: mpsc::Sender<UiEvent>,
     server: Option<Server>,
+    tray_invitation: Option<bool>,
     interfaces: Vec<Lan>,
+    selected_interface: Option<Lan>,
     error: Option<&'static str>,
     task: Option<Task<()>>,
     clock: Option<Task<()>>,
     seconds: Option<u64>,
     sessions: usize,
+}
+
+/// A tray start either needs user input or has an invitation ready to present.
+pub(crate) enum TrayInvitation {
+    Settings,
+    Ready {
+        link: String,
+        browser: Option<String>,
+    },
 }
 
 impl LocalAccess {
@@ -46,7 +57,9 @@ impl LocalAccess {
             loader,
             ui,
             server: None,
+            tray_invitation: None,
             interfaces: vec![],
+            selected_interface: None,
             error: None,
             task: None,
             clock: None,
@@ -57,11 +70,47 @@ impl LocalAccess {
 
     pub(crate) fn stop(&mut self, cx: &mut Context<Self>) {
         self.server = None;
+        self.tray_invitation = None;
         self.task = None;
         self.clock = None;
         self.interfaces.clear();
         self.error = None;
         cx.notify();
+    }
+
+    pub(crate) fn running(&self) -> bool {
+        self.server.is_some()
+    }
+    pub(crate) fn busy(&self) -> bool {
+        self.task.is_some()
+    }
+
+    /// Start from the tray. If an interface must be chosen, Settings finishes the start.
+    pub(crate) fn start_from_tray(&mut self, browser: bool, cx: &mut Context<Self>) {
+        self.tray_invitation = Some(browser);
+        self.detect(cx);
+    }
+
+    /// Deliver once; requiring an interface or reporting a failure needs an application window.
+    pub(crate) fn take_tray_invitation(&mut self) -> Option<TrayInvitation> {
+        if self.busy() {
+            return None;
+        }
+        let browser = self.tray_invitation?;
+        if !self.interfaces.is_empty() && self.server.is_none() && self.error.is_none() {
+            self.tray_invitation = Some(false);
+            return browser.then_some(TrayInvitation::Settings);
+        }
+        self.tray_invitation = None;
+        let Some(server) = &self.server else {
+            return Some(TrayInvitation::Settings);
+        };
+        let Some(invite) = &server.invitation else {
+            return Some(TrayInvitation::Settings);
+        };
+        let link = invite.link.expose_secret().to_owned();
+        let browser = if browser { server.browser_qr() } else { None };
+        Some(TrayInvitation::Ready { link, browser })
     }
 
     fn detect(&mut self, cx: &mut Context<Self>) {
@@ -77,6 +126,13 @@ impl LocalAccess {
                 match result.as_deref() {
                     Ok([only]) => view.start(*only, cx),
                     Ok([]) => view.error = Some("Не найден подходящий частный IPv4-адрес."),
+                    Ok(addresses)
+                        if view.tray_invitation.is_some()
+                            && let Some(lan) = view.selected_interface
+                            && addresses.contains(&lan) =>
+                    {
+                        view.start(lan, cx);
+                    }
                     Ok(addresses) => view.interfaces = addresses.to_vec(),
                     Err(_) => view.error = Some("Не удалось определить локальные адреса."),
                 }
@@ -97,6 +153,8 @@ impl LocalAccess {
                 view.task = None;
                 match result {
                     Ok(server) => {
+                        view.interfaces.clear();
+                        view.selected_interface = Some(lan);
                         view.server = Some(server);
                         view.update_status(cx);
                         let executor = cx.background_executor().clone();
@@ -143,9 +201,7 @@ impl LocalAccess {
 impl Render for LocalAccess {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = current_palette(cx);
-        let warning = tr_static(
-            "Используйте только доверенную локальную сеть. HTTP не шифрует страницы и данные сессии: другие участники сети могут их перехватить.",
-        );
+        let warning = tr_static(crate::local_web::LAN_WARNING);
         let content = v_flex()
             .w_full()
             .items_start()

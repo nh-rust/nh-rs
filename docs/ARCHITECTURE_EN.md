@@ -2,7 +2,7 @@
 
 [Русская версия](ARCHITECTURE.md)
 
-> Architecture of nh-rs 1.7.0. See [PLAN_EN.md](PLAN_EN.md) for the development plan and history. This English translation is AI-assisted and may contain errors.
+> Architecture of nh-rs 1.8.0. See [PLAN_EN.md](PLAN_EN.md) for the development plan and history. This English translation is AI-assisted and may contain errors.
 
 ## Current state
 
@@ -210,6 +210,16 @@ RTL reverses the page-turn sides. The desktop reader mode is the default until a
 choice is saved in `localStorage` for the current address and port. Reading focus applies
 the AMOLED palette to the current screen only. Progress is sent to shared
 history after a short delay and when leaving the reader.
+
+## System tray and window lifecycle
+
+`src/desktop/` owns `AppView` separately from the native window and dispatches tray actions on GPUI's main thread. Closing to tray destroys the native window while retaining the screen, navigation and background work in the same entity. Open nh-rs creates a window around that entity. If the Linux panel goes away, the app restores the hidden window.
+
+Linux exports a StatusNotifierItem/DBusMenu icon and menu via `ksni`. Windows uses `tray-icon` and native menu icons. Preferences are under `[tray]` in `settings.toml`. Login startup uses the user's XDG Autostart entry, Flatpak's Background portal or the Windows `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` key. A failed OS change leaves the preferences unsaved.
+
+Tray cache clearing uses the same `Downloads` operation as the Storage section. The tray checks the stable release for the installed edition; clicking the GPUI system notification or selecting it in the tray sends the result to About. Sign-out waits for API key removal before quitting.
+
+The `local-web` tray action uses the same LAN interface selection and one-time link. When the window is hidden, a separate `127.0.0.1` HTTP listener serves the QR at a random path with `Cache-Control: no-store`. Viewing it on the PC does not consume the invitation; pairing on a phone does.
 
 ## Data flow
 

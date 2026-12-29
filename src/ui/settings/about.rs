@@ -31,7 +31,42 @@ fn notes(language: LanguageSetting) -> impl Iterator<Item = &'static str> {
         .filter(|line| !line.trim().is_empty())
 }
 
+pub(crate) fn update_message(result: &Update) -> String {
+    match result {
+        Update::Current => tr("Обновлений нет."),
+        Update::Available {
+            version,
+            variant: BuildVariant::LocalWeb,
+            ..
+        } => tr_format!(
+            "Доступна версия {version} с поддержкой local-web.",
+            "Version {version} with local-web is available."
+        ),
+        Update::Available { version, .. } => tr_format!(
+            "Доступна версия {version}.",
+            "Version {version} is available."
+        ),
+        Update::NotFound => tr("Публичный релиз на GitHub не найден."),
+        Update::Limited => tr("Достигнут лимит запросов GitHub. Повторите позже."),
+        Update::Invalid => tr("Не удалось определить версию релиза на GitHub."),
+        Update::Unavailable => tr("Не удалось связаться с GitHub. Повторите проверку позже."),
+        Update::LocalWebUnavailable => {
+            tr("В последнем релизе нет подходящей сборки с поддержкой local-web.")
+        }
+    }
+}
+
 impl SettingsView {
+    pub(crate) fn show_update(&mut self, update: Update, cx: &mut Context<Self>) {
+        self.show_section(super::Section::About, cx);
+        if self.checking.is_none()
+            && self.installing.is_none()
+            && !matches!(self.install_result, Some(Ok(())))
+        {
+            self.update = Some(update);
+        }
+    }
+
     fn check_version(&mut self, variant: BuildVariant, cx: &mut Context<Self>) {
         if self.checking.is_some()
             || self.installing.is_some()
@@ -85,50 +120,22 @@ impl SettingsView {
 
     fn update_notice(&self, result: &Update, cx: &mut Context<Self>) -> Div {
         let palette = current_palette(cx);
-        let (text, color) = match result {
-            Update::Current => (tr("Обновлений нет."), palette.success),
-            Update::Available {
-                version, variant, ..
-            } => (
-                if *variant == BuildVariant::LocalWeb {
-                    tr_format!(
-                        "Доступна версия {version} с поддержкой local-web.",
-                        "Version {version} with local-web is available."
-                    )
-                } else {
-                    tr_format!(
-                        "Доступна версия {version}.",
-                        "Version {version} is available."
-                    )
-                },
-                palette.success,
-            ),
-            Update::NotFound => (
-                tr("Публичный релиз на GitHub не найден."),
-                palette.text_secondary,
-            ),
-            Update::Limited => (
-                tr("Достигнут лимит запросов GitHub. Повторите позже."),
-                palette.error,
-            ),
-            Update::Invalid => (
-                tr("Не удалось определить версию релиза на GitHub."),
-                palette.error,
-            ),
-            Update::Unavailable => (
-                tr("Не удалось связаться с GitHub. Повторите проверку позже."),
-                palette.error,
-            ),
-            Update::LocalWebUnavailable => (
-                tr("В последнем релизе нет подходящей сборки с поддержкой local-web."),
-                palette.text_secondary,
-            ),
+        let color = match result {
+            Update::Current | Update::Available { .. } => palette.success,
+            Update::NotFound | Update::LocalWebUnavailable => palette.text_secondary,
+            Update::Limited | Update::Invalid | Update::Unavailable => palette.error,
         };
         h_flex()
             .w_full()
             .flex_wrap()
             .gap_2()
-            .child(div().min_w_0().text_sm().text_color(color).child(text))
+            .child(
+                div()
+                    .min_w_0()
+                    .text_sm()
+                    .text_color(color)
+                    .child(update_message(result)),
+            )
             .when_some(
                 match result {
                     Update::Available { variant, .. } => Some(*variant),
