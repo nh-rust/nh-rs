@@ -31,7 +31,7 @@
 - **Trending now:** a separate selection from the service, with refresh and catalog filters.
 - **Filters:** language, page-count condition, excluded tags and sort order saved as a preset.
 - **Gallery details:** large cover, clickable artists and tags, separate rows for groups, parodies and characters, local publication date and time (UTC if the time zone is unknown), page previews, and action buttons with a compact mode for narrow windows.
-- **Reader:** vertical scrolling or single-page reading with highlighted page-turn areas and RTL support, plus page preloading, a byte-limited memory cache and a disk cache.
+- **Reader:** vertical scrolling or single-page reading with highlighted page-turn areas and RTL support. The reader preloads nearby pages, cancels obsolete requests, limits its memory cache by size and caches original pages on disk.
 - **Shelf library:** local bookmarks, reading history and resume from the last page.
 - **Following:** follow artists and groups from their galleries and see a new-work counter.
 - **Tags and following tables:** up to five columns; all tags on the current page are available by scrolling, while following shows up to 30 records per page. Tag sorting by name or popularity is saved separately for each tab.

@@ -13,6 +13,7 @@ All notable project changes are documented here. The format is based on [Keep a 
 - Network responses and image sizes are bounded. The reader checks page dimensions and memory needs before converting pixels.
 - Publication and comment times now use Jiff. If the computer's time zone is unavailable, times appear in UTC. Dates outside the supported range are hidden.
 - The cache releases its image references immediately on eviction and clearing.
+- The reader releases distant pages and cancels obsolete loads when navigating or closing.
 
 ## [1.8.0] - 2026-12-29
 

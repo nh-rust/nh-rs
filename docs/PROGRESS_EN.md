@@ -37,6 +37,7 @@ Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 - 🟡 Step 4: profiling the reader. The user approved the [migration to Jiff](PLAN_EN.md#separate-task--migrate-from-chrono-to-jiff) and keeping `reqwest` 0.12.28.
 - Cache: the FIFO owns pixels and enforces both limits, while Moka holds weak references. Clearing released all 64 test images. Linux: 196 / 203 tests and both release builds; Windows GNU: dev check and Clippy.
+- Reader: peak RSS while scrolling through 64 PNGs fell from 308,480 to 94,212 KiB. Rapid page turns sent 2 requests to the local server instead of 64. Linux: 198 / 205 tests, release sizes 50,524,304 / 52,165,312 bytes. Windows GNU: dev check and Clippy.
 - [Proposal for `reqwest`](AUDIT-1.8.1.md#отдельное-предложение-по-reqwest) (Russian): keep 0.12.28. In a separate copy, 0.13.5 passed Linux tests and used different trust roots. Windows checks for the candidate covered dependency trees only.
 - Removed the direct `http` dependency and explicitly requested `base64/alloc` and test-only `tokio/io-util`. All six normal/build graphs kept the same packages and features. The app uses `async-compat` and all four requested `image` formats.
 - `fast_image_resize/only_u8x4`: pixels matched in 32 comparisons. Median dev rebuild time for this crate fell from 1.146 to 0.698 s. Both release sizes after step 3a match step 2. Linux checks passed with 192 / 199 tests. Windows GNU dev check and Clippy passed; native Windows and Windows release builds remain untested.

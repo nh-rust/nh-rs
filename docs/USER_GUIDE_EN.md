@@ -106,6 +106,8 @@ In a narrow window, gallery action buttons show only their icons. Hover over a b
 
 Pages are cached in memory and on disk. When the memory cache fills up, older pages are evicted. Pages still on disk can reopen without another download. Clearing the cache leaves the current page on screen.
 
+When you move quickly through a gallery, the reader cancels loads for skipped pages. Returning to them checks the cache and downloads missing pages as needed.
+
 ### Reading modes
 
 The switches in the reader header apply immediately. The page layout and RTL settings are saved in `settings.toml` across restarts:

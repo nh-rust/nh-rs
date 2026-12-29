@@ -9,12 +9,11 @@
 //! кэш память → диск → сеть с ротацией зеркал. Предзагрузка следующих
 //! [`PRELOAD_PAGES`](const.PRELOAD_PAGES) страниц (§8: по умолчанию 3)
 //! запускается из обработчика прокрутки и из отрисовки видимых элементов;
-//! дедупликация — множество `loading`. Блокирующие части (декодирование,
+//! дедупликация — таблица задач `loading`. Блокирующие части (декодирование,
 //! дисковый кэш) выполняются пулом `background_executor` (§7), reqwest-фьючерсы
 //! — через [`async_compat::Compat`] (у исполнителя GPUI нет tokio-контекста);
-//! результат применяется на главном потоке; при выходе с экрана незавершённые
-//! загрузки становятся no-op (слабая ссылка на сущность не апгрейдится — §7:
-//! «отмена: drop задач»).
+//! результат применяется на главном потоке. Ридер владеет задачами загрузки
+//! и отменяет их при смене диапазона или освобождении экрана.
 //!
 //! Навигация: Details → «Читать» → Reader → «Назад» → Details. Флаги
 //! `back`/`read` забирает AppView (паттерн §6.2: notify → take).
@@ -34,7 +33,7 @@
 
 use crate::ui::i18n::tr_format;
 use crate::ui::i18n::{tr, tr_static};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -121,8 +120,8 @@ pub struct ReaderView {
     pages: HashMap<usize, Arc<DecodedImage>>,
     /// Индекс → сообщение об ошибке загрузки (для пользователя).
     errors: HashMap<usize, &'static str>,
-    /// Индексы страниц в полёте (дедупликация предзагрузки).
-    loading: HashSet<usize>,
+    /// Удаление задачи также отменяет ожидание фоновой загрузки.
+    loading: HashMap<usize, Task<()>>,
     /// Текущая страница (1-based) — индикатор в шапке.
     current_page: usize,
     /// Режим чтения (этап 8b): прокрутка или постранично.
@@ -173,7 +172,7 @@ impl ReaderView {
             list_state: list_state.clone(),
             pages: HashMap::new(),
             errors: HashMap::new(),
-            loading: HashSet::new(),
+            loading: HashMap::new(),
             current_page: start + 1,
             mode,
             rtl,
@@ -282,19 +281,20 @@ impl ReaderView {
         ix.saturating_sub(1)..(ix + 2).min(count)
     }
 
-    /// Предзагружает страницы по заданному диапазону (без запаса впереди —
-    /// в постраничном режиме диапазон уже включает ±1).
-    fn preload_range(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
-        for ix in range {
-            self.spawn_load(ix, cx);
-        }
+    /// Остальные изображения при необходимости снова доступны через общий кэш.
+    fn retain_range(&mut self, range: Range<usize>) {
+        self.pages.retain(|ix, _| range.contains(ix));
+        self.loading.retain(|ix, _| range.contains(ix));
     }
 
     /// Предзагрузка постраничного режима: текущая страница ±1 (этап 8b).
     fn preload_page_mode(&mut self, ix: usize, cx: &mut Context<Self>) {
         let count = self.gallery.pages.len();
         let range = Self::page_mode_preload(ix, count);
-        self.preload_range(range, cx);
+        self.retain_range(range.clone());
+        for ix in range {
+            self.spawn_load(ix, cx);
+        }
     }
 
     /// Переключает режим чтения (этап 8b): применяется сразу и сохраняется
@@ -318,6 +318,7 @@ impl ReaderView {
                         offset_in_item: px(0.),
                     });
                 }
+                self.schedule_preload(self.current_page.saturating_sub(1)..self.current_page, cx);
             }
         }
         cx.notify();
@@ -342,6 +343,8 @@ impl ReaderView {
             .min(count)
             .saturating_add(PRELOAD_PAGES)
             .min(count);
+        // Не выгружаем предыдущую страницу при небольших движениях назад.
+        self.retain_range(visible.start.saturating_sub(1)..end);
         for ix in visible.start..end {
             self.spawn_load(ix, cx);
         }
@@ -351,20 +354,20 @@ impl ReaderView {
     ///
     /// Блокирующие части (декодирование, диск) выполняются пулом
     /// `background_executor` (§7), применение результата — на главном
-    /// потоке. Если экран уже закрыт, слабая ссылка не апгрейдится и задача
-    /// тихо завершается (отмена при выходе с экрана, §7).
+    /// потоке. Уже начатый синхронный вызов декодера может завершиться.
     fn spawn_load(&mut self, ix: usize, cx: &mut Context<Self>) {
-        if self.pages.contains_key(&ix) || self.errors.contains_key(&ix) || !self.loading.insert(ix)
+        if self.pages.contains_key(&ix)
+            || self.errors.contains_key(&ix)
+            || self.loading.contains_key(&ix)
         {
             return;
         }
         let Some(page) = self.gallery.pages.get(ix) else {
-            self.loading.remove(&ix);
             return;
         };
         let path = page.path.clone();
         let loader = self.loader.clone();
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+        let task = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             // Тяжёлая часть (сеть, декодирование, диск) — в фоновом пуле.
             // reqwest-фьючерс обернут в [`async_compat::Compat`] (§7): у
             // исполнителя GPUI нет tokio-контекста, Compat входит в него на
@@ -388,8 +391,8 @@ impl ReaderView {
                 cx.notify();
             })
             .ok();
-        })
-        .detach();
+        });
+        self.loading.insert(ix, task);
     }
 }
 
@@ -838,7 +841,9 @@ mod tests {
     use crate::images::ImageLoader;
     use crate::settings::ThemeSetting;
     use crate::ui::theme::{Palette, set_palette};
-    use gpui::{Modifiers, TestAppContext, linear_color_stop, linear_gradient, point, px};
+    use gpui::{
+        AppContext, Modifiers, TestAppContext, linear_color_stop, linear_gradient, point, px,
+    };
     use std::sync::Arc;
 
     fn page(width: u32, height: u32) -> PageInfo {
@@ -1055,6 +1060,86 @@ mod tests {
             assert_eq!(backgrounds(cx), focus_backgrounds, "{theme:?}");
         }
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[gpui::test]
+    fn dropping_reader_cancels_queued_disk_loads(cx: &mut TestAppContext) {
+        let dir = test_cache_dir("cancel");
+        let loader = Arc::new(ImageLoader::for_tests(
+            vec!["https://unused.invalid".into()],
+            1024 * 1024,
+            Some(dir.clone()),
+        ));
+        let gallery = mock_gallery(42);
+        for page in &gallery.pages {
+            loader
+                .seed_disk_cache_for_tests(&page.path, &png_bytes(8, 12))
+                .unwrap();
+        }
+        let view =
+            cx.new(|cx| ReaderView::new(gallery, loader.clone(), 1, ReaderMode::Page, false, cx));
+        drop(view);
+        cx.update(|_| {});
+        cx.run_until_parked();
+        assert_eq!(loader.cached_bytes(), 0);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[gpui::test]
+    fn reader_releases_distant_pages_and_cancels_obsolete_work(cx: &mut TestAppContext) {
+        let dir = test_cache_dir("retention");
+        let loader = Arc::new(ImageLoader::for_tests(
+            vec!["https://unused.invalid".into()],
+            0,
+            Some(dir.clone()),
+        ));
+        let mut gallery = mock_gallery(42);
+        let bytes = png_bytes(8, 12);
+        gallery.pages = (1..=32)
+            .map(|number| {
+                let path = format!("galleries/42/{number}.png");
+                loader.seed_disk_cache_for_tests(&path, &bytes).unwrap();
+                PageInfo {
+                    number,
+                    path,
+                    ..page(8, 12)
+                }
+            })
+            .collect();
+        let view =
+            cx.new(|cx| ReaderView::new(gallery, loader.clone(), 1, ReaderMode::Page, false, cx));
+        cx.run_until_parked();
+        let first = view.update(cx, |v, cx| {
+            let first = Arc::downgrade(&v.pages[&0]);
+            for _ in 1..32 {
+                v.go_next(cx);
+            }
+            assert!(v.pages.is_empty());
+            assert_eq!(v.loading.len(), 2);
+            first
+        });
+        cx.run_until_parked();
+        assert!(first.upgrade().is_none());
+        view.update(cx, |v, cx| {
+            assert_eq!(v.pages.len(), 2);
+            assert!(v.pages.contains_key(&31));
+            v.mode = ReaderMode::Continuous;
+            v.schedule_preload(5..7, cx);
+            v.schedule_preload(0..2, cx);
+            assert_eq!(v.loading.len(), 5);
+        });
+        cx.run_until_parked();
+        view.update(cx, |v, cx| {
+            assert!(v.errors.is_empty());
+            assert_eq!(v.pages.len(), 5);
+            assert!((0..5).all(|ix| v.pages.contains_key(&ix)));
+            v.schedule_preload(16..18, cx);
+        });
+        drop(view);
+        cx.update(|_| {});
+        cx.run_until_parked();
+        assert_eq!(Arc::strong_count(&loader), 1);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// Ридер в headless-окне (`TestAppContext`): страницы из дискового
