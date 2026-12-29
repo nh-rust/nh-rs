@@ -8,7 +8,7 @@ All notable project changes are documented here. The format is based on [Keep a 
 
 ## [1.8.1] - Unreleased
 
-- Security and performance review started for both the standard and `local-web` builds. Application features and data formats remain unchanged.
+- Linux: updated both active versions of `zbus` to improve D-Bus reliability.
 
 ## [1.8.0] - 2026-12-29
 

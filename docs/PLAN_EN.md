@@ -471,5 +471,9 @@ The stage is split into substages, each with its own commit and tag (§12).
 
 - [x] 0. Record build timings, binary sizes and dependency trees for both editions. Distinguish native checks from cross-checks.
 - [x] 1. [Report on safeguards and dependency checks (Russian)](AUDIT-1.8.1.md). Wait for user approval.
-- [ ] 2–3. After approval, check unused code, dependencies and features on both platforms. Propose any reqwest upgrade separately.
+- [x] 2a. Update both active `zbus` branches within their major versions.
+- [ ] 2b. Confirm logout from settings after key removal and allow retry.
+- [ ] 2c. Measure typical sizes and limit response reads and page processing.
+- [ ] 2d. Check unused code and dependencies on both platforms and evaluate a `chrono` replacement with tests.
+- [ ] 3. Review dependencies and features. Propose any reqwest upgrade separately.
 - [ ] 4–5. Profile the reader, cache and builds. Require measurable improvements. Verify application workflows and both DEB packages.
