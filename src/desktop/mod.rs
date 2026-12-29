@@ -255,6 +255,10 @@ impl Desktop {
             update_ready: matches!(self.update, Some(Update::Available { .. })),
             storage_busy: app.downloads.read(cx).storage_busy(),
             language: i18n::current_language(),
+            dark_icons_background: matches!(
+                cx.window_appearance(),
+                WindowAppearance::Dark | WindowAppearance::VibrantDark
+            ),
             #[cfg(feature = "local-web")]
             local_running: local.running(),
             #[cfg(feature = "local-web")]
@@ -345,6 +349,12 @@ impl Desktop {
                 ..Default::default()
             },
             move |window, cx| {
+                let appearance = weak.clone();
+                window
+                    .observe_window_appearance(move |_, cx| {
+                        let _ = appearance.update(cx, |desktop, cx| desktop.refresh_menu(cx));
+                    })
+                    .detach();
                 window.on_window_should_close(cx, move |window, cx| {
                     weak.update(cx, |desktop, cx| desktop.should_close(window, cx))
                         .unwrap_or(true)
@@ -576,7 +586,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         use crate::ui::settings::TrayInvitation;
-        let Some(invitation) = local.update(cx, |view, _| view.take_tray_invitation()) else {
+        let Some(invitation) = local.update(cx, |view, cx| view.take_tray_invitation(cx)) else {
             return;
         };
         let TrayInvitation::Ready { link, browser } = invitation else {

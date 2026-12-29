@@ -24,3 +24,43 @@ pub mod settings;
 pub mod shelf;
 pub mod tags;
 pub mod theme;
+
+use std::borrow::Cow;
+
+use gpui::{AssetSource, SharedString};
+
+gpui_kit_assets::icon_assets!(
+    GalleryIcons,
+    [
+        BookOpenCheck,
+        Bookmark,
+        BookmarkCheck,
+        Download,
+        FileArchive,
+        MessageSquare,
+        Save,
+        SquarePen,
+        Trash,
+        X,
+        ZoomIn,
+        ZoomOut,
+    ]
+);
+
+/// GPUI component assets plus the additional gallery action icons.
+pub(crate) struct Assets;
+
+impl AssetSource for Assets {
+    fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
+        match GalleryIcons.load(path)? {
+            Some(bytes) => Ok(Some(bytes)),
+            None => gpui_kit_assets::Assets.load(path),
+        }
+    }
+
+    fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
+        let mut paths = gpui_kit_assets::Assets.list(path)?;
+        paths.extend(GalleryIcons.list(path)?);
+        Ok(paths)
+    }
+}

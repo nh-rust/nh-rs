@@ -60,9 +60,29 @@ pub(crate) fn interfaces() -> io::Result<Vec<Lan>> {
     Ok(result)
 }
 
+/// Use the saved address if present; without a preference, only auto-select a sole address.
+pub(crate) fn automatic_address(addresses: &[Lan], preferred: Option<Ipv4Addr>) -> Option<Lan> {
+    match (preferred, addresses) {
+        (Some(address), _) => addresses.iter().copied().find(|lan| lan.address == address),
+        (None, [only]) => Some(*only),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn automatic_start_uses_only_the_preferred_or_unambiguous_address() {
+        let mask = Ipv4Addr::new(255, 255, 255, 0);
+        let wifi = Lan::new(Ipv4Addr::new(192, 168, 1, 2), mask).unwrap();
+        let ethernet = Lan::new(Ipv4Addr::new(10, 0, 0, 2), mask).unwrap();
+        assert!(automatic_address(&[wifi, ethernet], Some(ethernet.address)) == Some(ethernet));
+        assert!(automatic_address(&[wifi], Some(ethernet.address)).is_none());
+        assert!(automatic_address(&[wifi, ethernet], None).is_none());
+        assert!(automatic_address(&[wifi], None) == Some(wifi));
+    }
 
     #[test]
     fn only_private_hosts_on_the_selected_subnet_are_accepted() {

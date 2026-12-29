@@ -4,6 +4,7 @@
 //! хранилища ключа (§6.2 `AGENTS.md`), тема оформления (§9) и другие параметры.
 
 use std::io::Write;
+use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 
 use directories::ProjectDirs;
@@ -232,6 +233,8 @@ pub struct Settings {
     pub animations_enabled: bool,
     /// System tray and login startup preferences.
     pub tray: TraySettings,
+    /// Preferred local web address. Kept when switching to the standard edition.
+    pub local_web_default_address: Option<Ipv4Addr>,
     /// Компактное отображение каталога, поиска и подборок.
     pub catalog_dense: bool,
     /// Увеличенный вдвое размер миниатюр страниц на экране деталей.
@@ -258,6 +261,7 @@ impl Default for Settings {
             reader_rtl: false,
             animations_enabled: true,
             tray: TraySettings::default(),
+            local_web_default_address: None,
             catalog_dense: false,
             details_previews_large: false,
             export_dir: None,
@@ -457,6 +461,7 @@ mod tests {
                 close_to_tray: true,
                 autostart: false,
             },
+            local_web_default_address: Some(Ipv4Addr::new(192, 168, 1, 42)),
             proxy: Default::default(),
             secret_backend: SecretBackend::Session,
             theme: ThemeSetting::Light,
@@ -482,6 +487,10 @@ mod tests {
         assert_eq!(back.language, LanguageSetting::English);
         assert_eq!(back.ui_scale, UiScale::Percent125);
         assert_eq!(back.tray, settings.tray);
+        assert_eq!(
+            back.local_web_default_address,
+            settings.local_web_default_address
+        );
         assert!(back.catalog_dense);
         assert!(back.details_previews_large);
         assert!(back.export_skip_prompt);
@@ -499,6 +508,7 @@ mod tests {
         assert!(!settings.reader_rtl);
         assert!(settings.animations_enabled);
         assert_eq!(settings.tray, TraySettings::default());
+        assert_eq!(settings.local_web_default_address, None);
         assert_eq!(settings.ui_scale, UiScale::Percent100);
     }
 

@@ -92,6 +92,8 @@ The first artist name appears below a card title. With multiple artists, the car
 
 On a gallery page, **Copy link** puts its nhentai URL on the clipboard, and **Open in browser** opens the same page in your default browser.
 
+In a narrow window, gallery action buttons show only their icons. Hover over a button to see its label. Widen the window to bring the labels back.
+
 1. The catalog has a cover thumbnail beside each title. Gallery details show the cover and title. When present, groups, parodies and characters appear on separate rows beneath the artists, with the remaining tags listed below. Select a tag to browse its galleries. **Published on the site** shows the publication date and time in the computer’s time zone when present in service data; the UTC offset for that date is shown in parentheses. The page-preview grid is below; click a thumbnail to open it in the reader.
 2. **Larger page previews** switches to larger thumbnails. The exact size depends on the window width. Select **Smaller page previews** to return to normal. The choice applies to all galleries.
 3. Hold the left mouse button on a page preview to inspect it quickly. After 0.5 seconds, a full-size overlay opens over the details page. It remains open while the button is held and closes on release. A short click opens the regular reader at that page.
@@ -172,7 +174,7 @@ Turn on **Show tray icon** in **Settings → Interface → System tray**. When a
 - **Check for updates** posts a system notification when a newer version is available. Click it or select **A nh-rs update is available** in the tray to open **Settings → About**. From there, install a compatible portable update or open the release for manual installation.
 - **Sign out of nh-rs** removes the saved API key after confirmation and quits. **Quit nh-rs** exits and keeps you signed in. Both actions stop local access.
 
-On Linux, the tray needs a panel with StatusNotifierItem/AppIndicator support. Menu icons and notification actions depend on the desktop environment. Flatpak needs a working Background portal for login startup.
+The menu uses monochrome icons. On Linux, the tray needs a panel with StatusNotifierItem/AppIndicator support; whether icons appear in menus and whether notification actions work depends on the desktop environment. Flatpak needs a working Background portal for login startup.
 
 ### Connection and proxy
 
@@ -190,13 +192,16 @@ If password saving is enabled, the password goes into the system credential stor
 ### Local access
 
 In a build with `local-web`, open **Settings → Local access** and select
-**Turn on local access**. If the PC lists several addresses, pick the network
+**Turn on local access**. With no saved address, the app automatically selects
+the only available address. If the PC lists several addresses, pick the network
 your phone is connected to. Both devices must be on the same private IPv4
 subnet. Scan the QR code with your phone or open the full one-time link from
 Settings on it. The QR and link share one use and expire after two minutes.
 Select **New link and QR code** for another device or after expiration.
 
-**Turn on local access** in the tray copies the one-time link and shows its QR code in Settings when the app is visible, or in the PC's default browser when it is minimized. On Wayland desktops without background clipboard support, copy the link manually in Settings. If several network addresses are available, choose one in nh-rs first. Subsequent tray starts in the same app session reuse the selected address while it is available. Closing to tray keeps the server running; select **Turn off local access** to stop it.
+To save a network address, open **Settings → Local access → Show available addresses**, check **Set as default**, and select the address. After a successful start, the address is saved and used when you turn on local access from Settings or the tray, even after restarting the app. While local access is off, open the list again and leave the box unchecked to use a different address once. **Reset default address** clears the preference without stopping a running server. If the saved address is unavailable, nh-rs asks you to choose another address manually.
+
+**Turn on local access** in the tray copies the one-time link and shows its QR code in Settings when the app is visible, or in the PC's default browser when the window is hidden or minimized. The browser page displays the nh-rs logo and uses the app theme selected when it opens. The QR code stays black and white for scanning. On Wayland desktops without background clipboard support, copy the link manually in Settings. Closing to tray keeps the server running; select **Turn off local access** to stop it.
 
 The browser provides the catalog, search, gallery details and reader as well
 as bookmarks and history shared with the PC, plus settings. The browser tab

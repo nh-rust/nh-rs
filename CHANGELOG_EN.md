@@ -14,6 +14,13 @@ All notable project changes are documented here. The format is based on [Keep a 
 - Interface settings can enable the system tray, close to tray, and start nh-rs at sign-in. Reopening the window restores the current screen.
 - The tray menu can clear the temporary cache, check for updates, sign out after confirmation, or quit the app. An update notification opens the About section.
 - The `local-web` edition can toggle local access from the tray, copy the one-time link, and show its QR code inside nh-rs or in the PC's browser.
+- The `local-web` edition can save a default network address for starts from Settings or the tray. The address is retained across restarts. You can reset it or choose another address for one start. If the saved address is unavailable, the app asks you to choose a network manually.
+
+### Changed
+
+- Tray menu items use monochrome icons with contrast on light and dark backgrounds.
+- The QR page opened from the tray shows a centered card with the nh-rs logo in the app's selected theme.
+- Gallery action buttons have icons. In narrow windows, labels move into tooltips and return when the window widens.
 
 ## [1.7.0] - 2026-12-28
 

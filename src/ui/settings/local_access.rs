@@ -3,8 +3,10 @@
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::checkbox::Checkbox;
 use gpui_component::{Disableable as _, h_flex, v_flex};
 use secrecy::ExposeSecret;
+use std::net::Ipv4Addr;
 use std::time::Duration;
 use tokio::sync::mpsc;
 
@@ -15,6 +17,7 @@ use crate::{
         Server, UiEvent,
         network::{self, Lan},
     },
+    settings::Settings,
     ui::{
         i18n::{tr_format, tr_static},
         theme::current_palette,
@@ -29,7 +32,8 @@ pub(crate) struct LocalAccess {
     server: Option<Server>,
     tray_invitation: Option<bool>,
     interfaces: Vec<Lan>,
-    selected_interface: Option<Lan>,
+    default_address: Option<Ipv4Addr>,
+    remember_address: bool,
     error: Option<&'static str>,
     task: Option<Task<()>>,
     clock: Option<Task<()>>,
@@ -51,6 +55,7 @@ impl LocalAccess {
         api: ApiHandle,
         loader: ImageLoaderHandle,
         ui: mpsc::Sender<UiEvent>,
+        default_address: Option<Ipv4Addr>,
     ) -> Self {
         Self {
             api,
@@ -59,7 +64,8 @@ impl LocalAccess {
             server: None,
             tray_invitation: None,
             interfaces: vec![],
-            selected_interface: None,
+            default_address,
+            remember_address: false,
             error: None,
             task: None,
             clock: None,
@@ -74,6 +80,7 @@ impl LocalAccess {
         self.task = None;
         self.clock = None;
         self.interfaces.clear();
+        self.remember_address = false;
         self.error = None;
         cx.notify();
     }
@@ -88,16 +95,16 @@ impl LocalAccess {
     /// Start from the tray. If an interface must be chosen, Settings finishes the start.
     pub(crate) fn start_from_tray(&mut self, browser: bool, cx: &mut Context<Self>) {
         self.tray_invitation = Some(browser);
-        self.detect(cx);
+        self.detect(false, cx);
     }
 
     /// Deliver once; requiring an interface or reporting a failure needs an application window.
-    pub(crate) fn take_tray_invitation(&mut self) -> Option<TrayInvitation> {
+    pub(crate) fn take_tray_invitation(&mut self, cx: &Context<Self>) -> Option<TrayInvitation> {
         if self.busy() {
             return None;
         }
         let browser = self.tray_invitation?;
-        if !self.interfaces.is_empty() && self.server.is_none() && self.error.is_none() {
+        if !self.interfaces.is_empty() && self.server.is_none() {
             self.tray_invitation = Some(false);
             return browser.then_some(TrayInvitation::Settings);
         }
@@ -109,13 +116,18 @@ impl LocalAccess {
             return Some(TrayInvitation::Settings);
         };
         let link = invite.link.expose_secret().to_owned();
-        let browser = if browser { server.browser_qr() } else { None };
+        let browser = if browser {
+            server.browser_qr(current_palette(cx))
+        } else {
+            None
+        };
         Some(TrayInvitation::Ready { link, browser })
     }
 
-    fn detect(&mut self, cx: &mut Context<Self>) {
+    fn detect(&mut self, choose_manually: bool, cx: &mut Context<Self>) {
         self.error = None;
         self.interfaces.clear();
+        self.remember_address = false;
         let scan = cx
             .background_executor()
             .spawn(async { network::interfaces() });
@@ -124,16 +136,21 @@ impl LocalAccess {
             let _ = this.update(cx, |view, cx| {
                 view.task = None;
                 match result.as_deref() {
-                    Ok([only]) => view.start(*only, cx),
                     Ok([]) => view.error = Some("Не найден подходящий частный IPv4-адрес."),
-                    Ok(addresses)
-                        if view.tray_invitation.is_some()
-                            && let Some(lan) = view.selected_interface
-                            && addresses.contains(&lan) =>
-                    {
-                        view.start(lan, cx);
+                    Ok(addresses) => {
+                        view.interfaces = addresses.to_vec();
+                        if !choose_manually {
+                            if let Some(lan) =
+                                network::automatic_address(addresses, view.default_address)
+                            {
+                                view.start(lan, false, cx);
+                            } else if view.default_address.is_some() {
+                                view.error = Some(
+                                    "Адрес сети по умолчанию недоступен. Выберите другой адрес.",
+                                );
+                            }
+                        }
                     }
-                    Ok(addresses) => view.interfaces = addresses.to_vec(),
                     Err(_) => view.error = Some("Не удалось определить локальные адреса."),
                 }
                 cx.notify();
@@ -142,7 +159,28 @@ impl LocalAccess {
         cx.notify();
     }
 
-    fn start(&mut self, lan: Lan, cx: &mut Context<Self>) {
+    fn set_default(&mut self, address: Option<Ipv4Addr>) -> bool {
+        let mut settings = Settings::load();
+        settings.local_web_default_address = address;
+        if let Err(error) = settings.save() {
+            tracing::warn!(%error, "could not save the local access default address");
+            self.error = Some("Не удалось сохранить адрес сети по умолчанию.");
+            return false;
+        }
+        self.default_address = address;
+        self.error = None;
+        true
+    }
+
+    fn reset_default(&mut self, cx: &mut Context<Self>) {
+        if self.set_default(None) && !self.running() {
+            self.detect(true, cx);
+        }
+        cx.notify();
+    }
+
+    fn start(&mut self, lan: Lan, remember: bool, cx: &mut Context<Self>) {
+        self.error = None;
         let (api, loader, ui) = (self.api.clone(), self.loader.clone(), self.ui.clone());
         let start = cx
             .background_executor()
@@ -154,7 +192,10 @@ impl LocalAccess {
                 match result {
                     Ok(server) => {
                         view.interfaces.clear();
-                        view.selected_interface = Some(lan);
+                        view.remember_address = false;
+                        if remember {
+                            view.set_default(Some(lan.address));
+                        }
                         view.server = Some(server);
                         view.update_status(cx);
                         let executor = cx.background_executor().clone();
@@ -202,6 +243,7 @@ impl Render for LocalAccess {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = current_palette(cx);
         let warning = tr_static(crate::local_web::LAN_WARNING);
+        let busy = self.busy();
         let content = v_flex()
             .w_full()
             .items_start()
@@ -210,7 +252,24 @@ impl Render for LocalAccess {
             .children(
                 self.error
                     .map(|text| div().text_color(palette.error).child(tr_static(text))),
-            );
+            )
+            .when_some(self.default_address, |content, address| {
+                content.child(
+                    h_flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .child(tr_format!(
+                            "Адрес сети по умолчанию: {address}",
+                            "Default network address: {address}"
+                        ))
+                        .child(
+                            Button::new("reset-lan-default")
+                                .disabled(busy)
+                                .label(tr_static("Сброс адреса по умолчанию"))
+                                .on_click(cx.listener(|view, _, _, cx| view.reset_default(cx))),
+                        ),
+                )
+            });
         if let Some(server) = &self.server {
             let count = self.sessions;
             return content
@@ -294,29 +353,64 @@ impl Render for LocalAccess {
                         ),
                 );
         }
-        let busy = self.task.is_some();
+        let addresses_visible = !self.interfaces.is_empty();
         content
             .child(
-                Button::new("start-lan")
-                    .primary()
-                    .disabled(busy)
-                    .label(tr_static(if busy {
-                        "Проверка локальной сети…"
-                    } else {
-                        "Включить локальный доступ"
-                    }))
-                    .on_click(cx.listener(|view, _, _, cx| view.detect(cx))),
+                h_flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        Button::new("start-lan")
+                            .primary()
+                            .disabled(busy)
+                            .label(tr_static(if busy {
+                                "Проверка локальной сети…"
+                            } else {
+                                "Включить локальный доступ"
+                            }))
+                            .on_click(cx.listener(|view, _, _, cx| view.detect(false, cx))),
+                    )
+                    .child(
+                        Button::new("toggle-lan-addresses")
+                            .disabled(busy)
+                            .label(tr_static(if addresses_visible {
+                                "Скрыть список адресов"
+                            } else {
+                                "Показать доступные адреса"
+                            }))
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                if addresses_visible {
+                                    view.interfaces.clear();
+                                    view.tray_invitation = None;
+                                    cx.notify();
+                                } else {
+                                    view.detect(true, cx);
+                                }
+                            })),
+                    ),
             )
-            .when(!self.interfaces.is_empty(), |content| {
+            .when(addresses_visible, |content| {
                 content
                     .child(tr_static(
                         "Выберите адрес сети, к которой подключён телефон.",
                     ))
+                    .child(
+                        Checkbox::new("remember-lan-address")
+                            .label(tr_static("Выбрать по умолчанию"))
+                            .checked(self.remember_address)
+                            .disabled(busy)
+                            .on_click(cx.listener(|view, checked: &bool, _, cx| {
+                                view.remember_address = *checked;
+                                cx.notify();
+                            })),
+                    )
                     .children(self.interfaces.iter().copied().map(|lan| {
                         Button::new(SharedString::from(lan.address.to_string()))
                             .disabled(busy)
                             .label(format!("{}/{}", lan.address, lan.prefix()))
-                            .on_click(cx.listener(move |view, _, _, cx| view.start(lan, cx)))
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                view.start(lan, view.remember_address, cx)
+                            }))
                     }))
             })
     }

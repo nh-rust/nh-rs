@@ -26,7 +26,7 @@ use super::{
     network::{self, Lan},
     routes::{self, Web},
 };
-use crate::{api::ApiHandle, images::ImageLoaderHandle};
+use crate::{api::ApiHandle, images::ImageLoaderHandle, ui::theme::Palette};
 
 const MAX_CONNECTIONS: usize = 32;
 
@@ -105,16 +105,16 @@ impl Server {
     }
 
     /// Show the current QR in the PC's browser, without using up the invitation.
-    pub(crate) fn browser_qr(&self) -> Option<String> {
+    pub(crate) fn browser_qr(&self, palette: Palette) -> Option<String> {
         let browser = self.browser.as_ref()?;
-        browser.set(Some(self.invitation.as_ref()?.png.clone()));
+        browser.show(self.invitation.as_ref()?.png.clone(), palette);
         Some(browser.url())
     }
 
     /// Invalidate the previous invitation and create a new two-minute QR.
     pub(crate) fn renew_invitation(&mut self) -> io::Result<()> {
         if let Some(browser) = &self.browser {
-            browser.set(None);
+            browser.clear();
         }
         let token = self.auth.issue_pair()?;
         let link = format!("{}/#{}", self.origin, token.expose_secret());
@@ -155,7 +155,7 @@ impl Server {
         if status.1.is_none() {
             self.invitation = None;
             if let Some(browser) = &self.browser {
-                browser.set(None);
+                browser.clear();
             }
         }
         status
@@ -165,7 +165,7 @@ impl Server {
     pub(crate) fn revoke_all(&mut self) {
         self.auth.revoke(false);
         if let Some(browser) = &self.browser {
-            browser.set(None);
+            browser.clear();
         }
         self.invitation = None;
     }

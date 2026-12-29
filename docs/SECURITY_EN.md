@@ -68,6 +68,7 @@ In System mode on Linux, nh-rs reads GSettings without copying desktop-configure
   private IPv4 address is in the selected subnet without trusting proxy headers.
   Losing or changing the address stops the server. Traffic can still be
   redirected or tampered with within the network.
+- The `local_web_default_address` setting in `settings.toml` stores only the interface's IPv4 address. It does not start the server when the app launches or save invitations or sessions. If the address is unavailable, the app does not switch networks automatically.
 - The one-time link contains 256 random bits and is valid for two minutes. The
   browser clears the fragment before exchanging it for a separate session.
   The server keeps sessions and their CSRF tokens in memory. The session cookie

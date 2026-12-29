@@ -12,6 +12,7 @@ survives a restart. In `local-web`, the web interface shares the desktop theme.
 - [`Palette`](../src/ui/theme.rs) defines the colors. GPUI combines a base
   `light` or `dark` scheme with the palette. The web client receives the colors
   and scheme from the app's settings.
+- The tray's browser QR page uses the app palette selected when it opens. The QR code itself stays black and white.
 - Primary buttons use `accent` for the background and `on-accent` for the text.
   On hover, GPUI blends 8% `text` into the primary or secondary button background.
 - **Tint reader pages** applies a translucent `page-tint` overlay in the

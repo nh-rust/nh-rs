@@ -1,5 +1,9 @@
 //! Native tray menus. Callbacks only send messages; GPUI owns all application state.
 
+use resvg::{
+    tiny_skia::{Pixmap, Transform},
+    usvg,
+};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::ui::i18n::tr_static;
@@ -14,6 +18,44 @@ pub(super) enum Action {
     OpenUpdate,
     SignOut,
     Quit,
+}
+
+impl Action {
+    fn icon(self, size: u32, dark: bool) -> Pixmap {
+        let path = match self {
+            Self::Open => "M4 5h16v14H4z M4 9h16 M8 7h1",
+            #[cfg(feature = "local-web")]
+            Self::LocalAccess => {
+                "M3 9a14 14 0 0 1 18 0 M6 12a9 9 0 0 1 12 0 M9 15a5 5 0 0 1 6 0 M12 18h.01"
+            }
+            Self::ClearCache => "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 10v7 M14 10v7",
+            Self::CheckUpdates => {
+                "M19 10a7 7 0 0 0-12-4L4 9 M4 4v5h5 M5 14a7 7 0 0 0 12 4l3-3 M20 20v-5h-5"
+            }
+            Self::OpenUpdate => "M12 16V4m-5 5 5-5 5 5 M5 16v4h14v-4",
+            Self::SignOut => "M10 4H5v16h5 M9 12h11m-4-4 4 4-4 4",
+            Self::Quit => "M12 4v7 M7 6a8 8 0 1 0 10 0",
+        };
+        let (stroke, outline) = if dark {
+            ("#dedede", "#303030")
+        } else {
+            ("#424242", "#d8d8d8")
+        };
+        // A thin neutral outline also works on panels whose palette differs from the OS.
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><g fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="{outline}" stroke-width="3.6" d="{path}"/><path stroke="{stroke}" stroke-width="2" d="{path}"/></g></svg>"#
+        );
+        let tree =
+            usvg::Tree::from_str(&svg, &usvg::Options::default()).expect("valid tray icon SVG");
+        let mut pixmap = Pixmap::new(size, size).expect("valid tray icon size");
+        let scale = size as f32 / 24.;
+        resvg::render(
+            &tree,
+            Transform::from_scale(scale, scale),
+            &mut pixmap.as_mut(),
+        );
+        pixmap
+    }
 }
 
 pub(super) enum Event {
@@ -31,6 +73,7 @@ pub(super) struct State {
     pub preferences_busy: bool,
     pub storage_busy: bool,
     pub language: crate::settings::LanguageSetting,
+    pub dark_icons_background: bool,
     #[cfg(feature = "local-web")]
     pub local_running: bool,
     #[cfg(feature = "local-web")]
@@ -151,22 +194,10 @@ mod platform {
                     StandardItem {
                         label: item.label.into(),
                         enabled: item.enabled,
-                        icon_name: match action {
-                            Action::Open => "window-new",
-                            #[cfg(feature = "local-web")]
-                            Action::LocalAccess => {
-                                if self.state.local_running {
-                                    "network-offline"
-                                } else {
-                                    "network-workgroup"
-                                }
-                            }
-                            Action::ClearCache => "edit-clear",
-                            Action::CheckUpdates | Action::OpenUpdate => "system-software-update",
-                            Action::SignOut => "system-log-out",
-                            Action::Quit => "application-exit",
-                        }
-                        .into(),
+                        icon_data: action
+                            .icon(24, self.state.dark_icons_background)
+                            .encode_png()
+                            .expect("encode tray menu icon"),
                         activate: Box::new(move |tray: &mut Self, _| {
                             let _ = tray.events.send(Event::Action(action));
                         }),
@@ -242,7 +273,7 @@ mod platform {
     use super::*;
     use tray_icon::{
         Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
-        menu::{IconMenuItem, Menu, MenuEvent, NativeIcon},
+        menu::{self, IconMenuItem, Menu, MenuEvent},
     };
 
     const ID: &str = "nh-rs-tray";
@@ -274,21 +305,26 @@ mod platform {
     fn menu(state: State) -> Menu {
         let menu = Menu::new();
         for item in state.menu() {
-            let (id, icon) = match item.action {
-                Action::Open => ("open", NativeIcon::Computer),
+            let id = match item.action {
+                Action::Open => "open",
                 #[cfg(feature = "local-web")]
-                Action::LocalAccess => ("local-access", NativeIcon::Network),
-                Action::ClearCache => ("cache", NativeIcon::TrashEmpty),
-                Action::CheckUpdates => ("updates", NativeIcon::Info),
-                Action::OpenUpdate => ("open-update", NativeIcon::Info),
-                Action::SignOut => ("sign-out", NativeIcon::LockUnlocked),
-                Action::Quit => ("quit", NativeIcon::Remove),
+                Action::LocalAccess => "local-access",
+                Action::ClearCache => "cache",
+                Action::CheckUpdates => "updates",
+                Action::OpenUpdate => "open-update",
+                Action::SignOut => "sign-out",
+                Action::Quit => "quit",
             };
-            if let Err(error) = menu.append(&IconMenuItem::with_id_and_native_icon(
+            let pixels = item
+                .action
+                .icon(16, state.dark_icons_background)
+                .take_demultiplied();
+            let icon = menu::Icon::from_rgba(pixels, 16, 16).ok();
+            if let Err(error) = menu.append(&IconMenuItem::with_id(
                 id,
                 item.label,
                 item.enabled,
-                Some(icon),
+                icon,
                 None,
             )) {
                 tracing::warn!(%error, "could not add tray menu item");

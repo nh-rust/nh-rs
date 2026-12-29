@@ -22,7 +22,7 @@
 
 > This English translation is AI-assisted and may contain errors.
 
-> ⚠️ Unofficial client: it is not affiliated with the service, and it does not store or distribute content.
+> ⚠️ Unofficial client: it is not affiliated with the service and does not ship its content. Downloads and cached images are stored on the user's device.
 > The service content is intended for adults (18+).
 
 ## ✨ Features
@@ -30,7 +30,7 @@
 - **Catalog and search:** responsive grid and search by title, artists, groups, and tags.
 - **Trending now:** a separate selection from the service, with refresh and catalog filters.
 - **Filters:** language, page-count condition, excluded tags and sort order saved as a preset.
-- **Gallery details:** large cover, clickable artists and tags, separate rows for groups, parodies and characters, publication date and time in the local time zone, page previews, and buttons to copy the gallery link or open it in a browser.
+- **Gallery details:** large cover, clickable artists and tags, separate rows for groups, parodies and characters, publication date and time in the local time zone, page previews, and action buttons with a compact mode for narrow windows.
 - **Reader:** vertical scrolling or single-page reading with highlighted page-turn areas and RTL support, plus page preloading and caching.
 - **Shelf library:** local bookmarks, reading history and resume from the last page.
 - **Following:** follow artists and groups from their galleries and see a new-work counter.
@@ -49,7 +49,7 @@
 - **Animations:** smooth screen transitions and sidebar collapsing can be disabled in Settings.
 - **nhentai account:** synchronized account favorites, comment reading and a browser link for publishing comments, plus a separate Profile section. Local bookmarks remain separate.
 - **Linux uninstall:** `bash packaging/uninstall-linux.sh` removes a selected installation and its application-menu and desktop shortcuts. DEB installations are handed to APT.
-- **Local access** (optional `local-web` build): mobile catalog with up to two cards per row, a reader, one-time QR pairing, and shared bookmarks, history and appearance. [User guide](docs/USER_GUIDE_EN.md#local-access).
+- **Local access** (optional `local-web` build): mobile catalog and reader, one-time QR pairing, a default network address shared by Settings and the tray, and shared bookmarks, history and appearance. [User guide](docs/USER_GUIDE_EN.md#local-access).
 
 ## 📦 Installation
 
@@ -122,7 +122,7 @@ cargo run
 
 Use `cargo check` for a quick check without linking the application. Debug-build settings are described in the [development guide](docs/DEVELOPMENT_EN.md#build-and-run).
 
-Development environment variables are `NH_RS_MOCK_API=1` for network-free test data, `NH_RS_API_BASE_URL` to override the API base URL, and `NH_RS_IMAGE_HOSTS` for a comma-separated list of image mirrors.
+Development environment variables are `NH_RS_MOCK_API=1` for network-free test data, `NH_RS_API_BASE_URL` for the API base URL, and `NH_RS_IMAGE_HOSTS` and `NH_RS_PREVIEW_HOSTS` for comma-separated lists of page and thumbnail mirrors.
 
 System dependencies and detailed checks are listed in [docs/DEVELOPMENT_EN.md](docs/DEVELOPMENT_EN.md).
 

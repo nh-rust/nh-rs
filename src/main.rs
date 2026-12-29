@@ -366,7 +366,14 @@ impl AppView {
                 }
             })
             .detach();
-            cx.new(|_| ui::settings::LocalAccess::new(api.clone(), loader.clone(), tx))
+            cx.new(|_| {
+                ui::settings::LocalAccess::new(
+                    api.clone(),
+                    loader.clone(),
+                    tx,
+                    settings.local_web_default_address,
+                )
+            })
         };
         let mut this = Self {
             api,
@@ -1548,7 +1555,7 @@ fn main() {
         .init();
 
     gpui_platform::application()
-        .with_assets(gpui_kit_assets::Assets)
+        .with_assets(ui::Assets)
         .run(move |cx| {
             ui::theme::init_components(cx);
             cx.set_app_identity(desktop::APP_ID, "nh-rs");

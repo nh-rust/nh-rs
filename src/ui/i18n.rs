@@ -129,6 +129,10 @@ fn english(text: &str) -> Option<&'static str> {
         #[cfg(feature = "local-web")]
         "Копировать одноразовую ссылку" => "Copy one-time link",
         #[cfg(feature = "local-web")]
+        "Отсканируйте QR-код камерой телефона." => {
+            "Scan the QR code with your phone’s camera."
+        }
+        #[cfg(feature = "local-web")]
         "Новая ссылка и QR-код" => "New link and QR code",
         #[cfg(feature = "local-web")]
         "Отключить все устройства" => "Disconnect all devices",
@@ -138,6 +142,22 @@ fn english(text: &str) -> Option<&'static str> {
         "Включить локальный доступ" => "Turn on local access",
         #[cfg(feature = "local-web")]
         "Проверка локальной сети…" => "Checking the local network…",
+        #[cfg(feature = "local-web")]
+        "Показать доступные адреса" => "Show available addresses",
+        #[cfg(feature = "local-web")]
+        "Скрыть список адресов" => "Hide address list",
+        #[cfg(feature = "local-web")]
+        "Выбрать по умолчанию" => "Set as default",
+        #[cfg(feature = "local-web")]
+        "Сброс адреса по умолчанию" => "Reset default address",
+        #[cfg(feature = "local-web")]
+        "Адрес сети по умолчанию недоступен. Выберите другой адрес." => {
+            "The default network address is unavailable. Select a different address."
+        }
+        #[cfg(feature = "local-web")]
+        "Не удалось сохранить адрес сети по умолчанию." => {
+            "Could not save the default network address."
+        }
         #[cfg(feature = "local-web")]
         "Выберите адрес сети, к которой подключён телефон." => {
             "Select the address on the network your phone is connected to."

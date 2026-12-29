@@ -4848,6 +4848,7 @@ dependencies = [
  "moka",
  "qrcode",
  "reqwest",
+ "resvg",
  "secrecy",
  "semver",
  "serde",

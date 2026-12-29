@@ -10,7 +10,7 @@ Trending now reuses the catalog view as a separate mode without server paginatio
 
 The tag catalog offers a follow button for artists and groups. For a standalone `group:…` search, the catalog finds the exact name through `MangaApi::search_tags` and passes the resolved tag ID to Following.
 
-Screens share the first header row and Back button from `ui/components.rs`. Insets are relative to the content area. Saved lists, Following, Tags, Profile, and Settings share a heading component that keeps the title aligned with Back even when actions wrap to another line.
+Screens share the first header row from `ui/components.rs`. Saved lists, Following, Tags, Profile, and Settings share a heading component that keeps the title aligned with Back even when actions wrap to another line. On the gallery page, navigation, gallery actions, and comment controls switch to icons with tooltips based on the width remaining after the sidebar and the current UI scale.
 
 In `ui/reader.rs`, single-page mode overlays page-turn areas on the left and right edges of the reading area where a page turn is available. RTL swaps their actions. Reading focus applies a separate AMOLED palette and hides the page-turn highlights while keeping the areas active. It leaves the current page and theme settings unchanged.
 
@@ -58,7 +58,7 @@ src/
     mock.rs            ✅ MockMangaApi: test data for every trait method
     client.rs          ✅ NhentaiClient: reqwest + rustls, token bucket and endpoints
     models.rs          ✅ Gallery, GalleryListItem, GalleryTitle, Tag, TagType, PageInfo,
-                         Pagination (envelope or array), Profile, RandomGallery
+                         Pagination (envelope or array), PublicProfile, RandomGallery
     error.rs           ✅ ApiError: network, connection, authorization and response errors;
                          user_message() for UI
   images/
@@ -70,6 +70,7 @@ src/
     cache.rs           ✅ MemoryCache (moka + own byte accounting) and DiskCache
                         (cache_dir, SHA-256 URL names, temp + rename)
   network.rs          ✅ shared route for API, images and updates; Linux network/gsettings.rs
+  desktop/            ✅ system tray, window lifecycle and login startup
   settings.rs         ✅ non-secret TOML, atomic writes, filters and reader settings
   offline.rs          ✅ download management, offline metadata and image index
   updates.rs          ✅ GitHub release check and edition selection; updates/portable.rs installs
@@ -79,6 +80,7 @@ src/
   export.rs           ✅ CBZ export: sanitize_stem, entry_name and CbzBuilder
                         (stored ZIP, temp + rename, Drop cleanup)
   ui/
+    mod.rs            ✅ default and additional GPUI icon assets
     input.rs          ✅ shared single-line input focus handling
     scale.rs          ✅ theme scale and computed element sizes
     onboarding.rs     ✅ OnboardingView and StorageChoiceView
@@ -215,11 +217,13 @@ history after a short delay and when leaving the reader.
 
 `src/desktop/` owns `AppView` separately from the native window and dispatches tray actions on GPUI's main thread. Closing to tray destroys the native window while retaining the screen, navigation and background work in the same entity. Open nh-rs creates a window around that entity. If the Linux panel goes away, the app restores the hidden window.
 
-Linux exports a StatusNotifierItem/DBusMenu icon and menu via `ksni`. Windows uses `tray-icon` and native menu icons. Preferences are under `[tray]` in `settings.toml`. Login startup uses the user's XDG Autostart entry, Flatpak's Background portal or the Windows `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` key. A failed OS change leaves the preferences unsaved.
+Linux exports a StatusNotifierItem/DBusMenu icon and menu via `ksni`. Windows uses `tray-icon`. Monochrome menu icons are rasterized from shared SVG outlines. Preferences are under `[tray]` in `settings.toml`. Login startup uses the user's XDG Autostart entry, Flatpak's Background portal or the Windows `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` key. A failed OS change leaves the preferences unsaved.
 
 Tray cache clearing uses the same `Downloads` operation as the Storage section. The tray checks the stable release for the installed edition; clicking the GPUI system notification or selecting it in the tray sends the result to About. Sign-out waits for API key removal before quitting.
 
-The `local-web` tray action uses the same LAN interface selection and one-time link. When the window is hidden, a separate `127.0.0.1` HTTP listener serves the QR at a random path with `Cache-Control: no-store`. Viewing it on the PC does not consume the invitation; pairing on a phone does.
+The `local-web` tray action and Settings share LAN interface selection. `local_web_default_address` stores the IPv4 address, while the subnet mask comes from the current interface list. With no saved address, a sole available address is selected automatically; if a saved address disappears, nh-rs asks the user to choose. An address is saved only after a successful start with the checkbox selected.
+
+When the window is hidden, `local_web/browser_qr.rs` serves the QR on a separate `127.0.0.1` HTTP listener at a random path with `Cache-Control: no-store`. The page uses the GPUI palette selected when it opens. Its inline styles from `local_web/web/qr.css` are allowed by a CSP hash, and the logo and QR are embedded in the response. Viewing the page on the PC does not consume the invitation; pairing on a phone does.
 
 ## Data flow
 

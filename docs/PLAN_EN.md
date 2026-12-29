@@ -463,5 +463,6 @@ The stage is split into substages, each with its own commit and tag (§12).
 - [x] **1.8b:** implement the optional Windows and Linux tray, close to tray, restore the current screen, and login startup. Show menu icons where supported.
 - [x] **1.8c:** quit, confirm sign-out and key removal, clear the temporary cache, open update settings from a notification, and manage local access with QR display in the desktop app or browser.
 - [x] **1.8d:** sync metadata and bilingual documentation, check both editions, and record the Linux and Windows results.
+- [x] **1.8e:** add monochrome tray icons, a saved default IPv4 address for `local-web`, a themed browser QR page, and compact gallery buttons.
 
 **Platform checks:** Linux testing and Windows cross-checks; see the [progress log](PROGRESS_EN.md) for coverage and limitations.

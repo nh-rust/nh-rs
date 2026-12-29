@@ -148,9 +148,11 @@ Rules for `gpui-component`:
 
 - Call `ui::theme::init_components(cx)` at startup; it selects fonts and calls `gpui_component::init(cx)` once before widgets are created.
 - The window root must be `Root` from `gpui_component::Root`: `cx.new(|cx| Root::new(view, window, cx))`.
-- Create the application as `gpui_platform::application().with_assets(gpui_kit_assets::Assets)`; without `Assets`, component icons such as the masked-input eye render empty.
+- Create the application as `gpui_platform::application().with_assets(ui::Assets)`. `ui::Assets` combines default component icons, such as the masked-input eye, with the additional gallery action icons.
 
 After any dependency change, run `cargo tree -d`; there must be no duplicate GPUI version. Ask the user if the GPUI ecosystem versions conflict.
+
+Tray menu icons use the same `resvg` 0.49 as GPUI. The SVG outlines in `src/desktop/tray.rs` render to PNG for Linux and RGBA for Windows.
 
 ## Adding an API endpoint
 

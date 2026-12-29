@@ -18,11 +18,13 @@ Thanks for your interest in nh-rs. This guide covers local development, translat
 ```bash
 git clone https://github.com/nh-rust/nh-rs.git
 cd nh-rs
-cargo check
+cargo check --locked
 cargo fmt --all -- --check
-cargo clippy --all-targets -- -D warnings
-cargo test
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
 ```
+
+For shared code and `local-web` changes, repeat the Cargo checks with `--features local-web` (before `-- -D warnings` for Clippy).
 
 To work on the UI without network access, run `NH_RS_MOCK_API=1 cargo run`. See the [development guide](docs/DEVELOPMENT_EN.md) for setup and build instructions.
 

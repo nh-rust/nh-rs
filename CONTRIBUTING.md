@@ -16,11 +16,13 @@
 ```bash
 git clone https://github.com/nh-rust/nh-rs.git
 cd nh-rs
-cargo check
+cargo check --locked
 cargo fmt --all -- --check
-cargo clippy --all-targets -- -D warnings
-cargo test
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
 ```
+
+Изменения общего кода и `local-web` проверяйте также с `--features local-web` (перед `-- -D warnings` для Clippy).
 
 Для разработки UI без сети используйте `NH_RS_MOCK_API=1 cargo run`. Подробности окружения и сборки находятся в [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 

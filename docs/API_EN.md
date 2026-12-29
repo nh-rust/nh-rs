@@ -6,7 +6,7 @@ The described interface is the **nhentai** service API (v2). The source of truth
 
 > **Implemented:** the `MangaApi` trait (`src/api/mod.rs`) validates keys and provides catalog, search, tag, gallery-detail and account operations. Implementations are `NhentaiClient` (reqwest + rustls, with wiremock integration tests) and `MockMangaApi` (test data, selected with `NH_RS_MOCK_API=1`).
 >
-> Model schemas were checked against recorded live service responses (the nhentaipy reference client and the `payloads/` directory). Where recorded responses differ from section 2 of `AGENTS.md`, the recorded responses take precedence; the difference is recorded in the decision log in §18 of `AGENTS.md`.
+> Model schemas were checked against recorded service responses and the nhentaipy reference client. Where recorded responses differ from section 2 of `AGENTS.md`, the recorded responses take precedence; the difference is recorded in the decision log in §18 of `AGENTS.md`.
 
 ## The `MangaApi` trait
 
@@ -101,12 +101,12 @@ Author names are resolved with `GET /tags/ids`; for cards with no resolved autho
 
 `upload_date` is the gallery publication time as Unix seconds. The details page displays it in the system time zone with the offset for the publication date. The model has no date for the original publication of an edition.
 
-- `tags[]`: `{id, type, name, slug, url, count, description?}`. In Rust, `type` is renamed to `tag_type` because `type` is a keyword. Types include `tag`, `artist`, `parody`, `category`, `language` and `group`.
+- `tags[]`: `{id, type, name, slug, url, count, description?}`. In Rust, `type` is renamed to `tag_type` because `type` is a keyword. Types are `tag`, `artist`, `parody`, `category`, `language`, `group` and `character`.
 - `pages[]` (`PageInfo`): `{number, path, width, height, thumbnail?, ...}` — page number, relative file path, dimensions and thumbnail.
 
 ### Image delivery (stage 5, implemented)
 
-- Schema paths are relative (`galleries/{media_id}/{number}.jpg`). `images::ImageLoader` adds hosts `https://i{1-4}.nhentai.net`; mirror order is deterministic from an FNV hash of the path. Network errors and 5xx responses try the next mirror; 404 and other 4xx responses fail immediately. `NH_RS_IMAGE_HOSTS` overrides the comma-separated mirror list. Thumbnails and covers use `t*.nhentai.net` and are not used in the reader.
+- Schema paths are relative (`galleries/{media_id}/{number}.jpg`). `images::ImageLoader` adds hosts `https://i{1-4}.nhentai.net`; mirror order is deterministic from an FNV hash of the path. Network errors and 5xx responses try the next mirror; 404 and other 4xx responses fail immediately. `NH_RS_IMAGE_HOSTS` overrides the comma-separated mirror list. Thumbnails and covers use `https://t{1-4}.nhentai.net` by default. Override them with `NH_RS_PREVIEW_HOSTS`; if only `NH_RS_IMAGE_HOSTS` is set, previews use the same mirrors as pages.
 - Image downloads do **not** need an authorization header: the CDN serves images without the key, so mirror requests contain no `Authorization` header.
 - Supported formats are JPEG (`j`), PNG (`p`), GIF (`g`) and WebP; the `image` crate detects the format from the bytes.
 - URLs are static and not tokenized, so they have no TTL. A page-list refresh after a failed download is not needed (see §8 of `AGENTS.md`).
@@ -124,4 +124,4 @@ Author names are resolved with `GET /tags/ids`; for cards with no resolved autho
 
 ## Testing without the live network
 
-Client integration tests (`src/api/client.rs`, wiremock) cover success, 401/403, 429 with and without `Retry-After`, timeouts, connection failures, malformed JSON, 400/422, envelope and bare-array parsing, request parameters, favorites, comments and profiles. Model schemas are additionally checked against recorded responses (`src/api/models.rs`). The 1.7.0 checks are listed in the [development log](PROGRESS_EN.md).
+Client integration tests (`src/api/client.rs`, wiremock) cover success, 401/403, 429 with and without `Retry-After`, timeouts, connection failures, malformed JSON, 400/422, envelope and bare-array parsing, request parameters, favorites, comments and profiles. Model schemas are additionally checked against recorded responses (`src/api/models.rs`). The [development log](PROGRESS_EN.md) lists the checks performed for each release.

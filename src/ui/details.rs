@@ -40,7 +40,8 @@ use gpui::prelude::*;
 use gpui::*;
 use gpui_component::Disableable as _;
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{IconName, WindowExt as _, h_flex, notification::Notification, v_flex};
+use gpui_component::{Icon, WindowExt as _, h_flex, notification::Notification, v_flex};
+use gpui_kit_assets::IconName;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -744,11 +745,32 @@ fn publication_time(timestamp: i64, zone: &impl TimeZone) -> Option<String> {
     )
 }
 
+fn compact_actions(window: &Window, cx: &App) -> bool {
+    super::shelf::content_width(window, cx) < scaled_px(752., cx)
+}
+
+fn action_button(
+    id: &'static str,
+    icon: impl Into<Icon>,
+    label: impl Into<SharedString>,
+    compact: bool,
+) -> Button {
+    let button = Button::new(id).icon(icon.into()).max_w_full();
+    let label = label.into();
+    if compact {
+        // The tooltip also supplies the accessible name for an icon-only button.
+        button.tooltip(label)
+    } else {
+        button.label(label)
+    }
+}
+
 impl Render for DetailsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = current_palette(cx);
         let padding = scaled_px(16., cx);
         let width = (super::shelf::content_width(window, cx) - padding * 2.).max(px(1.));
+        let compact = compact_actions(window, cx);
         let mut view = v_flex().w_full().p(padding).gap_3();
 
         match &self.state {
@@ -760,9 +782,14 @@ impl Render for DetailsView {
                 view = view
                     .child(div().text_sm().text_color(palette.error).child(message))
                     .child(
-                        Button::new("details-retry")
-                            .label(tr("Повторить"))
-                            .on_click(cx.listener(|this, _, _, cx| this.retry(cx))),
+                        action_button(
+                            "details-retry",
+                            IconName::RefreshCw,
+                            tr("Повторить"),
+                            compact,
+                        )
+                        .self_start()
+                        .on_click(cx.listener(|this, _, _, cx| this.retry(cx))),
                     );
             }
             DetailsState::Loaded(gallery) => {
@@ -850,9 +877,8 @@ impl Render for DetailsView {
                 let actions = h_flex().w_full().gap_2().flex_wrap();
                 let actions = if has_pages {
                     actions.child(
-                        Button::new("details-read")
+                        action_button("details-read", IconName::BookOpen, tr("Читать"), compact)
                             .primary()
-                            .label(tr("Читать"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 // «Читать» — всегда с первой страницы: сбрасываем
                                 // возможный остаток «Продолжить со стр. N».
@@ -865,48 +891,65 @@ impl Render for DetailsView {
                     actions
                 };
                 let actions = actions.child(
-                    Button::new("details-bookmark")
-                        .icon(super::shelf::icon(super::shelf::BOOKMARK, cx))
-                        .label(tr_static(if bookmarked {
+                    action_button(
+                        "details-bookmark",
+                        if bookmarked {
+                            IconName::BookmarkCheck
+                        } else {
+                            IconName::Bookmark
+                        },
+                        tr_static(if bookmarked {
                             "В локальных закладках"
                         } else {
                             "В локальные закладки"
-                        }))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.toggle_bookmark(bookmark_title.clone(), bookmark_pages, cx);
-                        })),
+                        }),
+                        compact,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.toggle_bookmark(bookmark_title.clone(), bookmark_pages, cx);
+                    })),
                 );
                 let actions = actions
                     .when_some(self.account.clone(), |row, account| {
-                        row.child(account.read(cx).favorite_button(&account, cx))
+                        row.child(account.read(cx).favorite_button(&account, compact, cx))
                     })
                     .child(
-                        Button::new("details-copy-link")
-                            .icon(IconName::Copy)
-                            .label(tr("Скопировать ссылку"))
-                            .on_click(move |_, window, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(gallery_url(id)));
-                                window.push_notification(
-                                    Notification::success(tr("Ссылка скопирована")),
-                                    cx,
-                                );
-                            }),
+                        action_button(
+                            "details-copy-link",
+                            IconName::Copy,
+                            tr("Скопировать ссылку"),
+                            compact,
+                        )
+                        .on_click(move |_, window, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(gallery_url(id)));
+                            window.push_notification(
+                                Notification::success(tr("Ссылка скопирована")),
+                                cx,
+                            );
+                        }),
                     )
                     .child(
-                        Button::new("details-open-browser")
-                            .icon(IconName::ExternalLink)
-                            .label(tr("Открыть в браузере"))
-                            .on_click(move |_, _, cx| cx.open_url(&gallery_url(id))),
+                        action_button(
+                            "details-open-browser",
+                            IconName::ExternalLink,
+                            tr("Открыть в браузере"),
+                            compact,
+                        )
+                        .on_click(move |_, _, cx| cx.open_url(&gallery_url(id))),
                     );
-                let preview_size_label = tr_static(if self.previews_large {
-                    "Уменьшить превью страниц"
+                let (preview_icon, preview_label) = if self.previews_large {
+                    (IconName::ZoomOut, "Уменьшить превью страниц")
                 } else {
-                    "Увеличить превью страниц"
-                });
+                    (IconName::ZoomIn, "Увеличить превью страниц")
+                };
                 let actions = actions.child(
-                    Button::new("details-preview-size")
-                        .label(preview_size_label)
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_preview_size(cx))),
+                    action_button(
+                        "details-preview-size",
+                        preview_icon,
+                        tr(preview_label),
+                        compact,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_preview_size(cx))),
                 );
                 let actions = if local {
                     actions.child(
@@ -928,12 +971,18 @@ impl Render for DetailsView {
                                     )),
                             )
                             .child(
-                                Button::new("delete-offline")
-                                    .disabled(busy)
-                                    .label(tr("Удалить"))
-                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                action_button(
+                                    "delete-offline",
+                                    IconName::Trash,
+                                    tr("Удалить"),
+                                    compact,
+                                )
+                                .disabled(busy)
+                                .on_click(cx.listener(
+                                    move |this, _, window, cx| {
                                         Downloads::confirm_remove(&this.downloads, id, window, cx);
-                                    })),
+                                    },
+                                )),
                             ),
                     )
                 } else if has_pages {
@@ -945,8 +994,7 @@ impl Render for DetailsView {
                         None => tr("Скачать для оффлайн"),
                     };
                     actions.child(
-                        Button::new("details-offline")
-                            .label(label)
+                        action_button("details-offline", IconName::Download, label, compact)
                             .disabled(busy)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let DetailsState::Loaded(gallery) = &this.state {
@@ -968,29 +1016,38 @@ impl Render for DetailsView {
                 // Экспорт CBZ (этап 9a): страницы — оригинальные байты через
                 // `load_raw`, архив — в выбранную папку.
                 let actions = if has_pages {
-                    let label = Self::export_button_label(self.export.as_ref());
-                    actions.child(Button::new("details-export-cbz").label(label).on_click(
-                        cx.listener(|this, _, _, cx| {
-                            this.request_export(cx);
-                        }),
-                    ))
+                    actions.child(
+                        action_button(
+                            "details-export-cbz",
+                            IconName::FileArchive,
+                            Self::export_button_label(self.export.as_ref()),
+                            compact,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.request_export(cx))),
+                    )
                 } else {
                     actions
                 };
                 let actions = if let (true, Some(page)) = (has_pages, continue_page) {
                     if page > 1 {
                         actions.child(
-                            Button::new("details-continue")
-                                .primary()
-                                .label(tr_format!(
+                            action_button(
+                                "details-continue",
+                                IconName::BookOpenCheck,
+                                tr_format!(
                                     "Продолжить со стр. {page}",
                                     "Continue from page {page}"
-                                ))
-                                .on_click(cx.listener(move |this, _, _, cx| {
+                                ),
+                                compact,
+                            )
+                            .primary()
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
                                     this.read_from = Some(page);
                                     this.read = true;
                                     cx.notify();
-                                })),
+                                },
+                            )),
                         )
                     } else {
                         actions
@@ -1039,9 +1096,14 @@ impl Render for DetailsView {
                                     .gap_2()
                                     .flex_wrap()
                                     .child(
-                                        Button::new("cbz-folder")
-                                            .label(tr("Выбрать папку…"))
-                                            .on_click(cx.listener(|_, _, _, cx| {
+                                        action_button(
+                                            "cbz-folder",
+                                            IconName::FolderOpen,
+                                            tr("Выбрать папку…"),
+                                            compact,
+                                        )
+                                        .on_click(
+                                            cx.listener(|_, _, _, cx| {
                                                 super::settings::choose_folder(
                                                     cx,
                                                     |this, dir, cx| {
@@ -1052,28 +1114,45 @@ impl Render for DetailsView {
                                                         cx.notify();
                                                     },
                                                 );
-                                            })),
+                                            }),
+                                        ),
                                     )
                                     .when(path.is_some(), |el| {
                                         el.child(
-                                            Button::new("cbz-save")
-                                                .primary()
-                                                .label(tr_static(if replace {
+                                            action_button(
+                                                "cbz-save",
+                                                if replace {
+                                                    IconName::Replace
+                                                } else {
+                                                    IconName::Save
+                                                },
+                                                tr_static(if replace {
                                                     "Заменить"
                                                 } else {
                                                     "Сохранить"
-                                                }))
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.start_export(cx)
-                                                })),
+                                                }),
+                                                compact,
+                                            )
+                                            .primary()
+                                            .on_click(
+                                                cx.listener(|this, _, _, cx| this.start_export(cx)),
+                                            ),
                                         )
                                     })
-                                    .child(Button::new("cbz-cancel").label(tr("Отмена")).on_click(
-                                        cx.listener(|this, _, _, cx| {
-                                            this.confirm_export = false;
-                                            cx.notify();
-                                        }),
-                                    )),
+                                    .child(
+                                        action_button(
+                                            "cbz-cancel",
+                                            IconName::X,
+                                            tr("Отмена"),
+                                            compact,
+                                        )
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| {
+                                                this.confirm_export = false;
+                                                cx.notify();
+                                            }),
+                                        ),
+                                    ),
                             ),
                     );
                 } else if let Some(progress) = &self.export {
@@ -1087,6 +1166,13 @@ impl Render for DetailsView {
                     } else if progress.running
                         && let Some(path) = self.export_path()
                     {
+                        if compact {
+                            view = view.child(
+                                div()
+                                    .text_sm()
+                                    .child(Self::export_button_label(Some(progress))),
+                            );
+                        }
                         view = view.child(div().text_sm().child(tr_format!(
                             "Сохранение: {}",
                             "Saving: {}",
@@ -1210,12 +1296,12 @@ impl Render for DetailsView {
                 }),
             )
             .child(super::components::screen_header().child(
-                super::components::back_button("details-back").on_click(cx.listener(
-                    |this, _, _, cx| {
+                action_button("details-back", IconName::ArrowLeft, tr("Назад"), compact).on_click(
+                    cx.listener(|this, _, _, cx| {
                         this.back = true;
                         cx.notify();
-                    },
-                )),
+                    }),
+                ),
             ))
             .child(
                 div()

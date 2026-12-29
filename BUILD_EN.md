@@ -251,6 +251,8 @@ flatpak install --user "./dist/nh-rs-${VERSION}-x86_64.flatpak"
 flatpak run io.github.skadi_project.nh_rs
 ```
 
+For `local-web`, install `./dist/nh-rs-local-web-${VERSION}-x86_64.flatpak` and run `flatpak run io.github.skadi_project.nh_rs//local-web`. If both branches are installed, specify `//stable` or `//local-web` explicitly.
+
 If the SDK Rust version is too old for Cargo.lock, update the Rust extension. When changing branches, use one branch consistently for Platform, SDK, extension and `runtime-version`. Flatpak data is separate from ordinary installations, under `~/.var/app/io.github.skadi_project.nh_rs/`.
 
 ## Windows
@@ -281,11 +283,11 @@ if (-not $Fxc) { throw 'Install the Windows SDK with fxc.exe' }
 $env:GPUI_FXC_PATH = $Fxc.FullName
 ```
 
-Another PC may need the [Microsoft Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe). Inspect dependencies with `dumpbin /dependents .\target\release\nh-rs.exe`. The key uses the built-in Windows Credential Manager.
+Another PC may need the [Microsoft Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe). From a developer terminal, inspect dependencies with `dumpbin /dependents .\dist\nh-rs-1.8.0-windows-x64.exe`. The key uses the built-in Windows Credential Manager.
 
 ### Windows ZIP
 
-The script uses built-in `Compress-Archive`. The archive root contains `nh-rs.exe`, the license, README and `nh-rs-portable.txt`. No installation is required; settings are stored in the Windows profile.
+The script uses built-in `Compress-Archive`. The archive root contains `nh-rs.exe`, `LICENSE`, both READMEs, and `nh-rs-portable.txt`. No installation is required; settings are stored in the Windows profile.
 
 ```powershell
 .\packaging\windows\build.bat -Zip
@@ -335,9 +337,10 @@ Code `0` means success, `3010` means success with reboot required and `1602` mea
 
 ## Result checks
 
-- Run `cargo test --locked` for code checks. The complete list and test descriptions are in [DEVELOPMENT_EN.md](docs/DEVELOPMENT_EN.md).
+- Run `cargo test --locked` and `cargo test --locked --features local-web` on both platforms. The complete list and test descriptions are in [DEVELOPMENT_EN.md](docs/DEVELOPMENT_EN.md).
 - Run the **file from the package** on the target system. For test data, set `export NH_RS_MOCK_API=1` in Bash or `$env:NH_RS_MOCK_API = '1'` in PowerShell. For Flatpak, use `flatpak run --env=NH_RS_MOCK_API=1 io.github.skadi_project.nh_rs`.
 - Check the version at the bottom of Settings under About. For installers, also check a second launch and uninstall.
+- In both editions, check the gallery buttons as the window narrows and verify the tray menu. In `local-web`, check one-time pairing, address persistence across restarts, and opening the QR page from a hidden window.
 
 ## Publishing on GitHub
 

@@ -5,8 +5,9 @@
 > English translation of [TEST_MACHINE.md](TEST_MACHINE.md). This document is AI-assisted and may contain errors.
 
 This document records the test environments and historical results from
-December 26–27, 2026. The 1.7.0 results are recorded separately in the
-[development log](PROGRESS_EN.md#version-170--local-web-access-2026-12-28).
+December 26–27, 2026. The development log records later results for
+[1.7.0](PROGRESS_EN.md#version-170--local-web-access-2026-12-28) and
+[1.8.0](PROGRESS_EN.md#version-180--gallery-links-and-system-tray-2026-12-29).
 
 ## Summary
 
