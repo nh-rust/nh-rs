@@ -157,7 +157,7 @@ API-ключ не записывается в открытом виде: Windows
 - [Палитры оформления](docs/THEMES.md) ([English](docs/THEMES_EN.md))
 - [Тестовые машины](docs/TEST_MACHINE.md) ([English](docs/TEST_MACHINE_EN.md))
 - [Замеры сборки 1.2.0](docs/BUILD_BENCHMARK.md) ([English](docs/BUILD_BENCHMARK_EN.md))
-- [Проверка безопасности и зависимостей 1.8.1](docs/AUDIT-1.8.1.md)
+- [Проверка безопасности, зависимостей и производительности 1.8.1](docs/AUDIT-1.8.1.md)
 - [CHANGELOG.md](CHANGELOG.md) — история изменений ([English](CHANGELOG_EN.md))
 - [CONTRIBUTING.md](CONTRIBUTING.md) — участие в разработке, переводах и создание issue ([English](CONTRIBUTING_EN.md))
 - [План](docs/PLAN.md) ([English](docs/PLAN_EN.md)) · [журнал разработки](docs/PROGRESS.md) ([English](docs/PROGRESS_EN.md))

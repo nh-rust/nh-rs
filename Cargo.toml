@@ -14,6 +14,32 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = 0
 
+# Ускоряем декодирование страниц в dev и test. Проверки переполнения
+# и debug_assertions остаются включёнными. Замеры: docs/AUDIT-1.8.1.md, §5.
+[profile.dev.package.image]
+opt-level = 2
+
+[profile.dev.package.zune-jpeg]
+opt-level = 2
+
+[profile.dev.package.png]
+opt-level = 2
+
+[profile.dev.package.fdeflate]
+opt-level = 2
+
+[profile.dev.package.gif]
+opt-level = 2
+
+[profile.dev.package.weezl]
+opt-level = 2
+
+[profile.dev.package.image-webp]
+opt-level = 2
+
+[profile.dev.package.fast_image_resize]
+opt-level = 3
+
 # Релиз-профиль (§10 `AGENTS.md`): тонкий LTO, один codegen-unit,
 # отладочные символы урезаются (strip) — меньше бинарник и артефакты.
 [profile.release]

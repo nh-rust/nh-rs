@@ -35,7 +35,10 @@ Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 ### Version 1.8.1 — security review and optimization (2026-12-29)
 
-- [Step 4](AUDIT-1.8.1.md#4-профилирование-ридера) (Russian): measurements and code changes complete. Opening the reader reads TOML once instead of twice. Linux: 198 / 205 tests, release sizes 50,524,176 / 52,165,184 bytes. Windows GNU: dev check and Clippy. Native Windows untested. Kept `reqwest` 0.12.28. Step 5 has not started.
+- [Step 5](AUDIT-1.8.1.md#5-сборка-и-проверка-приложения) (Russian): optimized eight crates in dev/test. Time to create a `RenderImage` fell by 42–68% across five synthetic pages. Linux: 198 / 205 tests, both release builds, mock UI workflows, HTTP on an isolated network, installation and removal of both DEBs on Debian 13. Windows GNU: dev check and Clippy. Native Windows and Windows release builds remain untested.
+- The user chose to wait for upstream font library updates. The `skrifa` prototype patches remain outside the project.
+- Review steps 0–5 are complete. Release builds retain `thin / 3`. The separate `fat / 3` experiment produced 8.1% smaller Linux executables. Version 1.8.1 remains in development without a release tag.
+- [Step 4](AUDIT-1.8.1.md#4-профилирование-ридера) (Russian): measurements and code changes complete. Opening the reader reads TOML once instead of twice. Linux: 198 / 205 tests, release sizes 50,524,176 / 52,165,184 bytes. Windows GNU: dev check and Clippy. Native Windows untested. Kept `reqwest` 0.12.28.
 - **Incident:** an auxiliary profiling test overwrote the local `settings.toml`. No backup was found; previous settings have not been restored. The test was removed and checks were repeated in isolated directories.
 - Cache: the FIFO owns pixels and enforces both limits, while Moka holds weak references. Clearing released all 64 test images. Linux: 196 / 203 tests and both release builds; Windows GNU: dev check and Clippy.
 - Reader: peak RSS while scrolling through 64 PNGs fell from 308,480 to 94,212 KiB. Rapid page turns sent 2 requests to the local server instead of 64. Linux: 198 / 205 tests, release sizes 50,524,304 / 52,165,312 bytes. Windows GNU: dev check and Clippy.
@@ -50,7 +53,7 @@ Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 - Publication and comment times use Jiff 1.1.1. All 110 comparisons with Chrono matched. Linux: 194 / 201 tests, each release grew by 279,368 bytes. Windows GNU: dev check and Clippy. Native Windows unavailable. `cargo deny check advisories` passed on four graphs; `cargo audit` still lists inactive `zbus` 4.4.0.
 - Removed the crate-wide `dead_code` exemption, unused methods and duplicate logic. Test helpers are isolated. `cargo machete --with-metadata` flagged `embed-resource`, which is required by `build.rs:8` on Windows.
 - Linux baseline: formatting, regular check, Clippy, tests (183 / 190), rustdoc, dev and release builds passed for both editions. Release sizes: 47.69 / 49.25 MiB.
-- [Step 2 results](AUDIT-1.8.1.md#итоговые-проверки-этапа-2) (Russian): the same Linux checks passed with 192 / 199 tests. Release sizes: 47.92 / 49.48 MiB, up 0.48% for both editions. Manual scenarios and package checks remain scheduled for the final review.
+- [Step 2 results](AUDIT-1.8.1.md#итоговые-проверки-этапа-2) (Russian): the same Linux checks passed with 192 / 199 tests. Release sizes: 47.92 / 49.48 MiB, up 0.48% for both editions.
 - Windows GNU: dev cross-checks and Clippy passed for both editions. Missing D3D11 shaders blocked release checks. Native Windows was not tested.
 - License policy for `cargo deny check` is still pending approval. No release published.
 

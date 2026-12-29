@@ -147,7 +147,7 @@ The API key is never written in plaintext: Windows uses Credential Manager, Linu
 - [User guide](docs/USER_GUIDE_EN.md) — user instructions
 - [Build guide](BUILD_EN.md) — manual builds and package formats
 - [Development](docs/DEVELOPMENT_EN.md) — development environment and tests
-- [1.8.1 security and dependency review](docs/AUDIT-1.8.1.md) (Russian)
+- [1.8.1 security, dependency and performance review](docs/AUDIT-1.8.1.md) (Russian)
 - [Color palettes](docs/THEMES_EN.md) — theme colors and their use
 - [Test machines](docs/TEST_MACHINE_EN.md) — environments and historical results
 - [1.2.0 build benchmark](docs/BUILD_BENCHMARK_EN.md) — clean build measurements

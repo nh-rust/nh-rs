@@ -72,6 +72,8 @@ release scripts build both `minimum` and `local-web` unless a variant is selecte
 
 For `cargo build`, `cargo run` and `cargo test`, Cargo preserves line numbers in nh-rs for stack traces and disables dependency debug information. If local variables are needed in a debugger, temporarily change `debug = "line-tables-only"` to `debug = 2` in `[profile.dev]`. To debug dependencies too, remove the `[profile.dev.package."*"]` override. Cargo recompiles affected packages after a profile change.
 
+Dev and test builds use `opt-level = 2` for seven image decoding and pixel conversion crates, and `3` for `fast_image_resize`. Pages load faster during development, but stepping through these crates is harder. To debug one of them, temporarily remove its `opt-level` override and enable debug information. Overflow checks and `debug_assertions` remain enabled. Check transitive package names in `Cargo.toml` when updating `image`. See the [profile comparison](AUDIT-1.8.1.md#5-сборка-и-проверка-приложения) (Russian).
+
 JPEG, PNG, GIF and WebP are explicitly enabled in `image`. GPUI adds its own formats, but the AVIF encoder (`ravif` and `rav1e`) is no longer compiled. To see build time per package, use `cargo build --locked --timings`; the report is written to `target/cargo-timings/cargo-timing.html`. See the [clean-build comparison](BUILD_BENCHMARK_EN.md).
 
 `fast_image_resize` uses `only_u8x4`: `ImageLoader` converts pages to RGBA8 before calling `resize_to_width`. Review this feature before changing input or output pixel types. See the [measurements and pixel comparison](AUDIT-1.8.1.md#уменьшение-страниц-rgba8) (Russian).
@@ -83,7 +85,7 @@ Check the target platform and `build.rs` when reviewing dependencies. The Window
 
 Environment variables:
 
-- `NH_RS_MOCK_API=1` or `true` — use `MockMangaApi` and test data without a network;
+- `NH_RS_MOCK_API=1` or `true` — use `MockMangaApi` for API calls. To test images offline, also point `NH_RS_IMAGE_HOSTS` and `NH_RS_PREVIEW_HOSTS` at your own test server or populate an isolated cache;
 - `NH_RS_API_BASE_URL` — override the API base URL;
 - `NH_RS_IMAGE_HOSTS` — comma-separated image mirrors (by default `https://i1..i4.nhentai.net`), useful for tests and network-free development such as a local mock server.
 - `NH_RS_PREVIEW_HOSTS` — separate mirror list for covers and thumbnails. If only `NH_RS_IMAGE_HOSTS` is set, previews use the same list.
@@ -101,6 +103,8 @@ cargo tree -d        # there must be no duplicate gpui versions
 ```
 
 ## Tests
+
+For experiments with local settings on Linux, set isolated `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME` and `XDG_STATE_HOME` before starting Cargo. Give each source copy a separate `--target-dir`: copies with the same package name and version can reuse another copy's test executable. For UI checks, use a separate `HOME` and test `settings.toml` with `secret_backend = "session"`, and disable access to the user's D-Bus session. `NH_RS_MOCK_API` does not isolate settings or the system credential store.
 
 Development dependencies are `wiremock` (mock HTTP server), `tokio` (the runtime for `#[tokio::test]`; wiremock requires a Tokio context), and `gpui` with the `test-support` feature (`TestAppContext` and `#[gpui::test]` for headless UI tests). Tests and fixtures never contain real keys; they use deliberately fake strings such as `MOCK_API_KEY`, `TEST_KEY` and `FAKE_KEY`.
 
