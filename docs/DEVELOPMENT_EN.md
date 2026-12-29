@@ -144,6 +144,10 @@ What is covered:
 
 Run the entire suite with `cargo test`. Account requests use wiremock; portable-file extraction and replacement use temporary directories. Portable ZIP reading uses `zip` with Deflate through `flate2`/`zlib-rs`; temporary files use `tempfile` on both platforms.
 
+### Native Windows review for 1.8.1
+
+Use x64 Developer PowerShell in a separate Windows test account. The [agent instructions](AUDIT-WINDOWS-1.8.1.md) (Russian) cover prerequisites, the [audit script](../packaging/windows/audit-1.8.1.ps1) and manual checks. Automated results are saved to `target\audit-181\windows-*\summary.txt`. Overriding `APPDATA` alone does not isolate Windows Known Folders or Credential Manager.
+
 ### Checking Windows branches without a Windows machine
 
 Code behind `cfg(target_os)` must compile on both operating systems. On a Linux machine without a Windows toolchain:

@@ -481,7 +481,8 @@ The stage is split into substages, each with its own commit and tag (§12).
 - [x] 5. [Compare dev and release profiles, linking and caching](AUDIT-1.8.1.md#5-сборка-и-проверка-приложения) (Russian). Measure page processing and check application workflows, `local-web` and both DEB packages.
 - [ ] 5a. Switch both editions to `fat / 3`, retest Linux builds and packages, document optional `target-cpu=native`.
 - [x] 5b. [Review dependency licenses](AUDIT-1.8.1.md#проверка-лицензий) and add `deny.toml`.
-- [ ] 5c. Prepare separate instructions and a script for the native Windows review.
+- [x] 5c. Prepare [instructions](AUDIT-WINDOWS-1.8.1.md) and a [script](../packaging/windows/audit-1.8.1.ps1) for the native Windows review.
+- [ ] 5d. Verify both MSVC builds, UI and packages on Windows. Record results and remaining limitations.
 
 ### Separate task — migrate from Chrono to Jiff
 

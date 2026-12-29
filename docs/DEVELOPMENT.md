@@ -168,6 +168,10 @@ wiremock требует tokio-контекст) и `gpui` с фичей `test-su
 
 Запуск всего: `cargo test`. Аккаунтные запросы проверяются через wiremock; распаковка и замена portable-файлов — во временных каталогах. Для чтения portable ZIP используется `zip` с Deflate через `flate2`/`zlib-rs`; временные файлы создаёт `tempfile` на обеих платформах.
 
+### Нативная проверка Windows 1.8.1
+
+В отдельной тестовой учётной записи Windows откройте Developer PowerShell x64. [Задание для агента](AUDIT-WINDOWS-1.8.1.md) описывает подготовку, [запуск сценария](../packaging/windows/audit-1.8.1.ps1) и ручные проверки. Итоги автоматического прогона сохраняются в `target\audit-181\windows-*\summary.txt`. Для запуска изолированной копии недостаточно переопределить `APPDATA`: приложение использует Windows Known Folders и Credential Manager.
+
 ### Проверка Windows-веток без Windows-машины
 
 Код под `cfg(target_os)` обязан компилироваться на обеих ОС. На Linux-машине без

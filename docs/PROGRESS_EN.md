@@ -35,6 +35,7 @@ Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 ### Version 1.8.1 — security review and optimization (2026-12-29)
 
+- [Native Windows instructions and script](AUDIT-WINDOWS-1.8.1.md) prepared. Tested the script with stub commands in PowerShell 7.4.19 on Linux. Windows PowerShell 5.1, MSVC, D3D11 and manual Windows checks remain pending.
 - 🟡 After step 5: switched both editions to `fat / 3`. Added [personal build instructions](../BUILD_EN.md#building-for-a-specific-cpu). Linux fmt, check, Clippy, 198 / 205 tests, rustdoc and dev passed. Windows GNU check and Clippy passed. Release and DEB verification with full LTO is in progress.
 - [Step 5](AUDIT-1.8.1.md#5-сборка-и-проверка-приложения) (Russian): optimized eight crates in dev/test. Time to create a `RenderImage` fell by 42–68% across five synthetic pages. Linux: 198 / 205 tests, both release builds, mock UI workflows, HTTP on an isolated network, installation and removal of both DEBs on Debian 13. Windows GNU: dev check and Clippy. Native Windows and Windows release builds remain untested.
 - The user chose to wait for upstream font library updates. The `skrifa` prototype patches remain outside the project.
