@@ -457,6 +457,10 @@ fn english(text: &str) -> Option<&'static str> {
             "The service rejected the key. Enter your API key again."
         }
         "Введите новый API-ключ." => "Enter a new API key.",
+        "Удаление сохранённого ключа…" => "Removing the saved key…",
+        "Не удалось удалить API-ключ. Восстановите доступ к хранилищу и повторите попытку." => {
+            "Could not remove the API key. Restore access to the credential store and try again."
+        }
         "Вы вышли. Введите API-ключ заново." => {
             "You are signed out. Enter your API key to sign in again."
         }

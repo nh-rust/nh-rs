@@ -41,7 +41,7 @@ In System mode on Linux, nh-rs reads GSettings without copying desktop-configure
 - Authorization headers are marked with `HeaderValue::set_sensitive(true)`.
 - reqwest logging is not enabled at levels that could reveal headers.
 - The key is never written to `settings.toml`, the image cache or temporary files. The only exception is the encrypted `api-key.age` file.
-- **Logout** (the Settings screen, stage 6) removes backend data through `secrets::delete_stored_key` in the background: the keyring entry, `api-key.age`, or the in-memory key. `SecretString` is zeroized on drop with `ZeroizeOnDrop`. Deletion errors are logged without technical details or the key.
+- **Logout** in settings immediately closes account views, stops local access and releases the session key. `secrets::try_delete_stored_key` removes the keyring entry or `api-key.age` in the background. Ordinary window close and tray quit wait for deletion. Failure offers a retry on the same backend. Only success opens the sign-in form. Terminating the process before deletion can leave the previous key available on restart.
 
 ## Key lifecycle (stage 6, §6)
 

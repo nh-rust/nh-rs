@@ -2,7 +2,7 @@
 
 [Русская версия](ARCHITECTURE.md)
 
-> Architecture of nh-rs 1.8.0. See [PLAN_EN.md](PLAN_EN.md) for the development plan and history. This English translation is AI-assisted and may contain errors.
+> Architecture of nh-rs 1.8.1. See [PLAN_EN.md](PLAN_EN.md) for the development plan and history. This English translation is AI-assisted and may contain errors.
 
 ## Current state
 
@@ -151,7 +151,7 @@ The root `AppView` observes screen entities through `cx.observe`:
 - The sidebar opens Settings, Tags, Profile, Following or the selected Saved section. `AppView` keeps the previous screen on the navigation stack.
 - Selecting a tag in `FollowedView`, `TagsView`, or `DetailsView` calls `open_tagged_library`. `AppView` consumes `pending_tag` when creating `LibraryView::tagged`.
 - Selecting a card in `SavedView` opens Details. **Back** in the catalog and sidebar sections restores the previous screen from the stack or opens a fresh catalog if the stack is empty.
-- Settings theme selection → `apply_theme` (save settings, update global palette and call `gpui_component::Theme::change`, without recreating screens). Change key/logout → recreate Onboarding; logout removes the key in the background.
+- Settings theme selection → `apply_theme` (save settings, update global palette and call `gpui_component::Theme::change`, without recreating screens). Change key/logout → recreate Onboarding. On logout `OnboardingView` waits for `secrets::try_delete_stored_key` in the background. Failure offers a retry; success opens the sign-in form.
 
 Lazy key validation: catalog, details, tags and following views can report `key_rejected` after a 401/403. `AppView` deletes the key through the selected backend in the background and returns to Onboarding with a notice. Mock tests inject the response through `MockMangaApi::set_unauthorized`.
 

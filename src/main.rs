@@ -755,7 +755,7 @@ impl AppView {
 
     /// Открывает экран настроек (этапы 6–7b): тема, фильтры, смена ключа, выход.
     fn open_settings(&mut self, cx: &mut Context<Self>) {
-        if self.screen == Screen::Settings {
+        if self.screen == Screen::Settings || self.onboarding.read(cx).logout_pending() {
             return;
         }
         self.remember();
@@ -993,6 +993,11 @@ impl AppView {
             cx.notify();
             return;
         }
+        if this.onboarding.read(cx).logout_pending()
+            || desktop::Desktop::get(cx).is_some_and(|desktop| desktop.read(cx).signing_out())
+        {
+            return;
+        }
         if entity.update(cx, |view, _| view.take_change_key()) {
             // Смена ключа (§6): повтор Onboarding; сохранение перезапишет
             // запись в хранилище.
@@ -1008,16 +1013,16 @@ impl AppView {
         }
     }
 
-    /// «Выйти» (§6): удалить ключ согласно бэкенду (в фоне, §7) и показать
-    /// Onboarding. Сессионный ключ затирается при drop — удаление не нужно.
+    /// Revoke access immediately. The new onboarding view owns deletion and retry.
     fn logout(&mut self, cx: &mut Context<Self>) {
-        let backend = self.backend;
-        cx.background_executor()
-            .spawn(async move {
-                secrets::delete_stored_key(backend);
-            })
-            .detach();
-        self.reset_to_onboarding(Some("Вы вышли. Введите API-ключ заново."), cx);
+        self.reset_to_onboarding(None, cx);
+        self.onboarding.update(cx, |view, cx| {
+            view.remove_key(secrets::try_delete_stored_key, cx)
+        });
+    }
+
+    fn removing_key(&self, cx: &App) -> bool {
+        self.onboarding.read(cx).removing_key()
     }
 
     /// Применяет тему (§9, этап 6): палитра в глобаль + виджеты
@@ -1241,6 +1246,9 @@ impl Render for AppView {
                         .text_sm()
                         .child(i18n::tr("Проверка сохранённого ключа…")),
                 ),
+            Screen::Onboarding if self.onboarding.read(cx).logout_pending() => {
+                div().size_full().child(self.onboarding.clone())
+            }
             Screen::Onboarding => div()
                 .size_full()
                 .flex()

@@ -42,7 +42,7 @@
 - **[System tray](docs/USER_GUIDE_EN.md#system-tray):** close to tray, start at sign-in, clear the cache, get update notifications, and manage local access in the `local-web` edition.
 - **Proxy:** system (including GSettings on Linux), direct, HTTP, HTTPS, and SOCKS5 with remote DNS. Test and apply connection settings before entering a key.
 - **Interface language:** Russian, English or automatic system-language selection; the built-in interface is 100% translated into English.
-- **Security:** the API key is stored in the system keyring; Linux also has the encrypted-file fallback described in the security guide.
+- **Security:** the API key is stored in the system keyring; Linux also has an encrypted-file fallback. Logging out from settings checks that key removal succeeded.
 - **Updates:** check GitHub Releases and install updates for AppImage, standalone release BIN/EXE and marked portable ZIP files. Updates keep the installed edition; use About to switch to `local-web`.
 - **Navigation:** mouse side buttons move backward and forward, and the catalog has top and bottom pagination with direct page-number entry.
 - **Scaling:** 100%, 125% or 150% for text, controls and the catalog grid.

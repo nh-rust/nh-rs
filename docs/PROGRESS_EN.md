@@ -37,7 +37,8 @@ Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 - [Baseline and report in Russian](AUDIT-1.8.1.md) for `c3f6954`. Step 2 approved: logout, `zbus`, memory limits and a `chrono` migration assessment. HTTP, clipboard and update trust remain unchanged.
 - Updated `zbus` to 5.19.1 and 6.9.0. Targeted `cargo deny check advisories` reports only `chrono` for both platforms and editions. Full `cargo audit` still lists inactive `zbus` 4.4.0 via `secret-service`.
-- Linux: formatting, regular check, Clippy, tests (183 / 190), rustdoc, dev and release builds passed for both editions. Release sizes: 47.69 / 49.25 MiB.
+- Logout from settings confirms success only after key removal. A GPUI test covers retry on failure and duplicate requests.
+- Linux baseline: formatting, regular check, Clippy, tests (183 / 190), rustdoc, dev and release builds passed for both editions. Release sizes: 47.69 / 49.25 MiB.
 - Windows GNU: dev cross-checks and Clippy passed for both editions. Missing D3D11 shaders blocked release checks. Native Windows was not tested.
 - `cargo audit` and `cargo deny check` reported a `zbus` advisory, unmaintained dependencies and missing license approvals. No release published.
 

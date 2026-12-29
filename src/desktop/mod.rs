@@ -141,6 +141,9 @@ impl Desktop {
     pub(crate) fn busy(&self) -> bool {
         self.preferences_task.is_some()
     }
+    pub(crate) fn signing_out(&self) -> bool {
+        self.signing_out
+    }
     pub(crate) fn settings_error(&self) -> Option<&'static str> {
         self.error
     }
@@ -293,7 +296,7 @@ impl Desktop {
                 Action::CheckUpdates => self.check_updates(cx),
                 Action::OpenUpdate => self.open_update(cx),
                 Action::SignOut => self.confirm_sign_out(cx),
-                Action::Quit if !self.busy() => cx.quit(),
+                Action::Quit if !self.busy() && !self.app.read(cx).removing_key(cx) => cx.quit(),
                 Action::Quit => {}
             },
             Event::Action(_) => {}
@@ -391,7 +394,7 @@ impl Desktop {
     }
 
     fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.signing_out || self.busy() {
+        if self.signing_out || self.busy() || self.app.read(cx).removing_key(cx) {
             return false;
         }
         if self.prefs.close_to_tray && self.tray_available() {

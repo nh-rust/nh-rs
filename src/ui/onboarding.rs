@@ -66,6 +66,13 @@ impl OnboardingOutcome {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Removal {
+    Idle,
+    Pending,
+    Failed,
+}
+
 /// Экран Onboarding: ввод API-ключа.
 pub struct OnboardingView {
     api: ApiHandle,
@@ -90,6 +97,7 @@ pub struct OnboardingView {
     /// Последний результат для отображения.
     outcome: Option<OnboardingOutcome>,
     saved_key: Option<SecretString>,
+    removal: Removal,
 }
 
 impl OnboardingView {
@@ -120,7 +128,48 @@ impl OnboardingView {
             busy: false,
             outcome: None,
             saved_key: None,
+            removal: Removal::Idle,
         }
+    }
+
+    pub(crate) fn logout_pending(&self) -> bool {
+        self.removal != Removal::Idle
+    }
+
+    pub(crate) fn removing_key(&self) -> bool {
+        self.removal == Removal::Pending
+    }
+
+    /// Keep the original backend until deletion succeeds, including on retry.
+    pub(crate) fn remove_key(
+        &mut self,
+        delete: fn(SecretBackend) -> Result<(), SecretsError>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.removing_key() {
+            return;
+        }
+        self.removal = Removal::Pending;
+        self.notice = None;
+        cx.notify();
+        let backend = self.backend;
+        let task = cx
+            .background_executor()
+            .spawn(async move { delete(backend) });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |view, cx| {
+                match result {
+                    Ok(()) => {
+                        view.removal = Removal::Idle;
+                        view.notice = Some("Вы вышли. Введите API-ключ заново.");
+                    }
+                    Err(_) => view.removal = Removal::Failed,
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Последний результат (для корневого вида: переход к выбору хранилища).
@@ -321,6 +370,32 @@ impl OnboardingView {
 
 impl Render for OnboardingView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.logout_pending() {
+            let message = if self.removing_key() {
+                "Удаление сохранённого ключа…"
+            } else {
+                "Не удалось удалить API-ключ. Восстановите доступ к хранилищу и повторите попытку."
+            };
+            return div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .p_4()
+                .items_center()
+                .justify_center()
+                .child(tr(message))
+                .when(!self.removing_key(), |el| {
+                    el.child(
+                        Button::new("retry-logout")
+                            .primary()
+                            .label(tr("Повторить"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.remove_key(secrets::try_delete_stored_key, cx)
+                            })),
+                    )
+                });
+        }
         self.ensure_inputs(window, cx);
         let palette = current_palette(cx);
 
@@ -519,6 +594,41 @@ impl Render for StorageChoiceView {
 mod tests {
     use super::OnboardingOutcome;
     use crate::api::ApiError;
+
+    #[gpui::test]
+    fn logout_requires_successful_removal_before_sign_in(cx: &mut gpui::TestAppContext) {
+        use super::{OnboardingView, Removal, SecretBackend, SecretsError};
+        use gpui::AppContext as _;
+        let view = cx.new(|cx| {
+            OnboardingView::new(
+                cx,
+                std::sync::Arc::new(crate::api::mock::MockMangaApi::new()),
+                SecretBackend::Keyring,
+                None,
+            )
+        });
+        view.update(cx, |view, cx| {
+            view.remove_key(|_| Err(SecretsError::StorageUnavailable), cx);
+            view.remove_key(|_| panic!("duplicate deletion"), cx);
+            assert!(view.removing_key() && view.notice.is_none());
+        });
+        cx.run_until_parked();
+        view.update(cx, |view, cx| {
+            assert!(view.removal == Removal::Failed && view.notice.is_none());
+            view.remove_key(
+                |backend| {
+                    assert!(backend == SecretBackend::Keyring);
+                    Ok(())
+                },
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        view.update(cx, |view, _| {
+            assert!(!view.logout_pending());
+            assert_eq!(view.notice, Some("Вы вышли. Введите API-ключ заново."));
+        });
+    }
 
     #[test]
     fn validation_reports_http_errors_without_rejecting_key() {

@@ -9,6 +9,7 @@ All notable project changes are documented here. The format is based on [Keep a 
 ## [1.8.1] - Unreleased
 
 - Linux: updated both active versions of `zbus` to improve D-Bus reliability.
+- Logging out from settings now waits for key removal and offers a retry if it fails.
 
 ## [1.8.0] - 2026-12-29
 
