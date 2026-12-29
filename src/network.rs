@@ -17,6 +17,39 @@ const CHECK_PATH: &str = "galleries/popular";
 pub(crate) const USER_AGENT: &str = concat!("nh-rs/", env!("CARGO_PKG_VERSION"));
 const API_TIMEOUT: Duration = Duration::from_secs(20);
 
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum BodyError {
+    #[error("response exceeds size limit")]
+    TooLarge,
+    #[error("response read failed")]
+    Read(#[source] reqwest::Error),
+}
+
+/// Cap the actual body, including responses without a length or with chunked transfer.
+pub(crate) async fn read_body(
+    mut response: reqwest::Response,
+    limit: usize,
+) -> Result<Vec<u8>, BodyError> {
+    if response
+        .content_length()
+        .is_some_and(|size| size > limit as u64)
+    {
+        return Err(BodyError::TooLarge);
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|e| BodyError::Read(e.without_url()))?
+    {
+        if chunk.len() > limit - bytes.len() {
+            return Err(BodyError::TooLarge);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
 /// Способ маршрутизации HTTP-запросов приложения.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -402,6 +435,28 @@ mod tests {
             bytes.push(stream.read_u8().await.unwrap());
         }
         String::from_utf8(bytes).unwrap()
+    }
+
+    #[tokio::test]
+    async fn body_limit_counts_chunked_bytes_and_allows_exact_limit() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                headers(&mut stream).await;
+                stream.write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n").await.unwrap();
+            }
+        });
+        let client = Client::builder().no_proxy().build().unwrap();
+        let response = client.get(&url).send().await.unwrap();
+        assert_eq!(read_body(response, 5).await.unwrap(), b"abcde");
+        let response = client.get(&url).send().await.unwrap();
+        assert!(matches!(
+            read_body(response, 4).await,
+            Err(BodyError::TooLarge)
+        ));
+        server.await.unwrap();
     }
 
     fn manual(mode: ProxyMode, listener: &TcpListener, username: &str) -> ProxySettings {

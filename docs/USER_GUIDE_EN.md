@@ -90,6 +90,8 @@ The first artist name appears below a card title. With multiple artists, the car
 
 ## 📖 Reading
 
+The reader reports an error if an image exceeds the size limits: 32 MiB per file, 16,384 pixels per side, 32 million pixels and 256 MiB for the main buffers of a single page. Very long pages and high-bit-depth images can exceed these limits even in small files.
+
 On a gallery page, **Copy link** puts its nhentai URL on the clipboard, and **Open in browser** opens the same page in your default browser.
 
 In a narrow window, gallery action buttons show only their icons. Hover over a button to see its label. Widen the window to bring the labels back.

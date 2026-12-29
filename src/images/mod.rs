@@ -21,6 +21,7 @@
 //! (список через запятую) — нужно для тестов и разработки без сети.
 
 pub mod cache;
+mod limits;
 
 use std::sync::Arc;
 
@@ -46,6 +47,9 @@ const DEFAULT_PREVIEW_HOSTS: &str =
 /// Ошибка загрузки или декодирования изображения страницы.
 #[derive(Debug, thiserror::Error)]
 pub enum ImageError {
+    /// Превышен лимит исходных данных или декодирования.
+    #[error("image exceeds size limit")]
+    TooLarge,
     /// Не удалось прочитать локальную копию.
     #[error("файл оффлайн недоступен")]
     Offline,
@@ -76,6 +80,7 @@ impl ImageError {
     /// Сообщение для пользователя (§8: без технических деталей).
     pub fn user_message_key(&self) -> &'static str {
         match self {
+            Self::TooLarge => "Изображение превышает допустимый размер.",
             Self::Offline => "Локальный файл недоступен. Удалите копию и скачайте работу заново.",
             Self::Network(_) => "Не удалось загрузить страницу: проверьте соединение",
             Self::Connection(_) => "Проверьте параметры в разделе «Подключение».",
@@ -230,8 +235,7 @@ impl ImageLoader {
             .unwrap_or_else(|e| e.into_inner())
             .get(path)
             .cloned();
-        file.map(|file| std::fs::read(file).map_err(|_| ImageError::Offline))
-            .transpose()
+        file.map(|file| limits::read_file(&file)).transpose()
     }
 
     /// Берём исходник из существующего кэша или напрямую с CDN, без второй записи в кэш.
@@ -378,11 +382,14 @@ impl ImageLoader {
                 Ok(response) => {
                     let status = response.status();
                     if status.is_success() {
-                        return response
-                            .bytes()
+                        return crate::network::read_body(response, limits::MAX_FILE_BYTES)
                             .await
-                            .map(|bytes| bytes.to_vec())
-                            .map_err(ImageError::Network);
+                            .map_err(|error| match error {
+                                crate::network::BodyError::TooLarge => ImageError::TooLarge,
+                                crate::network::BodyError::Read(source) => {
+                                    ImageError::Network(source)
+                                }
+                            });
                     }
                     if status == reqwest::StatusCode::PROXY_AUTHENTICATION_REQUIRED {
                         return Err(ImageError::ProxyAuth);
@@ -422,8 +429,7 @@ impl ImageLoader {
         bytes: &[u8],
         max_width: Option<u32>,
     ) -> Result<Arc<DecodedImage>, ImageError> {
-        let image = image::load_from_memory(bytes).map_err(ImageError::Decode)?;
-        let mut rgba = image.to_rgba8();
+        let mut rgba = limits::decode_page(bytes)?.into_rgba8();
 
         // Даунскейл больших страниц (§8): сохраняем пропорции.
         if let Some(max_width) = max_width.filter(|width| rgba.width() > *width) {
@@ -461,6 +467,8 @@ impl Default for ImageLoader {
         )
     }
 }
+
+pub(crate) use limits::decode_page;
 
 #[cfg(test)]
 impl ImageLoader {

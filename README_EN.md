@@ -68,6 +68,8 @@ Both scripts ask which edition to install before asking for a format. Press Ente
 
 The source version is **1.8.1 in development**. See the [changelog](CHANGELOG_EN.md), [review plan](docs/PLAN_EN.md) and [releases page](https://github.com/nh-rust/nh-rs/releases) for published packages.
 
+See the [reading guide](docs/USER_GUIDE_EN.md#-reading) for image size limits.
+
 - [What's new](CHANGELOG_EN.md)
 - [Report a problem](https://github.com/nh-rust/nh-rs/issues)
 

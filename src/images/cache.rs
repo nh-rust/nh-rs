@@ -188,7 +188,7 @@ impl DiskCache {
 
     /// Читает байты из кэша; `None` — записи нет или запись побита.
     pub fn get(&self, url: &str) -> Option<Vec<u8>> {
-        std::fs::read(self.path_for(url)).ok()
+        super::limits::read_file(&self.path_for(url)).ok()
     }
 
     /// Удаляет только файлы с именами ключей кэша. Пропускает временные файлы

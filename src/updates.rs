@@ -100,8 +100,12 @@ async fn check_at(url: &str, network: crate::network::Network, target: BuildVari
         return Update::Unavailable;
     };
     match response.status() {
-        StatusCode::OK => match response.json::<Release>().await {
-            Ok(release) => {
+        StatusCode::OK => match crate::network::read_body(response, 1024 * 1024)
+            .await
+            .ok()
+            .and_then(|body| serde_json::from_slice::<Release>(&body).ok())
+        {
+            Some(release) => {
                 match compare(VERSION, &release.tag_name, BuildVariant::INSTALLED, target) {
                     Update::Available { version, .. } => {
                         if target == BuildVariant::LocalWeb
@@ -125,7 +129,7 @@ async fn check_at(url: &str, network: crate::network::Network, target: BuildVari
                     other => other,
                 }
             }
-            Err(_) => Update::Invalid,
+            None => Update::Invalid,
         },
         StatusCode::NOT_FOUND => Update::NotFound,
         StatusCode::TOO_MANY_REQUESTS => Update::Limited,

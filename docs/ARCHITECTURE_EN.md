@@ -227,6 +227,8 @@ When the window is hidden, `local_web/browser_qr.rs` serves the QR on a separate
 
 ## Data flow
 
+`network::read_body` checks the total before appending each chunk. See [API_EN.md](API_EN.md) for API and image limits. GitHub release metadata is limited to 1 MiB, separately from downloads. `images/limits.rs` also bounds local image reads. Before decoding reader pages, full previews and offline thumbnails, dimensions are checked against 16,384 per side and 32 million pixels. The 256 MiB per-page budget covers the encoded file, RGBA and the larger of the decoded raster and RGBA. The decoder receives the remainder after file and raster reservations. Library scratch buffers, concurrent pages, GPU allocations and the cache can increase total process memory.
+
 `GalleryDelegate` displays its page immediately, then requests missing tags in batches of 100 IDs. If no author is found or some IDs remain unresolved, `ui::artists` requests gallery details sequentially with a pause. The screen keeps the received list until it closes, including a confirmed empty list. On network failure, cards remain usable and missing names can be requested again. Details and offline copies use `Gallery.tags` directly. Local bookmarks and history use saved names and can look up details for older records without them. When details load, `AppView` passes tags to the catalog and artist names to the local bookmarks or history list if it has a matching card.
 
 ```mermaid

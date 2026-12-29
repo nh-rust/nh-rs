@@ -532,6 +532,9 @@ fn english(text: &str) -> Option<&'static str> {
         "Сервер отклонил запрос страницы" => {
             "The server rejected the page request"
         }
+        "Изображение превышает допустимый размер." => {
+            "The image exceeds the size limit."
+        }
         "Не удалось обработать изображение страницы" => {
             "Could not process the page image"
         }

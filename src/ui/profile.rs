@@ -76,15 +76,11 @@ async fn load_avatar(
         }))
         .build()
         .ok()?;
-    let mut response = client.get(url).send().await.ok()?.error_for_status().ok()?;
+    let response = client.get(url).send().await.ok()?.error_for_status().ok()?;
     avatar_url(response.url().as_str())?;
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.ok()? {
-        if bytes.len() + chunk.len() > 2 * 1024 * 1024 {
-            return None;
-        }
-        bytes.extend_from_slice(&chunk);
-    }
+    let bytes = crate::network::read_body(response, 2 * 1024 * 1024)
+        .await
+        .ok()?;
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;

@@ -114,6 +114,9 @@ Author names are resolved with `GET /tags/ids`; for cards with no resolved autho
 
 ## Errors and limits
 
+- The client reads JSON in chunks up to 4 MiB. Larger bodies produce `BadResponse`. If decoding a successful response fails, `BadResponse` excludes JSON field values. Error bodies exceeding 64 KiB are discarded while preserving status and `Retry-After`. Limits also apply without `Content-Length`.
+- Page and cover files are limited to 32 MiB and avatars to 2 MiB. See the [architecture guide](ARCHITECTURE_EN.md) for decoding limits.
+
 - Errors use a JSON object with an `error` string and optional `details` array; the body message is limited to 200 characters.
 - `ApiError::from_response` classifies responses: 400/422 become `BadResponse`, 401/403 `Unauthorized`, 429 `RateLimited` with `Retry-After` capped at 60 seconds, and 5xx `Http`. Invalid JSON in a successful response becomes `BadResponse`; network failures become `Network`.
 - Connection configuration and proxy authentication have separate errors (`Connection`, `ProxyAuth`). Response details are redacted for requests made with the API key.

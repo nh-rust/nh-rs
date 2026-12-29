@@ -183,7 +183,7 @@ async fn save_copy(
             .download_original(&page.path)
             .await
             .map_err(io::Error::other)?;
-        let image = image::load_from_memory(&bytes).map_err(io::Error::other)?;
+        let image = crate::images::decode_page(&bytes).map_err(io::Error::other)?;
         atomic_write(&pending.0.join(format!("{i}.page")), &bytes)?;
         let preview = image.thumbnail(240, 360).to_rgb8();
         let mut jpg = Vec::new();

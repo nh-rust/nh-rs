@@ -54,6 +54,9 @@ const MAX_RETRY_AFTER_SECS: u64 = 60;
 /// нагрузку). Автоматический повтор — не больше одного раза.
 const MAX_AUTO_RETRY_SECS: u64 = 5;
 
+const MAX_JSON_BYTES: usize = 4 * 1024 * 1024;
+const MAX_ERROR_BYTES: usize = 64 * 1024;
+
 /// Token bucket: клиентское ограничение частоты запросов (§2.1).
 ///
 /// Пустой бакет — `try_acquire` возвращает число секунд до появления токена:
@@ -236,8 +239,12 @@ impl NhentaiClient {
                 .and_then(|value| value.to_str().ok())
                 .and_then(|value| value.parse::<u64>().ok())
                 .map(|secs| secs.min(MAX_RETRY_AFTER_SECS));
-            let body = response.text().await.unwrap_or_default();
-            let err = ApiError::from_response(status, &body).with_retry_after(retry_after);
+            // Preserve status and Retry-After even if the optional error body is oversized.
+            let body = crate::network::read_body(response, MAX_ERROR_BYTES)
+                .await
+                .unwrap_or_default();
+            let err = ApiError::from_response(status, &String::from_utf8_lossy(&body))
+                .with_retry_after(retry_after);
 
             // Серверный 429 с коротким `Retry-After`: уважаем заголовок и
             // повторяем один раз (§2.1). Долгое ожидание — не автоматический
@@ -260,10 +267,15 @@ impl NhentaiClient {
     /// Разбирает JSON-тело успешного ответа (§2.1: битый JSON —
     /// [`ApiError::BadResponse`], не паника).
     async fn json<T: DeserializeOwned>(response: reqwest::Response) -> Result<T, ApiError> {
-        response
-            .json::<T>()
+        let bytes = crate::network::read_body(response, MAX_JSON_BYTES)
             .await
-            .map_err(|err| ApiError::BadResponse(err.to_string()))
+            .map_err(|err| match err {
+                crate::network::BodyError::Read(source) => ApiError::Network(source),
+                crate::network::BodyError::TooLarge => ApiError::BadResponse(err.to_string()),
+            })?;
+        // Serde diagnostics can quote values from the body. Keep the previous generic error.
+        serde_json::from_slice(&bytes)
+            .map_err(|_| ApiError::BadResponse("error decoding response body".into()))
     }
 }
 
@@ -632,6 +644,23 @@ mod tests {
             .unwrap();
         assert_eq!(me.username, author.username);
         assert_eq!(author.about, "Public about");
+    }
+
+    #[tokio::test]
+    async fn invalid_account_json_does_not_expose_response_values() {
+        let server = MockServer::start().await;
+        Mock::given(path("/user"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({"id": TEST_KEY})),
+            )
+            .mount(&server)
+            .await;
+        let error = client_at(&server.uri())
+            .profile(&test_key(), None)
+            .await
+            .unwrap_err();
+        assert!(matches!(error, ApiError::BadResponse(_)));
+        assert!(!format!("{error} {error:?}").contains(TEST_KEY));
     }
 
     #[tokio::test]
@@ -1196,6 +1225,37 @@ mod tests {
             Err(ApiError::Http { status, .. }) => assert_eq!(status, 404),
             other => panic!("ожидался Http 404, получено {other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn oversized_json_is_rejected_but_error_status_and_retry_are_preserved() {
+        let server = MockServer::start().await;
+        Mock::given(path("/galleries/popular"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_string(format!("[]{}", " ".repeat(MAX_JSON_BYTES))),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(path("/user"))
+            .respond_with(
+                ResponseTemplate::new(429)
+                    .insert_header("Retry-After", "20")
+                    .set_body_string(" ".repeat(MAX_ERROR_BYTES + 1)),
+            )
+            .mount(&server)
+            .await;
+        let client = client_at(&server.uri());
+        assert!(matches!(
+            client.popular().await,
+            Err(ApiError::BadResponse(_))
+        ));
+        assert!(matches!(
+            client.validate_key(&test_key()).await,
+            Err(ApiError::RateLimited {
+                retry_after: Some(20)
+            })
+        ));
     }
 
     /// Детали: 200 с битым JSON → `BadResponse` (не паника).
