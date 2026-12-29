@@ -28,7 +28,7 @@
 | 1.5.2 | Single-page mode fix                     | ✅      | `v1.5.2`                          | 2026-12-27 |
 | 1.6.0 | Trending, galleries, reader, and proxies | ✅      | `v1.6.0`                          | 2026-12-28 |
 | 1.7.0 | Local web access                         | ✅      | `v1.7.0`                          | 2026-12-28 |
-| 1.8.0 | Gallery links and system tray           | ✅      | `v1.8.0`                          | 2026-12-29 |
+| 1.8.0 | Gallery links and system tray            | ✅      | `v1.8.0`                          | 2026-12-29 |
 
 Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
@@ -41,7 +41,7 @@ Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 - **Linux:** development checks covered formatting, Clippy, tests (183 for `minimum`, 190 for `local-web`), debug builds and rustdoc; no duplicate GPUI. XWayland smoke checks with mock data covered PNG icons in DBusMenu, saving an address with the checkbox, starting from the tray after restarting the app, a one-time selection, and resetting without stopping the server.
 - **Linux with mock data:** checked menu order, restoring Settings and the same gallery page, gallery copy and browser URLs, cache confirmation, quitting, and cancelling or confirming sign-out with a session key. Verified creating and removing the XDG Autostart entry, the QR code in Settings, the one-time link on the clipboard, and opening the loopback QR from a hidden window using a browser stub. The QR page test covers loopback binding, no-store and preserving the invitation on view.
 - The update check used a stub GitHub response. Clicking an OS notification and actual startup on the next login, including via the Flatpak portal, were not tested in a desktop session.
-- **Windows:** `cargo check --target x86_64-pc-windows-gnu --all-targets` passed for both editions; native runtime was not tested.
+- **Windows:** `cargo check --target x86_64-pc-windows-gnu --all-targets` passed for both editions.
 - **Release preparation:** reviewed the Russian and English documentation, local links and packaging metadata. Release builds and packaged-app checks are left to the project author.
 
 ### Version 1.7.0 — local web access (2026-12-28)

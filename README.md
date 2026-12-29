@@ -80,6 +80,7 @@
 | **Каталог** <br><img src="docs/screenshots/nh-rs-catalog-black.png" width="600">                      | **Страница манги** <br><img src="docs/screenshots/nh-rs-manga-black.png" width="600">                    |
 | **Ридер** <br><img src="docs/screenshots/nh-rs-reader-black.png" width="600">                         | **Настройки** <br><img src="docs/screenshots/nh-rs-settings-black.png" width="600">                      |
 | **Локальный доступ выключен** <br><img src="docs/screenshots/nh-rs-local-web-off.png" width="600">    | **Локальный доступ включен** <br><img src="docs/screenshots/nh-rs-local-web-on.png" width="600">         |
+| **Приложение в трее** <br><img src="docs/screenshots/nh-rs-tray.png" width="600">    | **Локальный доступ из трея** <br><img src="docs/screenshots/nh-rs-tray-local-web.png" width="600">         |
 | **Каталог мобильной версии** <br> <img src="docs/screenshots/nh-rs-web-catalog.png" width="200">      | **Настройки мобильной версии** <br>  <img src="docs/screenshots/nh-rs-web-settings.png" width="200">     |
 | **Страница манги мобильной версии** <br> <img src="docs/screenshots/nh-rs-web-manga.png" width="200"> | **Ридер мобильной версии** <br>  <img src="docs/screenshots/nh-rs-web-reader.png" width="200">           |
 | **Теги манги мобильной версии** <br> <img src="docs/screenshots/nh-rs-web-tags.png" width="200">      | **Превью страниц мобильной версии** <br>  <img src="docs/screenshots/nh-rs-web-preview.png" width="200"> |
