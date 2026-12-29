@@ -6,7 +6,7 @@
 //!   Linux Secret Service). На Linux — синхронный `dbus-secret-service`.
 //! - **passphrase_file** — только Linux: файл `api-key.age` в `data_dir()`,
 //!   зашифрованный парольной фразой пользователя (формат age, scrypt +
-//!   ChaCha20-Poly1305). Реализован в [`passphrase_file`].
+//!   ChaCha20-Poly1305). Реализован в `passphrase_file`.
 //! - **session** — ключ живёт только в памяти до закрытия приложения.
 //!
 //! Бэкенд выбирается по [`crate::settings::Settings::secret_backend`];
@@ -35,8 +35,10 @@ pub const KEYRING_USER: &str = "api-key";
 /// Реализации:
 /// - [`KeyringStore`] — системное хранилище (кроссплатформенно);
 /// - [`SessionStore`] — ключ только в памяти;
-/// - [`passphrase_file::PassphraseFileSession`] — только Linux, файл age
-///   с парольной фразой в памяти.
+#[cfg_attr(
+    target_os = "linux",
+    doc = "- [`passphrase_file::PassphraseFileSession`] — файл age с парольной фразой в памяти."
+)]
 pub trait SecretStore: Send + Sync {
     /// Читает ключ. `Ok(None)` — записи нет (нужен Onboarding).
     ///
