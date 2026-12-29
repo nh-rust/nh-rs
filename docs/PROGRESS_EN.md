@@ -2,7 +2,7 @@
 
 [Русская версия](PROGRESS.md)
 
-**Current source version:** 1.8.0
+**Current source version:** 1.8.1 (in development)
 **Updated:** 2026-12-29
 
 | Stage | Name                                     | Status | Tag                               | Date       |
@@ -29,6 +29,7 @@
 | 1.6.0 | Trending, galleries, reader, and proxies | ✅      | `v1.6.0`                          | 2026-12-28 |
 | 1.7.0 | Local web access                         | ✅      | `v1.7.0`                          | 2026-12-28 |
 | 1.8.0 | Gallery links and system tray            | ✅      | `v1.8.0`                          | 2026-12-29 |
+| 1.8.1 | Security review and optimization         | 🟡      | —                                 | 2026-12-29 |
 
 Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 

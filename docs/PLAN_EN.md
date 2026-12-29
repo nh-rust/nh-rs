@@ -466,3 +466,10 @@ The stage is split into substages, each with its own commit and tag (§12).
 - [x] **1.8e:** add monochrome tray icons, a saved default IPv4 address for `local-web`, a themed browser QR page, and compact gallery buttons.
 
 **Platform checks:** Linux testing and Windows cross-checks; see the [progress log](PROGRESS_EN.md) for coverage and limitations.
+
+## Version 1.8.1 — security review and optimization
+
+- [ ] 0. Record build timings, binary sizes and dependency trees for both editions. Distinguish native checks from cross-checks.
+- [ ] 1. Report on safeguards, `cargo audit` and `cargo deny check`. Wait for user approval.
+- [ ] 2–3. After approval, check unused code, dependencies and features on both platforms. Propose any reqwest upgrade separately.
+- [ ] 4–5. Profile the reader, cache and builds. Require measurable improvements. Verify application workflows and both DEB packages.

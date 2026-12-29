@@ -10,7 +10,7 @@
 ![GPUI](https://img.shields.io/badge/GUI-GPUI-5B8DEF?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-lightgrey?style=for-the-badge)
 ![API](https://img.shields.io/badge/API-nhentai%20v2-ED2553?style=for-the-badge)
-![Version](https://img.shields.io/badge/Version-v1.8.0-green?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-1.8.1%20dev-yellow?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 ![Audience](https://img.shields.io/badge/Service%20content-18%2B-critical?style=for-the-badge)
 
@@ -65,7 +65,7 @@
 
 ## 🚀 Статус проекта
 
-Версия исходников — **1.8.0**. Что изменилось, описано в [журнале изменений](CHANGELOG.md#180---2026-12-29). Опубликованные сборки доступны на [странице релизов](https://github.com/nh-rust/nh-rs/releases).
+Версия исходников — **1.8.1 в разработке**. См. [журнал изменений](CHANGELOG.md) и [план проверок](docs/PLAN.md). Опубликованные сборки доступны на [странице релизов](https://github.com/nh-rust/nh-rs/releases).
 
 - [Что нового](CHANGELOG.md)
 - [Сообщить о проблеме](https://github.com/nh-rust/nh-rs/issues)

@@ -6,6 +6,10 @@
 
 All notable project changes are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
+## [1.8.1] - Unreleased
+
+- Security and performance review started for both the standard and `local-web` builds. Application features and data formats remain unchanged.
+
 ## [1.8.0] - 2026-12-29
 
 ### Added
