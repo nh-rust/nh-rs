@@ -35,13 +35,13 @@ use crate::ui::i18n::tr_format;
 use crate::ui::i18n::{tr, tr_static};
 use crate::ui::scale::scaled_px;
 
-use chrono::{Local, TimeZone};
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::Disableable as _;
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{Icon, WindowExt as _, h_flex, notification::Notification, v_flex};
 use gpui_kit_assets::IconName;
+use jiff::{Timestamp, tz::TimeZone};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -728,11 +728,12 @@ fn gallery_url(id: u64) -> String {
 }
 
 /// Смещение определяется на момент публикации, включая сезонный перевод часов.
-fn publication_time(timestamp: i64, zone: &impl TimeZone) -> Option<String> {
-    let date = zone.timestamp_opt(timestamp, 0).single()?;
+fn publication_time(timestamp: i64, zone: Option<&TimeZone>) -> Option<String> {
+    let timestamp = Timestamp::from_second(timestamp).ok()?;
     Some(
-        date.fixed_offset()
-            .format("%Y-%m-%d %H:%M:%S (UTC%:z)")
+        timestamp
+            .to_zoned_datetime(zone.cloned().unwrap_or(TimeZone::UTC))
+            .strftime("%Y-%m-%d %H:%M:%S (UTC%:z)")
             .to_string(),
     )
 }
@@ -796,9 +797,9 @@ impl Render for DetailsView {
                 let failure = downloads.failed.contains(&id);
                 let delete_error = downloads.delete_error == Some(id);
                 let artists = gallery.artists();
-                let published = gallery
-                    .upload_date
-                    .and_then(|timestamp| publication_time(timestamp, &Local));
+                let published = gallery.upload_date.and_then(|timestamp| {
+                    publication_time(timestamp, TimeZone::try_system().ok().as_ref())
+                });
                 let cover = gallery.cover.as_ref().or(gallery.thumbnail.as_ref());
                 let local_cover = local.then(|| offline::thumb(id, 0));
                 let cover_width = scaled_px(272., cx).min(width);
@@ -1310,6 +1311,7 @@ impl Render for DetailsView {
 #[cfg(test)]
 mod tests {
     use super::{DetailsView, ExportProgress, publication_time};
+    use jiff::tz::{Offset, TimeZone};
 
     #[test]
     fn gallery_link_uses_the_public_id() {
@@ -1318,30 +1320,94 @@ mod tests {
 
     #[test]
     fn publication_time_uses_local_date_and_offset() {
-        let east = chrono::FixedOffset::east_opt(3 * 3600).unwrap();
-        let west = chrono::FixedOffset::west_opt(3 * 3600 + 30 * 60).unwrap();
+        let east = TimeZone::fixed(Offset::constant(3));
+        let west = TimeZone::fixed(Offset::from_seconds(-3 * 3600 - 30 * 60).unwrap());
         assert_eq!(
-            publication_time(1_709_251_199, &east).as_deref(),
+            publication_time(1_709_251_199, Some(&east)).as_deref(),
             Some("2024-03-01 02:59:59 (UTC+03:00)")
         );
         assert_eq!(
-            publication_time(1_709_251_200, &west).as_deref(),
+            publication_time(1_709_251_200, Some(&west)).as_deref(),
             Some("2024-02-29 20:30:00 (UTC-03:30)")
         );
-        assert_eq!(publication_time(i64::MAX, &chrono::Local), None);
+        assert_eq!(
+            publication_time(i64::MAX, TimeZone::try_system().ok().as_ref()),
+            None
+        );
     }
 
     #[test]
     fn publication_time_crosses_the_epoch_and_keeps_numeric_format() {
-        let zone = chrono::FixedOffset::east_opt(5 * 3600 + 45 * 60).unwrap();
+        let zone = TimeZone::fixed(Offset::from_seconds(5 * 3600 + 45 * 60).unwrap());
         for (ts, expected) in [
             (-1, "1970-01-01 05:44:59 (UTC+05:45)"),
             (0, "1970-01-01 05:45:00 (UTC+05:45)"),
             (2_147_483_648, "2038-01-19 08:59:08 (UTC+05:45)"),
         ] {
-            assert_eq!(publication_time(ts, &zone).as_deref(), Some(expected));
+            assert_eq!(publication_time(ts, Some(&zone)).as_deref(), Some(expected));
         }
-        assert_eq!(publication_time(i64::MIN, &zone), None);
+        assert_eq!(publication_time(i64::MIN, Some(&zone)), None);
+    }
+
+    #[test]
+    fn publication_time_falls_back_to_utc_and_hides_unrepresentable_dates() {
+        assert_eq!(
+            publication_time(0, None).as_deref(),
+            Some("1970-01-01 00:00:00 (UTC+00:00)")
+        );
+        assert_eq!(
+            publication_time(253_402_300_800, Some(&TimeZone::UTC)),
+            None
+        );
+    }
+
+    #[test]
+    fn publication_time_follows_historical_zone_rules() {
+        for (name, timestamp, expected) in [
+            ("UTC", 1_709_251_199, "2024-02-29 23:59:59 (UTC+00:00)"),
+            (
+                "Asia/Kathmandu",
+                2_147_483_648,
+                "2038-01-19 08:59:08 (UTC+05:45)",
+            ),
+            (
+                "America/St_Johns",
+                1_709_251_200,
+                "2024-02-29 20:30:00 (UTC-03:30)",
+            ),
+            (
+                "Europe/Berlin",
+                1_711_846_799,
+                "2024-03-31 01:59:59 (UTC+01:00)",
+            ),
+            (
+                "Europe/Berlin",
+                1_711_846_800,
+                "2024-03-31 03:00:00 (UTC+02:00)",
+            ),
+            (
+                "Europe/Berlin",
+                1_729_990_799,
+                "2024-10-27 02:59:59 (UTC+02:00)",
+            ),
+            (
+                "Europe/Berlin",
+                1_729_990_800,
+                "2024-10-27 02:00:00 (UTC+01:00)",
+            ),
+            (
+                "Pacific/Kiritimati",
+                4_102_444_800,
+                "2100-01-01 14:00:00 (UTC+14:00)",
+            ),
+        ] {
+            let zone = TimeZone::get(name).unwrap();
+            assert_eq!(
+                publication_time(timestamp, Some(&zone)).as_deref(),
+                Some(expected),
+                "{name} at {timestamp}"
+            );
+        }
     }
 
     /// Надпись кнопки экспорта CBZ (этап 9a): состояния — не запускалось,

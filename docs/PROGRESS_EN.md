@@ -35,7 +35,7 @@ Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 ### Version 1.8.1 — security review and optimization (2026-12-29)
 
-- Step 3 is complete. The [migration to Jiff](PLAN_EN.md#separate-task--migrate-from-chrono-to-jiff) is planned separately, pending decisions on out-of-range dates and unavailable system time zones.
+- 🟡 Step 4: profiling the reader. The user approved the [migration to Jiff](PLAN_EN.md#separate-task--migrate-from-chrono-to-jiff) and keeping `reqwest` 0.12.28.
 - [Proposal for `reqwest`](AUDIT-1.8.1.md#отдельное-предложение-по-reqwest) (Russian): keep 0.12.28. In a separate copy, 0.13.5 passed Linux tests and used different trust roots. Windows checks for the candidate covered dependency trees only.
 - Removed the direct `http` dependency and explicitly requested `base64/alloc` and test-only `tokio/io-util`. All six normal/build graphs kept the same packages and features. The app uses `async-compat` and all four requested `image` formats.
 - `fast_image_resize/only_u8x4`: pixels matched in 32 comparisons. Median dev rebuild time for this crate fell from 1.146 to 0.698 s. Both release sizes after step 3a match step 2. Linux checks passed with 192 / 199 tests. Windows GNU dev check and Clippy passed; native Windows and Windows release builds remain untested.
@@ -44,7 +44,7 @@ Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 - Updated `zbus` to 5.19.1 and 6.9.0. Targeted `cargo deny check advisories` reports only `chrono` for both platforms and editions. Full `cargo audit` still lists inactive `zbus` 4.4.0 via `secret-service`.
 - Logout from settings confirms success only after key removal. A GPUI test covers retry on failure and duplicate requests.
 - Separate limits for response bodies and page decoding were selected using 223 image headers and 9 API responses. See [measurements and limitations](AUDIT-1.8.1.md#объёмы-данных-и-выбор-лимитов) (Russian).
-- In an isolated project `jiff 1.1.1` matched `chrono 0.4.45` in 110 formatting comparisons. Jiff has a narrower date range. No migration was made.
+- Publication and comment times use Jiff 1.1.1. All 110 comparisons with Chrono matched. Linux: 194 / 201 tests, each release grew by 279,368 bytes. Windows GNU: dev check and Clippy. Native Windows unavailable. `cargo deny check advisories` passed on four graphs; `cargo audit` still lists inactive `zbus` 4.4.0.
 - Removed the crate-wide `dead_code` exemption, unused methods and duplicate logic. Test helpers are isolated. `cargo machete --with-metadata` flagged `embed-resource`, which is required by `build.rs:8` on Windows.
 - Linux baseline: formatting, regular check, Clippy, tests (183 / 190), rustdoc, dev and release builds passed for both editions. Release sizes: 47.69 / 49.25 MiB.
 - [Step 2 results](AUDIT-1.8.1.md#итоговые-проверки-этапа-2) (Russian): the same Linux checks passed with 192 / 199 tests. Release sizes: 47.92 / 49.48 MiB, up 0.48% for both editions. Manual scenarios and package checks remain scheduled for the final review.

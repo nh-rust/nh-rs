@@ -97,6 +97,7 @@ On a gallery page, **Copy link** puts its nhentai URL on the clipboard, and **Op
 In a narrow window, gallery action buttons show only their icons. Hover over a button to see its label. Widen the window to bring the labels back.
 
 1. The catalog has a cover thumbnail beside each title. Gallery details show the cover and title. When present, groups, parodies and characters appear on separate rows beneath the artists, with the remaining tags listed below. Select a tag to browse its galleries. **Published on the site** shows the publication date and time in the computer’s time zone when present in service data; the UTC offset for that date is shown in parentheses. The page-preview grid is below; click a thumbnail to open it in the reader.
+   If the time zone is unavailable, publication and comment times use `UTC+00:00`. Dates outside the supported range are hidden.
 2. **Larger page previews** switches to larger thumbnails. The exact size depends on the window width. Select **Smaller page previews** to return to normal. The choice applies to all galleries.
 3. Hold the left mouse button on a page preview to inspect it quickly. After 0.5 seconds, a full-size overlay opens over the details page. It remains open while the button is held and closes on release. A short click opens the regular reader at that page.
 4. **Read** opens the reader in the selected mode. With vertical scrolling, pages load as you scroll and the next pages are preloaded. Loading pages reserve their expected height, so the scroll position does not jump.

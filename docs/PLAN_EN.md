@@ -477,11 +477,13 @@ The stage is split into substages, each with its own commit and tag (§12).
 - [x] 2d. Check unused code and dependencies on both platforms and evaluate a `chrono` replacement with tests.
 - [x] 3a. Compare duplicate versions and features on Linux and Windows for both editions. Review direct `http` and `async-compat` use, `image` formats and pixel processing. Measure each change.
 - [x] 3b. [Evaluate a `reqwest` upgrade separately](AUDIT-1.8.1.md#отдельное-предложение-по-reqwest) (Russian): TLS, root certificates, proxies and duplicates. Keep the current version pending approval.
-- [ ] 4–5. Profile the reader, cache and builds. Require measurable improvements. Verify application workflows and both DEB packages.
+- [ ] 4. Measure loading, decoding, resizing, scrolling, reader and Moka memory, UI thread work and request cancellation. Repeat measurements after changes and retain only verified improvements.
+- [ ] 5. Profile builds. Require measurable improvements. Verify application workflows and both DEB packages.
 
 ### Separate task — migrate from Chrono to Jiff
 
-- [ ] Agree on two edge cases before migration. Proposal: hide dates outside Jiff’s range and use UTC with an explicit `UTC+00:00` when the system time zone is unavailable.
-- [ ] Depend directly on the existing Jiff 1.x branch and replace `chrono` in `src/ui/details.rs` and `src/ui/details/account.rs`. Preserve Unix seconds and the `%Y-%m-%d %H:%M:%S (UTC%:z)` format in both languages. Leave reading history unchanged.
-- [ ] Bring the [compatibility cases](check-publication-time.rs) into application tests: five time zones, RU/EN, DST transitions, fractional offsets, epoch boundaries, 2038, 2100, year 10000 and `i64` extremes. Check both edge cases and the system zone on Linux and native Windows.
-- [ ] Remove the direct `chrono` dependency, review both dependency trees and advisories, run checks and compare release sizes. Update documentation and release notes. Commit separately after approval.
+- [x] Approved: hide dates outside Jiff’s range and use UTC with an explicit `UTC+00:00` when the system time zone is unavailable.
+- [x] Migrate publication and comment times to Jiff 1.x. Preserve Unix seconds, `%Y-%m-%d %H:%M:%S (UTC%:z)` and reading history.
+- [x] Bring the [compatibility cases](check-publication-time.rs) into application tests: five time zones, RU/EN, DST transitions, fractional offsets, epoch boundaries, 2038, 2100, year 10000 and `i64` extremes. Check both edge cases and the system zone on Linux.
+- [x] Remove `chrono`, review both dependency trees and advisories, run checks and compare release sizes. Update documentation and release notes.
+- [ ] Check the system zone on native Windows when available.

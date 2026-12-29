@@ -184,6 +184,7 @@ impl Render for GalleryAccount {
         };
         let page = self.comments_page;
         let requested = self.comments_requested;
+        let zone = jiff::tz::TimeZone::try_system().ok();
         let rows = self
             .comments
             .iter()
@@ -210,7 +211,7 @@ impl Render for GalleryAccount {
                                     })),
                             )
                             .children(
-                                super::publication_time(comment.post_date, &chrono::Local).map(
+                                super::publication_time(comment.post_date, zone.as_ref()).map(
                                     |date| {
                                         div()
                                             .text_sm()

@@ -26,7 +26,6 @@ anyhow = "1.0.105"
 async-compat = "0.2.7"
 axum = { version = "0.8.9", default-features = false, features = ["json", "query"], optional = true }
 base64 = { version = "0.22", default-features = false, features = ["alloc"], optional = true }
-chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 directories = "6.0.0"
 fast_image_resize = { version = "6.2.0", features = ["only_u8x4"] }
 getrandom = { version = "0.4", default-features = false, optional = true }
@@ -37,6 +36,7 @@ hyper = { version = "1.13.1", default-features = false, features = ["server", "h
 hyper-util = { version = "0.1.22", default-features = false, features = ["tokio", "service"], optional = true }
 if-addrs = { version = "0.16.0", default-features = false, optional = true }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
+jiff = "1.1.1"
 moka = { version = "0.12.16", features = ["sync"] }
 qrcode = { version = "0.15.0", default-features = false, optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "socks"] }

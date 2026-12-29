@@ -139,6 +139,14 @@ Ryzen 7 5700X, 8 ядер / 16 потоков, 62 GiB ОЗУ, `rustc 1.100.0`, `
 
 Для ограниченного чтения `NhentaiClient::json` использует `serde_json::from_slice`. Текст ошибки десериализатора может цитировать значение поля, поэтому при невалидном JSON сохранено общее сообщение прежнего клиента. `invalid_account_json_does_not_expose_response_values` проверяет `Debug` и `Display` на некорректном поле `id` в ответе профиля с фиктивным значением.
 
+### Переход на Jiff после этапа 3
+
+По согласованию оставлен `reqwest` 0.12.28. В `src/ui/details.rs::publication_time` и `src/ui/details/account.rs` используется Jiff 1.1.1. Непредставимые даты скрыты, ошибка `TimeZone::try_system()` даёт явный `UTC+00:00`. Для списка комментариев зона определяется один раз за отрисовку. Unix-секунды и история сохранены. Ниже приведена исходная оценка этапа 2.
+
+Снова совпали 110 сравнений, четыре теста приложения `publication_time` прошли с двумя значениями `LANG` и пятью `TZ` в отдельных процессах Linux. Оба варианта прошли fmt, check, Clippy, тесты (194 / 201), rustdoc, dev, release и Windows GNU dev check и Clippy. Нативная Windows недоступна. Размеры Linux release: 50 244 936 → 50 524 304 и 51 886 584 → 52 165 952 байта. Увеличение на 279 368 байт в обоих случаях принято ради замены неподдерживаемой зависимости.
+
+В `Cargo.lock` отсутствуют `chrono`, `iana-time-zone` и `iana-time-zone-haiku`. В `cargo tree` для Linux 650 / 665 пакетов, для Windows GNU 449 / 457, для MSVC 446 / 454. Дублей GPUI нет. `cargo deny check advisories` для Linux и Windows GNU в обеих конфигурациях прошёл. Полный `cargo audit --json` по lock-файлу: по-прежнему неактивный `zbus` 4.4.0 и девять предупреждений о сопровождении, `chrono` среди них больше нет.
+
 ### Оценка замены `chrono`
 
 **Рекомендация:** для времени публикаций и комментариев подходит `jiff 1.1.1`, если принять более узкий диапазон дат. `cargo tree --locked -i jiff@1.1.1 -e features` для Linux и Windows GNU показывает `tz-system` и `tzdb-bundle-platform` через GPUI Component. `cargo tree --locked -i chrono -e normal,build` показывает только прямое подключение приложением. В проекте оставлен `chrono 0.4.45` с `clock`; [бюллетень о прекращении поддержки](https://rustsec.org/advisories/RUSTSEC-2026-0543.html) распространяется на все его версии. Вариант с Jiff проверялся отдельно. Время истории из `src/store.rs` от `chrono` не зависит.

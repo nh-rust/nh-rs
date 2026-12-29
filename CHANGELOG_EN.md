@@ -11,6 +11,7 @@ All notable project changes are documented here. The format is based on [Keep a 
 - Linux: updated both active versions of `zbus` to improve D-Bus reliability.
 - Logging out from settings now waits for key removal and offers a retry if it fails.
 - Network responses and image sizes are bounded. The reader checks page dimensions and memory needs before converting pixels.
+- Publication and comment times now use Jiff. If the computer's time zone is unavailable, times appear in UTC. Dates outside the supported range are hidden.
 
 ## [1.8.0] - 2026-12-29
 

@@ -30,7 +30,7 @@
 - **Catalog and search:** responsive grid and search by title, artists, groups, and tags.
 - **Trending now:** a separate selection from the service, with refresh and catalog filters.
 - **Filters:** language, page-count condition, excluded tags and sort order saved as a preset.
-- **Gallery details:** large cover, clickable artists and tags, separate rows for groups, parodies and characters, publication date and time in the local time zone, page previews, and action buttons with a compact mode for narrow windows.
+- **Gallery details:** large cover, clickable artists and tags, separate rows for groups, parodies and characters, local publication date and time (UTC if the time zone is unknown), page previews, and action buttons with a compact mode for narrow windows.
 - **Reader:** vertical scrolling or single-page reading with highlighted page-turn areas and RTL support, plus page preloading and caching.
 - **Shelf library:** local bookmarks, reading history and resume from the last page.
 - **Following:** follow artists and groups from their galleries and see a new-work counter.
