@@ -117,6 +117,8 @@ When upgrading, review package manifests and license files. An `OR` expression r
 
 ## Tests
 
+Use `sidebar_app` from `src/ui/shelf.rs` for sidebar tests. It supplies `AppView::with_resources` with a mock API, session storage, a loader without a disk cache, empty history and no offline directory. The normal `AppView::new` reads the profile and may fetch a preview of the last gallery. A wakeup from a Tokio worker violates GPUI test scheduler requirements. Startup checks still require a separate test account.
+
 For experiments with local settings on Linux, set isolated `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME` and `XDG_STATE_HOME` before starting Cargo. Give each source copy a separate `--target-dir`: copies with the same package name and version can reuse another copy's test executable. For UI checks, use a separate `HOME` and test `settings.toml` with `secret_backend = "session"`, and disable access to the user's D-Bus session. `NH_RS_MOCK_API` does not isolate settings or the system credential store.
 
 Development dependencies are `wiremock` (mock HTTP server), `tokio` (the runtime for `#[tokio::test]`; wiremock requires a Tokio context), and `gpui` with the `test-support` feature (`TestAppContext` and `#[gpui::test]` for headless UI tests). Tests and fixtures never contain real keys; they use deliberately fake strings such as `MOCK_API_KEY`, `TEST_KEY` and `FAKE_KEY`.

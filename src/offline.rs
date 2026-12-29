@@ -59,13 +59,15 @@ fn read_copy(path: &Path, id: u64) -> Option<CopyInfo> {
     (info.gallery.id == id && !info.gallery.pages.is_empty()).then_some(info)
 }
 
+/// Common location for downloaded galleries in the desktop and web readers.
+pub(crate) fn library_root() -> Option<PathBuf> {
+    Settings::project_dirs().map(|dirs| dirs.data_dir().join("offline"))
+}
+
 /// Find saved metadata by numeric ID without relying on a UI entity.
 #[cfg(feature = "local-web")]
 pub(crate) fn local_gallery(id: u64) -> Option<Gallery> {
-    let dir = Settings::project_dirs()?
-        .data_dir()
-        .join("offline")
-        .join(id.to_string());
+    let dir = library_root()?.join(id.to_string());
     read_copy(&dir, id).map(|info| info.gallery)
 }
 
@@ -233,8 +235,7 @@ pub(crate) struct Downloads {
     pub loading: bool,
 }
 impl Downloads {
-    pub fn new(loader: ImageLoaderHandle, cx: &mut Context<Self>) -> Self {
-        let root = Settings::project_dirs().map(|d| d.data_dir().join("offline"));
+    pub fn new(loader: ImageLoaderHandle, root: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
         let path = root.clone();
         let images = loader.clone();
         let task = cx.background_executor().spawn(async move {

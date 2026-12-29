@@ -333,9 +333,23 @@ impl AppView {
 
     fn new(cx: &mut Context<Self>) -> Self {
         let settings = Settings::load();
-        i18n::set_language(settings.language);
         let network = Network::new(settings.proxy.clone());
         let api = build_api(network.clone());
+        let loader = Arc::new(ImageLoader::new(DEFAULT_MEMORY_LIMIT_BYTES, network));
+        let recent = store::load_history().into_iter().next();
+        Self::with_resources(settings, api, loader, recent, offline::library_root(), cx)
+    }
+
+    fn with_resources(
+        settings: Settings,
+        api: ApiHandle,
+        loader: ImageLoaderHandle,
+        recent: Option<store::HistoryEntry>,
+        offline_root: Option<std::path::PathBuf>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        i18n::set_language(settings.language);
+        let network = loader.network().clone();
         let connection = cx.new(|_| ui::connection::ConnectionView::new(network.clone()));
         let backend = effective_backend(settings.secret_backend);
         let onboarding = cx.new(|cx| OnboardingView::new(cx, api.clone(), backend, None));
@@ -347,10 +361,6 @@ impl AppView {
         cx.observe(&storage_choice, Self::on_storage_choice_notify)
             .detach();
 
-        let loader = Arc::new(ImageLoader::new(
-            DEFAULT_MEMORY_LIMIT_BYTES,
-            network.clone(),
-        ));
         #[cfg(feature = "local-web")]
         let local_access = {
             let (tx, mut rx) = tokio::sync::mpsc::channel(32);
@@ -377,8 +387,8 @@ impl AppView {
         let mut this = Self {
             api,
             account_key: None,
-            shelf: Shelf::new(loader.clone(), cx),
-            downloads: cx.new(|cx| offline::Downloads::new(loader.clone(), cx)),
+            shelf: Shelf::new(loader.clone(), recent, cx),
+            downloads: cx.new(|cx| offline::Downloads::new(loader.clone(), offline_root, cx)),
             connection,
             #[cfg(feature = "local-web")]
             local_access,

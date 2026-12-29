@@ -133,10 +133,14 @@ impl SidebarMotion {
 }
 
 impl Shelf {
-    pub(crate) fn new(loader: crate::images::ImageLoaderHandle, cx: &Context<AppView>) -> Self {
+    pub(crate) fn new(
+        loader: crate::images::ImageLoaderHandle,
+        recent: Option<HistoryEntry>,
+        cx: &Context<AppView>,
+    ) -> Self {
         Self {
             previews: Previews::new(loader, cx),
-            recent: crate::store::load_history().into_iter().next(),
+            recent,
             openness: None,
         }
     }
@@ -518,12 +522,33 @@ fn hover_color(base: gpui::Hsla, text: gpui::Hsla) -> gpui::Hsla {
 
 #[cfg(all(test, debug_assertions))]
 mod tests {
+    use std::sync::Arc;
     use std::time::Duration;
 
     use crate::AppView;
+    use crate::api::mock::MockMangaApi;
+    use crate::images::ImageLoader;
+    use crate::settings::{SecretBackend, Settings};
     use gpui::{AppContext, Context, Entity, IntoElement, Modifiers, Render, Window, px, size};
 
     struct Content(Entity<AppView>);
+
+    // A real history entry would schedule a CDN preview on GPUI's test executor.
+    fn sidebar_app(cx: &mut Context<AppView>) -> AppView {
+        let settings = Settings {
+            secret_backend: SecretBackend::Session,
+            ..Settings::default()
+        };
+        let loader = ImageLoader::for_tests(vec!["http://127.0.0.1:1".into()], 0, None);
+        AppView::with_resources(
+            settings,
+            Arc::new(MockMangaApi::new()),
+            Arc::new(loader),
+            None,
+            None,
+            cx,
+        )
+    }
 
     impl Render for Content {
         fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -538,7 +563,7 @@ mod tests {
             gpui_component::init(cx);
             cx.set_reduce_motion(true);
         });
-        let (_, cx) = cx.add_window_view(|_, cx| Content(cx.new(AppView::new)));
+        let (_, cx) = cx.add_window_view(|_, cx| Content(cx.new(sidebar_app)));
         cx.simulate_resize(size(px(1440.), px(800.)));
         for compact in [false, true, false] {
             cx.update(|window, app| {
@@ -563,7 +588,7 @@ mod tests {
         cx: &mut gpui::TestAppContext,
     ) {
         cx.update(gpui_component::init);
-        let (_, cx) = cx.add_window_view(|_, cx| Content(cx.new(AppView::new)));
+        let (_, cx) = cx.add_window_view(|_, cx| Content(cx.new(sidebar_app)));
         cx.simulate_resize(size(px(1440.), px(800.)));
         let draw = |cx: &mut gpui::VisualTestContext| {
             cx.update(|window, app| {
