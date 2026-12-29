@@ -40,6 +40,8 @@ Catalog pagination repeats the header controls in a centered bottom panel; the p
 
 Stage 8b (reading modes and offline cache): the reader supports continuous scrolling (`ReaderMode::Continuous`, virtualized `gpui::list`) and page mode (`ReaderMode::Page`, one page with **‹ Back** / **Next ›**, preloading current ±1). Mode and RTL (`reader_rtl`) live in `settings.toml`; header controls apply immediately and save through `Settings::save_reader_settings`. RTL reverses page-mode button order. Gallery details can save a complete local copy under Offline.
 
+In `images/cache.rs`, one mutex-protected FIFO owns the images and enforces both byte and entry limits (up to 16,384 entries). Moka indexes URLs through `Weak<DecodedImage>`, so deferred maintenance cannot retain pixel buffers. Views can keep their own `Arc` after eviction.
+
 Bookmarks and reading history use `data_dir/bookmarks.json` and `data_dir/history.json` (`src/store.rs`, atomic writes; corrupt files are treated as empty lists with a warning). Both sections are accessible from the sidebar. Details has separate controls for local bookmarks and account favorites, and **Resume** opens the last page read.
 
 The preset in `settings.toml` stores language, excluded tags, a page-count condition and sorting. `RequestPlan` sends catalog and tagged queries to `/search` when the preset restricts the results; sorting is a parameter to `/search` and `/galleries/tagged`. Trending now keeps the service order and applies constraints locally. The client retries a 429 once when `Retry-After` is no more than five seconds.

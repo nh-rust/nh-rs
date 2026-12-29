@@ -1,8 +1,7 @@
 //! Двухуровневый кэш изображений (§8 `AGENTS.md`).
 //!
-//! - **Память** — [`MemoryCache`]: `moka` с лимитом **по байтам** (moka
-//!   ограничивает число записей, байтовый лимит ведёт обёртка: счётчик
-//!   байт + очередь вставки, вытеснение старейших записей при превышении).
+//! - **Память** — [`MemoryCache`]: поиск по URL через `moka`, очередь
+//!   вставки ограничивает одновременно байты и число записей.
 //!   Хранит декодированные изображения (повторный показ страницы не
 //!   декодирует заново).
 //! - **Диск** — [`DiskCache`]: байты в `ProjectDirs::cache_dir()`, имя
@@ -10,16 +9,16 @@
 //!   токенов»; URL страниц CDN статические и не токенизированы, §2.3).
 //!   Запись атомарная: временный файл → `rename`.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use sha2::{Digest, Sha256};
 
 /// Размер одной записи кэша: заголовок учёма (ключ + размеры) — консервативная
 /// оценка, чтобы суммарный лимит не занижался.
 const ENTRY_OVERHEAD: u64 = 128;
+const MAX_ENTRIES: usize = 16_384;
 
 /// Декодированное изображение для кэша: `RenderImage` + размеры.
 ///
@@ -53,27 +52,25 @@ impl DecodedImage {
 /// используется из фоновых задач загрузки (§7).
 #[derive(Debug)]
 pub struct MemoryCache {
-    inner: moka::sync::Cache<String, Arc<DecodedImage>>,
+    // Очередь отложенных операций Moka не должна удерживать пиксели после вытеснения.
+    inner: moka::sync::Cache<String, Weak<DecodedImage>>,
     limit: u64,
-    bytes: AtomicU64,
-    /// Очередь ключей в порядке вставки (для вытеснения старейших).
-    order: Mutex<VecDeque<String>>,
-    /// Размеры записей по ключам (нужны при вытеснении).
-    sizes: Mutex<HashMap<String, u64>>,
+    fifo: Mutex<ImageQueue>,
+}
+
+#[derive(Debug, Default)]
+struct ImageQueue {
+    entries: VecDeque<(String, Arc<DecodedImage>)>,
+    bytes: u64,
 }
 
 impl MemoryCache {
     /// Создаёт кэш с лимитом `limit_bytes`.
     pub fn new(limit_bytes: u64) -> Self {
-        // moka ограничивает число записей; байтовый лимит — наш (см. модуль).
-        // Потолок записей щедрый, чтобы вытесняло именно по байтам.
-        let inner = moka::sync::Cache::builder().max_capacity(16_384).build();
         Self {
-            inner,
+            inner: moka::sync::Cache::builder().build(),
             limit: limit_bytes,
-            bytes: AtomicU64::new(0),
-            order: Mutex::new(VecDeque::new()),
-            sizes: Mutex::new(HashMap::new()),
+            fifo: Mutex::default(),
         }
     }
 
@@ -86,19 +83,20 @@ impl MemoryCache {
     /// Суммарный размер записей в байтах.
     #[cfg(test)]
     pub fn cached_bytes(&self) -> u64 {
-        self.bytes.load(Ordering::Relaxed)
+        self.fifo.lock().unwrap_or_else(|e| e.into_inner()).bytes
     }
 
     /// Число записей в кэше.
     ///
-    /// Считаем по собственному учёту (`sizes`), а не по
+    /// Считаем по очереди вставки, а не по
     /// `moka::entry_count()`: счётчик moka обновляется фоновой задачей
     /// (eventual), сразу после `insert` может показывать устаревшее.
     #[cfg(test)]
     pub fn len(&self) -> u64 {
-        self.sizes
+        self.fifo
             .lock()
             .unwrap_or_else(|err| err.into_inner())
+            .entries
             .len() as u64
     }
 
@@ -110,17 +108,15 @@ impl MemoryCache {
 
     /// Достаёт запись по ключу (URL).
     pub fn get(&self, key: &str) -> Option<Arc<DecodedImage>> {
-        self.inner.get(key)
+        self.inner.get(key)?.upgrade()
     }
 
     /// Удаляет изображения и одновременно сбрасывает учёт памяти и порядок вытеснения.
     pub(super) fn clear(&self) {
-        let mut order = self.order.lock().unwrap_or_else(|e| e.into_inner());
-        let mut sizes = self.sizes.lock().unwrap_or_else(|e| e.into_inner());
+        let mut fifo = self.fifo.lock().unwrap_or_else(|e| e.into_inner());
         self.inner.invalidate_all();
-        order.clear();
-        sizes.clear();
-        self.bytes.store(0, Ordering::Relaxed);
+        fifo.entries.clear();
+        fifo.bytes = 0;
     }
 
     /// Кладёт запись; при превышении лимита вытесняет старейшие.
@@ -133,35 +129,23 @@ impl MemoryCache {
             return;
         }
 
-        let mut order = self.order.lock().unwrap_or_else(|err| err.into_inner());
-        let mut sizes = self.sizes.lock().unwrap_or_else(|err| err.into_inner());
-
-        // Замена существующей записи: вычитаем старый размер и убираем
-        // устаревшее вхождение из очереди порядка (иначе дубликаты).
-        if sizes.contains_key(&key) {
-            order.retain(|existing| existing != &key);
-            if let Some(old) = sizes.insert(key.clone(), size) {
-                self.bytes.fetch_sub(old, Ordering::Relaxed);
-            }
-        } else {
-            sizes.insert(key.clone(), size);
+        let mut fifo = self.fifo.lock().unwrap_or_else(|e| e.into_inner());
+        if self.inner.contains_key(&key)
+            && let Some(index) = fifo.entries.iter().position(|(url, _)| url == &key)
+            && let Some((_, old)) = fifo.entries.remove(index)
+        {
+            fifo.bytes -= old.byte_size();
         }
-        order.push_back(key.clone());
-        self.inner.insert(key.clone(), value);
-
-        // Вытеснение старейших, пока суммарный размер не влезет в лимит.
-        while self.bytes.load(Ordering::Relaxed) + size > self.limit {
-            let Some(evicted) = order.pop_front() else {
+        while fifo.bytes > self.limit - size || fifo.entries.len() >= MAX_ENTRIES {
+            let Some((evicted, old)) = fifo.entries.pop_front() else {
                 break;
             };
-            // Ключ мог быть вытеснен самим moka (лимит записей) — тогда
-            // `remove` вернёт `None` и размер уже вычтен не будет.
-            if let Some(old) = self.inner.remove(&evicted) {
-                self.bytes.fetch_sub(old.byte_size(), Ordering::Relaxed);
-                sizes.remove(&evicted);
-            }
+            self.inner.invalidate(&evicted);
+            fifo.bytes -= old.byte_size();
         }
-        self.bytes.fetch_add(size, Ordering::Relaxed);
+        self.inner.insert(key.clone(), Arc::downgrade(&value));
+        fifo.entries.push_back((key, value));
+        fifo.bytes += size;
     }
 }
 
@@ -301,6 +285,37 @@ mod tests {
         cache.insert("k".into(), decoded(50, 50));
         assert_eq!(cache.cached_bytes(), before);
         assert_eq!(cache.len(), 1);
+    }
+
+    #[test]
+    fn eviction_replacement_and_clear_release_pixels_without_maintenance() {
+        let cache = MemoryCache::new(1024);
+        let first = decoded(12, 12);
+        let old = Arc::downgrade(&first);
+        cache.insert("a".into(), first);
+        cache.insert("a".into(), decoded(10, 10));
+        assert!(old.upgrade().is_none());
+        let second = Arc::downgrade(&cache.get("a").unwrap());
+        cache.insert("b".into(), decoded(10, 10));
+        assert!(second.upgrade().is_none());
+        let last = Arc::downgrade(&cache.get("b").unwrap());
+        cache.clear();
+        assert!(last.upgrade().is_none());
+        assert!(cache.get("b").is_none());
+        assert_eq!(cache.cached_bytes(), 0);
+    }
+
+    #[test]
+    fn small_entries_respect_count_and_byte_limits_together() {
+        let value = decoded(1, 1);
+        let cache = MemoryCache::new(16 * 1024 * 1024);
+        for i in 0..=MAX_ENTRIES {
+            cache.insert(i.to_string(), value.clone());
+        }
+        assert_eq!(cache.len(), MAX_ENTRIES as u64);
+        assert_eq!(cache.cached_bytes(), cache.len() * value.byte_size());
+        assert!(cache.get("0").is_none());
+        assert!(cache.get(&MAX_ENTRIES.to_string()).is_some());
     }
 
     /// Дисковый кэш: put → get; имя файла — хеш URL, без секретов в имени.

@@ -104,7 +104,7 @@ In a narrow window, gallery action buttons show only their icons. Hover over a b
 5. A failed page load shows an error and **Retry**.
 6. **← Back** returns to gallery details. **Home** opens the first catalog page with saved filters; leaving the reader records the current page in history.
 
-Pages are cached in memory and on disk under the application cache directory, so reopening a gallery does not require downloading every page again.
+Pages are cached in memory and on disk. When the memory cache fills up, older pages are evicted. Pages still on disk can reopen without another download. Clearing the cache leaves the current page on screen.
 
 ### Reading modes
 
