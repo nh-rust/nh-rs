@@ -4838,7 +4838,6 @@ dependencies = [
  "gpui-component",
  "gpui-kit-assets",
  "gpui_platform",
- "http",
  "hyper",
  "hyper-util",
  "if-addrs",

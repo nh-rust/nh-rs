@@ -186,3 +186,35 @@ Ryzen 7 5700X, 8 ядер / 16 потоков, 62 GiB ОЗУ, `rustc 1.100.0`, `
 Проверены `cargo fmt --all -- --check`, `cargo tree --locked -d`, `cargo check --locked`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked`, `RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps`, `cargo build --locked` и `cargo build --locked --release`. Второй вариант использовал `--features local-web`. У `gpui` одна версия. Первые прогоны с повторным использованием артефактов разных копий исключены. Для контрольных прогонов сверены исходники с индексом Git, путь компиляции, число и названия тестов. Локальные протоколы в `target/audit-181/verified-*`.
 
 Для `x86_64-pc-windows-gnu` штатные `check` и Clippy в dev прошли без предупреждений в обоих вариантах. Дополнительный `--force-warn dead_code` вывел предупреждения в зависимостях из реестра Cargo. В коде nh-rs таких предупреждений не осталось. Нативная Windows и release для Windows не проверены: нужны `fxc.exe` или готовые шейдеры D3D11. Ручной прогон интерфейса, экспорта CBZ, `local-web` и обоих DEB-пакетов остаётся в финальной проверке по [плану](PLAN.md).
+
+## 3. Зависимости и функции Cargo
+
+Исходное состояние — `afccec5`. Для Linux x86_64, Windows GNU и MSVC проверены `cargo tree --locked -d` и `cargo tree --locked -e features` с выбором `--target`, в обычном варианте и с `--features local-web`. Для сравнения без тестовых зависимостей использованы `-e features,no-dev` и `-e normal,build --prefix none --format '{p} |{f}'`. В таблице — число уникальных пар «пакет, версия» с корневым пакетом / число имён с несколькими версиями. Повтор одного пакета в разных ветвях дерева считается один раз.
+
+| Цель | Обычная | `local-web` |
+| --- | ---: | ---: |
+| Linux GNU | 652 / 43 | 667 / 44 |
+| Windows GNU | 450 / 26 | 458 / 26 |
+| Windows MSVC | 447 / 26 | 455 / 26 |
+
+### Откуда берутся дубли
+
+Обратные связи проверены по `cargo tree --locked -e normal,build --prefix depth` и `cargo tree --locked -i` с номером версии. Одна версия каждого из `gpui`, `gpui_platform`, `gpui-component`, `gpui-kit-assets`, `image`, `http`, `reqwest`, `rustls`. Основные группы с несовместимыми требованиями:
+
+| Ветки | Кто подключает и что решено |
+| --- | --- |
+| Jiff 0.2 / 1.1 | `gpui` / `gpui-base` и `gpui-component`. Будущая миграция приложения на 1.x позволит убрать `chrono`; Jiff 0.2 останется у GPUI. |
+| `ashpd` 0.13 / 0.14, `zbus` 5 / 6 | На Linux старшая ветка нужна `ksni` и `ashpd` 0.14, младшая — `ashpd` 0.13 через GPUI и стеку доступности. Обе ветки `zbus` уже обновлены на этапе 2. |
+| `sha2` 0.10 / 0.11 | 0.10 у приложения и Linux `dbus-secret-service`, 0.11 у `rust-embed-utils` и Linux `age`. Смена прямой ветки затронет обновления и `local-web` и сохранит дубль на Linux. |
+| `base64` 0.22 / 0.23 | `reqwest` 0.12 и `local-web` используют 0.22; `hyper-util` и `usvg` используют 0.23. |
+| `toml` 0.5 / 0.8 / 1.2 | `find-crate` на Linux, `rust-i18n-support`, приложение и `embed-resource` соответственно. Обновление прямой зависимости не объединит ветки. |
+| `getrandom` 0.2 / 0.3 / 0.4 | `ring`, `rand_core` 0.9 и, среди прочих, `tempfile`, `uuid` и `local-web`. Ветки определены требованиями разных библиотек. |
+
+### Прямые зависимости и функции
+
+- `cargo rm http` убрал прямую зависимость. В `src/api/client.rs` используется `reqwest::header::HeaderValue` с прежним `set_sensitive(true)`, в `src/local_web/server.rs` — `hyper::Request`. Это реэкспорты тех же типов (`reqwest` 0.12.28, `src/lib.rs:277`; `hyper` 1.13.1, `src/lib.rs:123`). `http` 1.6.0 остаётся в графе. В `Cargo.lock` удалена одна ссылка из списка зависимостей nh-rs.
+- У `base64` без функций по умолчанию метод `Engine::encode` требует `alloc` (`base64` 0.22.1, `src/engine/mod.rs:113–115`, вызов в `src/local_web/auth.rs:29`). Сетевые тесты импортируют `AsyncReadExt` и `AsyncWriteExt` (`src/network.rs:430`), поэтому `tokio/io-util` запрошен явно. Обе функции ранее включались транзитивно. В dev-зависимостях `rt-multi-thread` уже включает `rt` (`tokio` 1.55.0, `Cargo.toml:117`). Состав пакетов и объединённые функции обычных и сборочных зависимостей совпали во всех шести деревьях до и после этой правки.
+- `async-compat` 0.2.7 оставлен: `src/api/mod.rs:25–56` задаёт типы фьючерсов, `src/ui/reader.rs:369–374` запускает загрузку на исполнителе GPUI. `Compat` обеспечивает контекст Tokio для сетевых операций и таймеров. `reader_loads_pages_over_network` проверяет эту связку. Прямой вызов `tokio` в тестах или отдельный runtime локального сервера не обеспечивают контекст в потоках GPUI.
+- `reqwest/json` используется для `POST /tags/search`, `socks` — для SOCKS5 с удалённым DNS. `response.chunk()` в `src/network.rs:40–43` доступен без `stream` (`reqwest` 0.12.28, `src/async_impl/response.rs:315`). У `axum` нужны оба экстрактора `Json` и `Query` (`src/local_web/routes.rs`). `zip` использует Deflate при чтении portable-обновлений (`src/updates/portable.rs:320,568`), хотя CBZ записывается в режиме Stored. `age/legacy-decrypt` сохранён для совместимости с существующими файлами.
+- В `image` оставлены `jpeg`, `png`, `gif`, `webp`: эти форматы входят в контракт сервиса и поддерживаются в `src/local_web/routes.rs:730,823–826`. PNG используется также для значка и QR, JPEG — для офлайн-миниатюр. GPUI 0.3.0 сам включает все четыре формата, десять дополнительных и `rayon` (`Cargo.toml:369–388` крейта). Удаление строк из прямого списка не сократит набор декодеров. Проверка пикселей на четырёх форматах приведена в разделе 2.
+- `toml` читает и записывает настройки (`src/settings.rs:333,364`), `uuid` сериализует идентификатор и создаёт UUID v4 (`src/network.rs:96,225`). Сохранены `tracing-subscriber` с фильтром окружения и форматированием (`src/main.rs:1558–1560`) и `moka/sync` для синхронного кэша. Тестовые зависимости на Linux и Windows GNU добавляют GPUI `proptest,test-support` и Tokio `rt-multi-thread`, а в обычной сборке ещё и `macros,tokio-macros`. Поэтому проверка приложения без `--all-targets` выполнялась отдельно.

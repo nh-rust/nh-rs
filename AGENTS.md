@@ -149,7 +149,8 @@ tempfile = "3"
 
 ### 4.3 Сеть и данные
 
-- `reqwest` (`default-features = false`, фичи `rustls-tls`, `json`, `stream`) — HTTP.
+- `reqwest` 0.12 (`default-features = false`, фичи `rustls-tls`, `json`, `socks`, на Windows также `system-proxy`) — HTTP. Для порционного чтения достаточно `Response::chunk()`.
+- Типы HTTP брать из `reqwest::header`, `hyper` и `axum::http`. Для `local-web` явно включать `base64/alloc` для кодирования строк, для сетевых тестов — `tokio/io-util`.
 - `gio` (только Linux) — чтение GSettings для системного прокси.
 - `async-compat` — запуск tokio-зависимых фьючерсов reqwest на исполнителе GPUI.
 - `serde`, `serde_json`, `url`, `chrono` (или `time`).

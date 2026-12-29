@@ -36,6 +36,7 @@ Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 ### Version 1.8.1 — security review and optimization (2026-12-29)
 
 - 🟡 Step 3: reviewing dependencies and features. The [migration to Jiff](PLAN_EN.md#separate-task--migrate-from-chrono-to-jiff) is planned separately, pending decisions on out-of-range dates and unavailable system time zones.
+- Removed the direct `http` dependency and explicitly requested `base64/alloc` and test-only `tokio/io-util`. All six normal/build graphs kept the same packages and features. The app uses `async-compat` and all four requested `image` formats.
 
 - [Baseline and report in Russian](AUDIT-1.8.1.md) for `c3f6954`. Step 2 approved: logout, `zbus`, memory limits and a `chrono` migration assessment. HTTP, clipboard and update trust remain unchanged.
 - Updated `zbus` to 5.19.1 and 6.9.0. Targeted `cargo deny check advisories` reports only `chrono` for both platforms and editions. Full `cargo audit` still lists inactive `zbus` 4.4.0 via `secret-service`.

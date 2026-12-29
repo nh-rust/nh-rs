@@ -206,7 +206,7 @@ async fn serve(
                 let mut revoked = web.auth.watch();
                 let router = TowerToHyperService::new(router.clone());
                 connections.spawn(async move {
-                    let service = hyper::service::service_fn(move |req: http::Request<hyper::body::Incoming>| {
+                    let service = hyper::service::service_fn(move |req: hyper::Request<hyper::body::Incoming>| {
                         let router = router.clone();
                         let mut req = req.map(axum::body::Body::new);
                         req.extensions_mut().insert(peer.ip());

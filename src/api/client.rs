@@ -23,6 +23,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use reqwest::header::HeaderValue;
 use secrecy::SecretString;
 use serde::de::DeserializeOwned;
 
@@ -129,10 +130,10 @@ impl NhentaiClient {
         }))
     }
 
-    fn key_header(key: SecretString) -> Result<http::HeaderValue, ApiError> {
+    fn key_header(key: SecretString) -> Result<HeaderValue, ApiError> {
         let value = zeroize::Zeroizing::new(AuthenticatedClient::new(key).auth_header_value());
-        let mut header = http::HeaderValue::from_str(&value)
-            .map_err(|err| ApiError::BadResponse(err.to_string()))?;
+        let mut header =
+            HeaderValue::from_str(&value).map_err(|err| ApiError::BadResponse(err.to_string()))?;
         header.set_sensitive(true);
         Ok(header)
     }

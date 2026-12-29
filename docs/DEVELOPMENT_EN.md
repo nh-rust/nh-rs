@@ -193,7 +193,7 @@ Tray menu icons use the same `resvg` 0.49 as GPUI. The SVG outlines in `src/desk
 - Every list item has a fixed height. The placeholder height is derived from `PageInfo.width/height` multiplied by viewport width (`placeholder_height` in `ui/reader.rs`); the image is `img(Arc<RenderImage>)` in a box of the same height with `ObjectFit::Contain` by default.
 - `ImageLoader` is an `Arc<ImageLoaderHandle>`, one per application in `AppView`, so the cache survives screen recreation. Blocking work runs in `cx.background_executor().spawn(async { ... })`; the result uses `weak.update(cx, ...)`. The download may still finish after the screen is closed, but it does not update a removed entity.
 - `ImageLoader::for_tests(hosts, limit, disk_dir)` avoids mutating the environment; `std::env::set_var` is unsafe in edition 2024 and races parallel tests. Mirror hosts are wiremock server URLs.
-- Use `tokio::sync::Semaphore`, not `futures::lock`, which has no semaphore in 0.3. Tokio’s normal dependency has the `sync` feature; `rt/macros/net` are dev features.
+- Use `tokio::sync::Semaphore`. The app requests `sync` and `time`; `local-web` adds `rt`, `net` and `macros`. Tests use `rt-multi-thread` (includes `rt`), `macros`, `net` and `io-util` for socket reads and writes.
 - Moka limits the number of entries, not bytes. The byte limit uses own accounting in `images::cache::MemoryCache` (byte counter plus insertion queue). `moka::entry_count()` is eventual; use own accounting immediately after `insert` in tests.
 
 **Headless UI tests**
@@ -252,5 +252,7 @@ For [DEB](../BUILD_EN.md#deb), Arch uses Docker with Debian 13 amd64 and Debian/
 ## Connection and proxy tests
 
 `reqwest 0.12` uses `rustls-tls`, `json`, and `socks`; Windows also enables `system-proxy`. `uuid` creates separate keyring credential IDs. Connection tests use local proxies without contacting nhentai. Use `NH_RS_MOCK_API=1` to exercise the UI without live service content.
+
+Use `reqwest::header::HeaderValue` and `hyper::Request` for the API client and local server respectively. `http` remains a transitive dependency. `local-web` explicitly requests `base64/alloc` for `Engine::encode`. See the [dependency review](AUDIT-1.8.1.md#3-зависимости-и-функции-cargo) (Russian).
 
 On Linux, `gio` reads `org.gnome.system.proxy`. Desktop settings require the GSettings schema and access to the user's settings backend (usually dconf). If the schema is missing, proxy environment variables still work.
