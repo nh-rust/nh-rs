@@ -789,6 +789,7 @@ impl AppView {
         let theme = Settings::load().theme;
         let view = cx.new(|cx| {
             SettingsView::new(
+                self.api.clone(),
                 theme,
                 self.backend,
                 self.downloads.clone(),
@@ -878,7 +879,8 @@ impl AppView {
     fn ensure_followed(&mut self, cx: &mut Context<Self>) -> Entity<FollowedView> {
         self.followed
             .get_or_insert_with(|| {
-                let followed = cx.new(|_| FollowedView::new(self.api.clone()));
+                let followed =
+                    cx.new(|_| FollowedView::new(self.api.clone(), self.account_key.clone()));
                 cx.observe(&followed, Self::on_followed_notify).detach();
                 followed
             })
@@ -1161,7 +1163,17 @@ impl AppView {
         let settings = Settings::load();
         let reader = cx.new(|cx| ReaderView::new(gallery, loader, start, &settings, cx));
         // Номер текущей страницы входит в системный заголовок окна.
-        cx.observe(&reader, |_, _, cx| cx.notify()).detach();
+        cx.observe(&reader, |this, reader, cx| {
+            if this.screen == Screen::Reader
+                && this.reader.as_ref() == Some(&reader)
+                && reader.read(cx).finished
+            {
+                this.back(cx);
+            } else {
+                cx.notify();
+            }
+        })
+        .detach();
         self.reader = Some(reader);
         self.screen = Screen::Reader;
         cx.notify();

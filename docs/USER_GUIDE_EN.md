@@ -4,7 +4,7 @@
 
 > English translation of [USER_GUIDE.md](USER_GUIDE.md). This document is AI-assisted and may contain errors.
 
-Instructions for version `1.8.2`.
+Instructions for version `1.8.3`.
 
 ## 📦 Installation
 
@@ -12,7 +12,7 @@ To install the latest release interactively, run `bash packaging/install-linux.s
 
 On Linux, DEB requires `sudo` and APT; AppImage and ZIP are placed under `~/.local`. After installation, nh-rs appears in the application menu. To uninstall, run `bash packaging/uninstall-linux.sh` and select the installed format. If both Flatpak branches are installed, choose one; shared shortcuts are removed when the last branch is uninstalled. Uninstalling does not remove settings, keyring entries or user data.
 
-- **Linux:** for DEB use `sudo apt install ./nh-rs_1.8.2-1_amd64.deb`. For AppImage, run `chmod +x nh-rs-1.8.2-x86_64.AppImage` and then start it. For portable ZIP, unpack the archive and run `nh-rs`. Flatpak requires Freedesktop Platform 25.08; see [Flatpak installation](../BUILD_EN.md#flatpak).
+- **Linux:** for DEB use `sudo apt install ./nh-rs_1.8.3-1_amd64.deb`. For AppImage, run `chmod +x nh-rs-1.8.3-x86_64.AppImage` and then start it. For portable ZIP, unpack the archive and run `nh-rs`. Flatpak requires Freedesktop Platform 25.08; see [Flatpak installation](../BUILD_EN.md#flatpak).
 - **Windows:** open the MSI, choose a directory in the wizard and confirm the all-users installation. Start **nh-rs** from the Start menu. Use NSIS for a per-user installation, or EXE / unpacked ZIP for a portable run. The app starts without a console. If MSI fails, [create an installer log](../BUILD_EN.md#msi).
 
 After a manual build, packages are in `dist/` at the repository root. Dependencies and format-specific instructions are in the [manual build guide](../BUILD_EN.md).
@@ -118,7 +118,7 @@ The switches in the reader header apply immediately. The page layout and RTL set
 - **Mode: scrolling / Mode: single page** — vertical scrolling through all pages, or one page at a time with **‹ Back** / **Next ›** buttons. Neighboring pages are preloaded. When switching to scroll mode, the list opens at the current page.
 - **RTL: on / off** — swaps the navigation buttons and page-turn areas in single-page mode.
 
-In single-page mode, click the highlighted area on the right to go forward or on the left to go back. RTL swaps the sides. Available areas show arrows in every theme, and the highlight grows stronger on hover. On the first and last pages, only the available direction is shown.
+In single-page mode, click the highlighted area on the right to go forward or on the left to go back. RTL swaps the sides. Available areas show arrows in every theme, and the highlight grows stronger on hover. On the last page, click the forward edge or **Back to gallery** to return to the current gallery. Reading history records the last page.
 
 ### Offline download
 
@@ -139,7 +139,7 @@ If a page cannot be exported, it is skipped and the final message reports the nu
 ## 👣 Following artists and groups
 
 1. In **Tags → Artists** or **Tags → Groups**, select **Follow**. In an artist or group catalog, select **Follow** beside the name. Open a group from gallery details or search for its exact name with `group:"group name"`. The application remembers the catalog filters and saves matching gallery IDs in `followed.json`. The first successful check creates the baseline without a notification, including for old follows. To change follow filters, unfollow and follow again with the desired settings.
-2. Select **Refresh** in **Following**. The application checks every page of each followed tag. A bell and the number of new works appear beside the name. Repeated checks do not duplicate already found works.
+2. Select **Refresh** in **Following**. The application checks every page of each followed tag. A bell and the number of new works appear beside the name. Repeated checks do not duplicate already found works. When rate limited, the app waits and retries the current page up to three times. Select **Cancel check** to stop waiting.
 3. Open an artist or group row. After the collection loads successfully, the counter resets. If checking is interrupted, old data is retained. **Unfollow** removes the follow and its list.
 
 ## ⭐ Account favorites, bookmarks and reading history
@@ -160,11 +160,11 @@ If a page cannot be exported, it is skipped and the final message reports the nu
 
 Open **Settings** from the sidebar. Section tabs are on the left in wide windows and at the top in narrow windows. **Back** returns to the previous screen.
 
-- **Interface:** language, [theme](#appearance-themes), scale (100%, 125%, 150%), and animations. Changes take effect immediately.
+- **Interface:** language, [theme](#appearance-themes), scale (100%, 125%, 150%), and animations.
 - **Reading and library:** reading mode, RTL, and page tint apply the next time the reader opens. Set a language (`english`), excluded tag slugs separated by commas, a sort order (`popular` or `date`), and a page-count condition (`>`, `>=`, `<`, `<=`, `=`). For example, `>= 24` keeps works with at least 24 pages. Clear a field to remove its restriction, then select **Save filters**.
 - **Downloads and storage:** CBZ export folder, offline copy count, and storage use. **Clear cache** removes temporary images; **Clear offline** deletes downloaded copies. Cleanup is available once file operations finish. History, favorites, and CBZ archives are preserved.
 - **[Connection](#connection-and-proxy):** configure the proxy, see the active mode, and test API access.
-- **Account:** see where the key is stored, change it, or log out. Logging out immediately ends account access and stops the local server. Wait for confirmation. If deletion fails, restore access to the credential store and click **Retry**. The key may remain stored until deletion succeeds.
+- **Account:** view the client's internal limit (120 requests per 60 seconds) and request count in the minute before the latest 429, see where the key is stored, change it, or log out. Logging out immediately ends account access and stops the local server. Wait for confirmation. If deletion fails, restore access to the credential store and click **Retry**. The key may remain stored until deletion succeeds.
 - **Local access:** this entry is disabled in the standard edition. Install `local-web` to use it.
 - **About:** version, links, and the built-in release notes, available offline.
 - **Check for updates** compares the current version with the latest stable release. If GitHub provides a compatible file with a checksum, AppImage, standalone BIN/EXE with their release filenames, and portable ZIP installations with `nh-rs-portable.txt` show **Install update**. Close and restart after installation. If only **Open release** is available, update manually with the package, installer or package manager.
@@ -228,7 +228,7 @@ access address, and switching modes in the reader keeps your place. The controls
 below the pages also let you see the current page number or jump to another page.
 In single-page mode, tap either edge
 of the reading area to turn pages. The desktop's RTL setting reverses the
-directions. Theme and language changes in the browser also apply on the PC.
+directions. Turning forward from the last page returns to the gallery. Theme and language changes in the browser also apply on the PC.
 API-key management remains in the desktop app.
 
 **Reading focus** uses a black AMOLED background and muted white text for the

@@ -124,6 +124,7 @@ pub struct ReaderView {
     loading: HashMap<usize, Task<()>>,
     /// Текущая страница (1-based) — индикатор в шапке.
     current_page: usize,
+    pub(crate) finished: bool,
     /// Режим чтения (этап 8b): прокрутка или постранично.
     mode: ReaderMode,
     /// RTL-режим (этап 8b): в постраничном режиме разворачивает порядок
@@ -174,6 +175,7 @@ impl ReaderView {
             errors: HashMap::new(),
             loading: HashMap::new(),
             current_page: start + 1,
+            finished: false,
             mode,
             rtl: settings.reader_rtl,
             page_tint_enabled: settings.page_tint_enabled,
@@ -258,6 +260,11 @@ impl ReaderView {
 
     /// Следующая страница (постраничный режим, этап 8b).
     pub fn go_next(&mut self, cx: &mut Context<Self>) {
+        if self.mode == ReaderMode::Page && self.current_page == self.gallery.pages.len() {
+            self.finished = true;
+            cx.notify();
+            return;
+        }
         self.goto_page(self.current_page + 1, cx);
     }
 
@@ -526,7 +533,7 @@ impl ReaderView {
     fn page_turn_zone(&self, right: bool, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let next = right != self.rtl;
         let available = if next {
-            self.current_page < self.gallery.pages.len()
+            !self.gallery.pages.is_empty()
         } else {
             self.current_page > 1
         };
@@ -555,11 +562,15 @@ impl ReaderView {
                 .when(!self.reading_focus, |el| el.bg(highlight.opacity(0.55)))
                 .cursor_pointer()
                 .role(Role::Button)
-                .aria_label(tr_static(if next {
-                    "Следующая страница"
-                } else {
-                    "Предыдущая страница"
-                }))
+                .aria_label(tr_static(
+                    if next && self.current_page == self.gallery.pages.len() {
+                        "К карточке манги"
+                    } else if next {
+                        "Следующая страница"
+                    } else {
+                        "Предыдущая страница"
+                    },
+                ))
                 .when(!self.reading_focus, |el| {
                     el.hover(|el| el.bg(highlight)).child(
                         div()
@@ -683,7 +694,11 @@ impl ReaderView {
             .label(tr("‹ Назад"))
             .on_click(cx.listener(|this, _, _, cx| this.go_prev(cx)));
         let next = Button::new("reader-next")
-            .label(tr("Далее ›"))
+            .label(tr(if self.current_page == self.gallery.pages.len() {
+                "К карточке манги"
+            } else {
+                "Далее ›"
+            }))
             .on_click(cx.listener(|this, _, _, cx| this.go_next(cx)));
         let prev = style_reading_button(prev, self.reading_focus, cx);
         let next = style_reading_button(next, self.reading_focus, cx);
@@ -1051,7 +1066,7 @@ mod tests {
         assert_eq!(cx.update(|_, app| view.read(app).current_page()), 2);
         view.update(cx, |view, cx| view.toggle_reading_focus(cx));
         assert_eq!(cx.update(|_, app| view.read(app).current_page()), 2);
-        assert_eq!(edge_backgrounds(cx).len(), 1);
+        assert_eq!(edge_backgrounds(cx).len(), 2);
 
         view.update(cx, |view, cx| {
             view.mode = ReaderMode::Continuous;
@@ -1236,11 +1251,14 @@ mod tests {
             view.update(cx, |v, cx| v.go_prev(cx));
         }
         assert_eq!(cx.update(|_, app| view.read(app).current_page), 1);
-        // «Далее» за последней страницей клампится на последнюю.
+        // Переход за последнюю страницу возвращает к карточке.
         view.update(cx, |v, cx| {
-            for _ in 0..(expected + 5) {
+            for _ in 1..expected {
                 v.go_next(cx);
             }
+            assert!(!v.finished);
+            v.go_next(cx);
+            assert!(v.finished);
         });
         assert_eq!(cx.update(|_, app| view.read(app).current_page), expected);
 

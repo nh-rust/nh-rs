@@ -20,6 +20,7 @@
 //! reqwest-фьючерсы оборачиваются в [`async_compat::Compat`], чтобы их можно
 //! было запускать на исполнителе GPUI (раздел 7 `AGENTS.md`).
 
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -44,10 +45,6 @@ pub const DEFAULT_RATE_CAPACITY: f64 = 120.0;
 /// Период пополнения token bucket по умолчанию, секунды.
 pub const DEFAULT_RATE_PERIOD_SECS: f64 = 60.0;
 
-/// Потолок `Retry-After` от сервиса, секунды (референсный клиент ограничивает
-/// 60 — так битый заголовок не подвесит UI надолго).
-const MAX_RETRY_AFTER_SECS: u64 = 60;
-
 /// Потолок `Retry-After` для автоматического повтора при 429, секунды.
 ///
 /// Долгое ожидание возвращается в UI как ошибка (кнопка «Повторить»): клиент
@@ -68,6 +65,9 @@ struct TokenBucket {
     /// Токенов в секунду (вместимость / период).
     refill_per_sec: f64,
     last: Instant,
+    blocked_until: Option<Instant>,
+    recent_requests: VecDeque<Instant>,
+    requests_at_last_429: Option<usize>,
 }
 
 impl TokenBucket {
@@ -77,17 +77,31 @@ impl TokenBucket {
             tokens: capacity,
             refill_per_sec: capacity / period_secs,
             last: Instant::now(),
+            blocked_until: None,
+            recent_requests: VecDeque::new(),
+            requests_at_last_429: None,
         }
     }
 
     /// Берёт один токен. `Err(секунды)` — бакет пуст: повторить позже.
     fn try_acquire(&mut self) -> Result<(), u64> {
         let now = Instant::now();
+        if let Some(until) = self.blocked_until.filter(|until| *until > now) {
+            return Err((until - now).as_secs_f64().ceil() as u64);
+        }
         let elapsed = now.duration_since(self.last).as_secs_f64();
         self.tokens = (self.tokens + elapsed * self.refill_per_sec).min(self.capacity);
         self.last = now;
         if self.tokens >= 1.0 {
             self.tokens -= 1.0;
+            while self
+                .recent_requests
+                .front()
+                .is_some_and(|time| now.duration_since(*time).as_secs() >= 60)
+            {
+                self.recent_requests.pop_front();
+            }
+            self.recent_requests.push_back(now);
             Ok(())
         } else {
             let missing = 1.0 - self.tokens;
@@ -105,12 +119,20 @@ pub struct NhentaiClient {
 }
 
 impl NhentaiClient {
+    fn search_params(query: &str, page: u32, sort: Option<&str>) -> Vec<(&'static str, String)> {
+        let mut params = vec![("query", query.to_owned()), ("page", page.to_string())];
+        if let Some(sort) = sort {
+            params.push(("sort", sort.to_owned()));
+        }
+        params
+    }
+
     fn account_json<T: DeserializeOwned + Send + 'static>(
         &self,
         key: &SecretString,
         method: reqwest::Method,
         route: &str,
-        query: Vec<(&'static str, u32)>,
+        query: impl serde::Serialize + Send + Sync + 'static,
     ) -> super::AccountFuture<T> {
         let http = self.network.api();
         let limiter = self.limiter.clone();
@@ -205,8 +227,7 @@ impl NhentaiClient {
     /// попытки (билдер не `Clone`). Пустой бакет — локальный
     /// [`ApiError::RateLimited`] без сетевого запроса и без повторов. На
     /// не-2xx статусе ошибка классифицируется через [`ApiError::from_response`],
-    /// для 429 записывается `Retry-After` (с потолком
-    /// [`MAX_RETRY_AFTER_SECS`]); если ожидание короткое (≤
+    /// для 429 сохраняется полный интервал `Retry-After`. Если ожидание короткое (≤
     /// [`MAX_AUTO_RETRY_SECS`]) — клиент выждет его и повторит запрос один
     /// раз, иначе ошибка уходит в UI.
     async fn send(
@@ -241,8 +262,15 @@ impl NhentaiClient {
                 .headers()
                 .get(reqwest::header::RETRY_AFTER)
                 .and_then(|value| value.to_str().ok())
-                .and_then(|value| value.parse::<u64>().ok())
-                .map(|secs| secs.min(MAX_RETRY_AFTER_SECS));
+                .and_then(|value| value.parse::<u64>().ok());
+            if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+                let mut bucket = limiter.lock().unwrap_or_else(|err| err.into_inner());
+                bucket.requests_at_last_429 = Some(bucket.recent_requests.len());
+                let delay = std::time::Duration::from_secs(retry_after.unwrap_or(15));
+                if let Some(until) = Instant::now().checked_add(delay) {
+                    bucket.blocked_until = bucket.blocked_until.max(Some(until));
+                }
+            }
             // Preserve status and Retry-After even if the optional error body is oversized.
             let body = crate::network::read_body(response, MAX_ERROR_BYTES)
                 .await
@@ -290,6 +318,13 @@ impl Default for NhentaiClient {
 }
 
 impl MangaApi for NhentaiClient {
+    fn requests_at_last_429(&self) -> Option<usize> {
+        self.limiter
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .requests_at_last_429
+    }
+
     fn favorites(&self, key: &SecretString, page: u32) -> GalleryListFuture {
         self.account_json(key, reqwest::Method::GET, "favorites", vec![("page", page)])
     }
@@ -305,7 +340,12 @@ impl MangaApi for NhentaiClient {
             Some(true) => reqwest::Method::POST,
             Some(false) => reqwest::Method::DELETE,
         };
-        self.account_json(key, method, &format!("galleries/{id}/favorite"), vec![])
+        self.account_json(
+            key,
+            method,
+            &format!("galleries/{id}/favorite"),
+            Vec::<(&str, u32)>::new(),
+        )
     }
 
     fn comments(
@@ -339,7 +379,7 @@ impl MangaApi for NhentaiClient {
                 url.path().trim_start_matches('/').to_owned()
             }
         };
-        self.account_json(key, reqwest::Method::GET, &route, vec![])
+        self.account_json(key, reqwest::Method::GET, &route, Vec::<(&str, u32)>::new())
     }
 
     fn validate_key(&self, key: &SecretString) -> ValidateKeyFuture {
@@ -385,23 +425,24 @@ impl MangaApi for NhentaiClient {
         }))
     }
 
+    fn search_with_key(
+        &self,
+        key: &SecretString,
+        query: &str,
+        page: u32,
+        sort: Option<&str>,
+    ) -> GalleryListFuture {
+        let params = Self::search_params(query, page, sort);
+        self.account_json(key, reqwest::Method::GET, "search", params)
+    }
+
     fn search(&self, query: &str, page: u32, sort: Option<&str>) -> GalleryListFuture {
         let http = self.network.api();
         let base_url = self.base_url.clone();
         let limiter = Arc::clone(&self.limiter);
-        let query = query.to_string();
-        let sort = sort.map(str::to_string);
+        let params = Self::search_params(query, page, sort);
         async_compat::Compat::new(Box::pin(async move {
             let http = http?;
-            // Поиск: `query` + `page` + `sort` (этап 7b); эндпоинт всегда
-            // отдаёт 25 на страницу, `per_page` не отправляется (§2.2).
-            let mut params = vec![
-                ("query".to_string(), query.clone()),
-                ("page".to_string(), page.to_string()),
-            ];
-            if let Some(sort) = sort {
-                params.push(("sort".to_string(), sort));
-            }
             let url = format!("{}search", base_url);
             let response = Self::send(&limiter, move || http.get(&url).query(&params)).await?;
             Self::json(response).await
@@ -828,8 +869,30 @@ mod tests {
         );
     }
 
-    /// 429 + `Retry-After` выше потолка автоповтора → ошибка сразу, без
-    /// повторного запроса (долгое ожидание — забота пользователя, §2.1).
+    #[tokio::test]
+    async fn cooldown_applies_to_other_requests_without_truncating_retry_after() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(429).insert_header("retry-after", "120"))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let client = client_at(&server.uri());
+        assert!(matches!(
+            client.list_galleries(1, None).await,
+            Err(ApiError::RateLimited {
+                retry_after: Some(120)
+            })
+        ));
+        assert!(matches!(
+            client.search("test", 1, None).await,
+            Err(ApiError::RateLimited {
+                retry_after: Some(119..=120)
+            })
+        ));
+        assert_eq!(client.requests_at_last_429(), Some(1));
+    }
+
     #[tokio::test]
     async fn rate_limited_over_auto_retry_cap_is_not_retried() {
         let server = MockServer::start().await;

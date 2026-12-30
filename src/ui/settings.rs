@@ -97,6 +97,7 @@ pub struct SettingsView {
     connection: Entity<super::connection::ConnectionView>,
     #[cfg(feature = "local-web")]
     local_access: Option<Entity<LocalAccess>>,
+    api: crate::api::ApiHandle,
     network: crate::network::Network,
     /// Текущая тема (для подсветки активного варианта).
     theme: ThemeSetting,
@@ -200,6 +201,7 @@ impl SettingsView {
     /// ([`ensure_filter_inputs`](Self::ensure_filter_inputs) читает
     /// `settings.toml`).
     pub fn new(
+        api: crate::api::ApiHandle,
         theme: ThemeSetting,
         backend: SecretBackend,
         downloads: Entity<Downloads>,
@@ -219,6 +221,7 @@ impl SettingsView {
             connection,
             #[cfg(feature = "local-web")]
             local_access: None,
+            api,
             network,
             theme,
             language: settings.language,
@@ -898,6 +901,24 @@ impl SettingsView {
     fn account_section(&self, cx: &mut Context<Self>) -> Div {
         let palette = current_palette(cx);
         section_panel(self.section.label(), cx)
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(palette.text_secondary)
+                    .child(tr("Лимиты API")),
+            )
+            .child(div().text_sm().child(tr_format!(
+                "Клиент: {} запросов за {} с",
+                "Client: {} requests per {} s",
+                crate::api::client::DEFAULT_RATE_CAPACITY,
+                crate::api::client::DEFAULT_RATE_PERIOD_SECS
+            )))
+            .when_some(self.api.requests_at_last_429(), |el, count| {
+                el.child(div().text_sm().child(tr_format!(
+                    "При последнем ответе 429 за минуту отправлено запросов: {count}",
+                    "Requests sent in the minute ending with the last 429: {count}"
+                )))
+            })
             .child(
                 div()
                     .text_sm()

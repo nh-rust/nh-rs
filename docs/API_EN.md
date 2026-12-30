@@ -45,7 +45,7 @@ Publishing a comment with `POST /galleries/{id}/comments` requires a User Token,
 ## Basic parameters
 
 - Base URL: `https://nhentai.net/api/v2/`; override it with `NH_RS_API_BASE_URL` for tests and development builds.
-- Authorization: `Authorization: Key <key>`. The catalog, search and gallery details do not require authorization. The header is sent for key validation and the account operations described above.
+- Authorization: `Authorization: Key <key>`. The catalog, search and gallery details do not require authorization. The header is sent for key validation, the account operations described above and filtered subscription searches when a key is available.
 - `AuthenticatedClient` builds the authorization header and marks it with `set_sensitive(true)`; the key is never logged (see §6 of `AGENTS.md`).
 
 ## Endpoints
@@ -118,12 +118,14 @@ Author names are resolved with `GET /tags/ids`; for cards with no resolved autho
 - Page and cover files are limited to 32 MiB and avatars to 2 MiB. See the [architecture guide](ARCHITECTURE_EN.md) for decoding limits.
 
 - Errors use a JSON object with an `error` string and optional `details` array; the body message is limited to 200 characters.
-- `ApiError::from_response` classifies responses: 400/422 become `BadResponse`, 401/403 `Unauthorized`, 429 `RateLimited` with `Retry-After` capped at 60 seconds, and 5xx `Http`. Invalid JSON in a successful response becomes `BadResponse`; network failures become `Network`.
+- `ApiError::from_response` classifies responses: 400/422 become `BadResponse`, 401/403 `Unauthorized`, 429 `RateLimited` with `Retry-After` when provided, and 5xx `Http`. Invalid JSON in a successful response becomes `BadResponse`; network failures become `Network`.
 - Connection configuration and proxy authentication have separate errors (`Connection`, `ProxyAuth`). Response details are redacted for requests made with the API key.
 - `ApiError::user_message()` returns a UI-safe human-readable message without technical details (see §6 of `AGENTS.md`).
-- Client rate limiting uses a 120 requests / 60 seconds token bucket, matching the reference nhentaipy default. An empty bucket returns local `RateLimited` without a network request. For a server 429, the client waits for `Retry-After` once and retries when the delay is no more than five seconds; longer delays are shown with a **Retry** button. If `Retry-After` is absent, no retry is made.
-- Official server limits are not documented. The client-side limit does not guarantee that the service will never return 429.
-- Mass scraping and bypassing Cloudflare or content protections are not implemented.
+- Client rate limiting uses a 120 requests / 60 seconds token bucket, matching the reference nhentaipy default. An empty bucket returns local `RateLimited` without a network request. For a server 429, the shared client pauses for the full `Retry-After`, or 15 seconds when the header is absent. Requests outside Following automatically retry once when the delay is no more than five seconds; for longer delays, the UI offers a later retry.
+- A server 429 pauses requests across the client for the full `Retry-After` interval, or 15 seconds if missing. Following waits at least two seconds between pages and retries the same page up to three times. Without a delay from the server, the retry intervals are 15, 30 and 60 seconds.
+- On 30 December 2026, anonymous GET requests to `/galleries/tagged`, `/search`, `/galleries` and `/tags/ids` with two-second pauses returned 200 without rate limit headers. The exact server quota remains unknown. Account settings show how many requests the current client sent in the minute ending with the last server 429, including the rejected request.
+- A live check of seven artist subscriptions on 30 December 2026 started with an authenticated `GET /user` (200). The app then used anonymous `GET /search` requests with the saved filters. Ten pages loaded in 19 seconds. The 11th request returned 429 with `Retry-After: 60`. The retry succeeded and all 11 pages matched the saved snapshots. The last author finished after 81 seconds. The client counted 12 requests at the time of the 429, including the profile check. This single observation does not establish a fixed quota.
+- With the API key on each of the same 11 search requests, all seven authors loaded in 21 seconds without a 429. All 193 gallery IDs matched. With an account key available, Following now uses it for filtered searches when adding a subscription and refreshing the list. The authenticated quota remains unknown.
 
 ## Testing without the live network
 

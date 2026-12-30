@@ -509,3 +509,18 @@ The stage is split into substages, each with its own commit and tag (§12).
 - [x] Add a visible language switch button to the first launch screen, before API-key entry. Apply changes immediately and persist them in `settings.toml`, using the same setting as the main settings screen.
 - [x] Detect the system locale on first launch. If the app includes a translation for it and it differs from the current screen language, offer to switch; the offer must not block key entry. Keep the existing fallback behavior (English) for unsupported locales.
 - [x] Update the RU/EN user guides, architecture, changelog, version metadata and plan/progress logs. Describe high refresh rate support without promising a specific rate when it depends on the windowing stack or display.
+
+## Version 1.8.3 — reader and API limits
+
+**Goal:** make reader navigation predictable and subscription refresh resilient to API limits.
+
+**Tasks:**
+
+- [x] From the last page, forward navigation returns to gallery details in the desktop and phone browser readers.
+- [x] Check live `/search` responses, document that the exact server quota is unknown, and show the client limit and request counter before the latest 429 in Account settings.
+- [x] Use the account API key for filtered subscription searches when available; pause between pages, wait after 429 and retry the interrupted page up to three times. Add a cancel action.
+- [x] Install Linux runtime dependencies for DEB/ZIP on Debian, Ubuntu and Arch-based systems; check package manager flows in containers.
+- [x] Update the RU/EN user and API guides, release notes, changelogs, READMEs, BUILD guides, AppStream and plan/progress logs.
+- [ ] The user will build and publish; verify release metadata and artifact contents before that step.
+
+**Live API results:** see [API_EN.md](API_EN.md#errors-and-limits); one run cannot establish the server quota.

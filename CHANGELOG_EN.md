@@ -6,6 +6,18 @@
 
 All notable project changes are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
+## [1.8.3] - 2026-12-30
+
+### Added
+
+- Account settings show the client request limit and the request count before the latest 429; API measurements are documented separately.
+
+### Changed
+
+- Turning forward from the last page returns to the gallery in the desktop reader and the browser reader on phones.
+- Following checks pause between pages, wait after a 429 and retry the interrupted page. Filtered subscription searches use the account API key when available.
+- The Linux installer installs runtime libraries for DEB and ZIP on Debian/Ubuntu and Arch Linux derivatives.
+
 ## [1.8.2] - 2026-12-30
 
 ### Added

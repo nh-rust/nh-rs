@@ -24,17 +24,38 @@ use crate::store::{self, FollowedEntry};
 use crate::ui::theme::current_palette;
 
 const SUBSCRIPTIONS_PER_PAGE: usize = 30;
+const REQUEST_INTERVAL: Duration = Duration::from_secs(2);
+const MAX_RETRIES: u32 = 3;
 
 /// Загружаем только метаданные списка. Не публикуем частичный результат.
 async fn scan(
     api: &ApiHandle,
     plan: &RequestPlan,
-    executor: &BackgroundExecutor,
+    key: Option<&secrecy::SecretString>,
+    pause: impl AsyncFn(Duration),
+    mut waiting: impl FnMut(u64),
 ) -> Result<BTreeSet<u64>, ApiError> {
     let mut ids = BTreeSet::new();
     let mut page = 1;
     loop {
-        let response = plan.request(api, page, 100).await?;
+        let mut retries = 0;
+        let response = loop {
+            let request = match (plan, key) {
+                (RequestPlan::Search { query, sort }, Some(key)) => {
+                    api.search_with_key(key, query, page, sort.as_deref())
+                }
+                _ => plan.request(api, page, 100),
+            };
+            match request.await {
+                Err(ApiError::RateLimited { retry_after }) if retries < MAX_RETRIES => {
+                    let seconds = retry_after.unwrap_or(15 << retries).max(1);
+                    waiting(seconds);
+                    pause(Duration::from_secs(seconds)).await;
+                    retries += 1;
+                }
+                result => break result?,
+            }
+        };
         let last = response
             .num_pages
             .or_else(|| {
@@ -49,7 +70,7 @@ async fn scan(
             return Ok(ids);
         }
         page += 1;
-        executor.timer(Duration::from_millis(550)).await;
+        pause(REQUEST_INTERVAL).await;
     }
 }
 
@@ -64,6 +85,7 @@ pub struct FollowedView {
     back: bool,
     check: Option<Task<()>>,
     api: Option<ApiHandle>,
+    account_key: Option<secrecy::SecretString>,
     status: Option<Rc<FollowStatus>>,
     rejected: bool,
 }
@@ -71,6 +93,7 @@ pub struct FollowedView {
 pub(crate) enum FollowStatus {
     Message(&'static str),
     Checking(usize, usize, String),
+    Waiting(usize, usize, String, u64),
     Checked {
         completed: usize,
         total: usize,
@@ -90,6 +113,10 @@ impl FollowStatus {
                     "Checking {index}/{total} · {name}"
                 )
             }
+            Self::Waiting(index, total, name, seconds) => tr_format!(
+                "Проверка {index}/{total} · {name} · повтор через {seconds} с",
+                "Checking {index}/{total} · {name} · retry in {seconds} s"
+            ),
             Self::Checked {
                 completed,
                 total,
@@ -122,9 +149,10 @@ impl FollowStatus {
 impl FollowedView {
     /// Создаёт экран и читает хранилище (локальный файл — быстро, синхронно;
     /// битый файл уже обработан [`crate::store`]).
-    pub fn new(api: ApiHandle) -> Self {
+    pub fn new(api: ApiHandle, account_key: Option<secrecy::SecretString>) -> Self {
         let mut view = Self::with_entries(store::load_followed());
         view.api = Some(api);
+        view.account_key = account_key;
         view
     }
 
@@ -137,6 +165,7 @@ impl FollowedView {
             back: false,
             check: None,
             api: None,
+            account_key: None,
             status: None,
             rejected: false,
         }
@@ -229,13 +258,14 @@ impl FollowedView {
             return;
         }
         let executor = cx.background_executor().clone();
+        let key = self.account_key.clone();
         self.check = Some(cx.spawn(async move |this, cx| {
             let mut errors = Vec::new();
             let mut completed = 0;
             let mut save_failed = false;
             for (index, (tag, filters)) in targets.into_iter().enumerate() {
                 if index > 0 {
-                    executor.timer(Duration::from_millis(550)).await;
+                    executor.timer(REQUEST_INTERVAL).await;
                 }
                 if this
                     .update(cx, |view, cx| {
@@ -251,7 +281,25 @@ impl FollowedView {
                     return;
                 }
                 let plan = RequestPlan::for_tag(&tag, &filters);
-                match scan(&api, &plan, &executor).await {
+                let result = scan(
+                    &api,
+                    &plan,
+                    key.as_ref(),
+                    async |delay| executor.timer(delay).await,
+                    |seconds| {
+                        let _ = this.update(cx, |view, cx| {
+                            view.status = Some(Rc::new(FollowStatus::Waiting(
+                                index + 1,
+                                total,
+                                tag.name.clone(),
+                                seconds,
+                            )));
+                            cx.notify();
+                        });
+                    },
+                )
+                .await;
+                match result {
                     Ok(ids) => {
                         let updated = this.update(cx, |view, cx| {
                             let Some(entry) = view.entries.iter_mut().find(|e| e.tag_id == tag.id)
@@ -278,13 +326,10 @@ impl FollowedView {
                     }
                     Err(err) => {
                         let unauthorized = matches!(err, ApiError::Unauthorized(_));
-                        let limited = matches!(err, ApiError::RateLimited { .. });
+
                         errors.push((tag.name, err));
                         if unauthorized {
                             let _ = this.update(cx, |view, _| view.rejected = true);
-                            break;
-                        }
-                        if limited {
                             break;
                         }
                     }
@@ -378,13 +423,16 @@ impl Render for FollowedView {
             .child(
                 Button::new("followed-refresh")
                     .label(tr_static(if self.check.is_some() {
-                        "Проверяю…"
+                        "Отменить проверку"
                     } else {
                         "Обновить"
                     }))
-                    .disabled(self.check.is_some() || self.entries.is_empty())
+                    .disabled(self.entries.is_empty())
                     .on_click(cx.listener(|this, _, _, cx| {
-                        if let Some(api) = this.api.clone() {
+                        if this.check.take().is_some() {
+                            this.status = Some(Rc::new(FollowStatus::Message("Проверка отменена")));
+                            cx.notify();
+                        } else if let Some(api) = this.api.clone() {
                             this.refresh(api, None, cx);
                         }
                     })),
@@ -768,6 +816,84 @@ mod tests {
             filters.pages.as_mut().unwrap().count = 3;
             let plan = super::RequestPlan::for_tag(&tag, &filters);
             assert!(plan.request(&api, 1, 100).await.unwrap().result.is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn scan_resumes_same_page_after_rate_limit() {
+        use crate::api::client::NhentaiClient;
+        use wiremock::{Mock, MockServer, ResponseTemplate, matchers::query_param};
+
+        let server = MockServer::start().await;
+        let api: crate::api::ApiHandle =
+            std::sync::Arc::new(NhentaiClient::with_base_url(&format!("{}/", server.uri())));
+        let plan = super::RequestPlan::Tagged {
+            tag_id: 42,
+            sort: None,
+        };
+        for page in 1..=2 {
+            if page == 2 {
+                Mock::given(query_param("page", "2"))
+                    .respond_with(ResponseTemplate::new(429).insert_header("retry-after", "6"))
+                    .up_to_n_times(1)
+                    .expect(1)
+                    .mount(&server)
+                    .await;
+            }
+            Mock::given(query_param("page", page.to_string()))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "result": [], "num_pages": 2, "per_page": 100
+                })))
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+        let mut waits = Vec::new();
+        super::scan(&api, &plan, None, tokio::time::sleep, |seconds| {
+            waits.push(seconds)
+        })
+        .await
+        .unwrap();
+        assert_eq!(waits, [6]);
+    }
+
+    #[tokio::test]
+    async fn filtered_scan_uses_account_key_only_when_available() {
+        use crate::api::client::NhentaiClient;
+        use wiremock::{
+            Mock, MockServer, ResponseTemplate,
+            matchers::{header, path, query_param},
+        };
+        let server = MockServer::start().await;
+        let api: crate::api::ApiHandle =
+            std::sync::Arc::new(NhentaiClient::with_base_url(&format!("{}/", server.uri())));
+        let plan = super::RequestPlan::Search {
+            query: "artist:test language:english".into(),
+            sort: Some("date".into()),
+        };
+        let response = ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "result": [], "num_pages": 1
+        }));
+        Mock::given(path("/search"))
+            .and(header("authorization", "Key test-key"))
+            .and(query_param("query", "artist:test language:english"))
+            .and(query_param("sort", "date"))
+            .and(query_param("page", "1"))
+            .respond_with(response.clone())
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(path("/search"))
+            .and(|req: &wiremock::Request| !req.headers.contains_key("authorization"))
+            .respond_with(response)
+            .expect(1)
+            .mount(&server)
+            .await;
+        let key = secrecy::SecretString::from("test-key".to_owned());
+        for key in [Some(&key), None] {
+            super::scan(&api, &plan, key, tokio::time::sleep, |_| {})
+                .await
+                .unwrap();
         }
     }
 

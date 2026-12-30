@@ -2,8 +2,8 @@
 
 [Русская версия](PROGRESS.md)
 
-**Current source version:** 1.8.2 (release prepared; builds pending)
-**Updated:** 2026-12-29
+**Current source version:** 1.8.3 (release prepared; the user will build and publish)
+**Updated:** 2026-12-30
 
 | Stage | Name                                     | Status | Tag                               | Date       |
 | ----- | ---------------------------------------- | ------ | --------------------------------- | ---------- |
@@ -31,8 +31,17 @@
 | 1.8.0 | Gallery links and system tray            | ✅      | `v1.8.0`                          | 2026-12-29 |
 | 1.8.1 | Security review and optimization         | ✅      | `v1.8.1`                          | 2026-12-30 |
 | 1.8.2 | High refresh rates and first launch      | ✅      | `v1.8.2`                          | 2026-12-30 |
+| 1.8.3 | Reader and API limits                    | 🟡      | —                                 | —          |
 
 Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
+
+### Version 1.8.3 — reader and API limits
+
+- Turning forward from the last page returns to gallery details in the desktop and browser readers.
+- Following waits after a 429, retries the interrupted page up to three times, and uses the account key for filtered searches when available. A check can be cancelled.
+- Account settings show the client limit of 120 requests per 60 seconds and the request counter before the latest 429. API measurements are documented in the API guide.
+- The Linux installer installs runtime libraries for DEB and ZIP on Debian/Ubuntu and Arch Linux derivatives.
+- Documentation now records anonymous and authenticated search measurements, retry behavior, and Linux runtime dependencies. RU/EN release notes are ready. The user will build, tag and push the release.
 
 ### Version 1.8.2 — high refresh rates and first launch
 

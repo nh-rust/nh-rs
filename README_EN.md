@@ -10,7 +10,7 @@
 ![GPUI](https://img.shields.io/badge/GUI-GPUI-5B8DEF?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-lightgrey?style=for-the-badge)
 ![API](https://img.shields.io/badge/API-nhentai%20v2-ED2553?style=for-the-badge)
-![Version](https://img.shields.io/badge/Version-v1.8.2-green?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-v1.8.3-green?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 ![Audience](https://img.shields.io/badge/Service%20content-18%2B-critical?style=for-the-badge)
 
@@ -68,7 +68,7 @@ Both scripts ask which edition to install before asking for a format. Press Ente
 
 ## 🚀 Project status
 
-**Current source version 1.8.2** · Release date December 30, 2026. Release builds are prepared; installers will download them after publication on [GitHub Releases](https://github.com/nh-rust/nh-rs/releases/latest). [Release notes](docs/RELEASE-1.8.2_EN.md) · [Changelog](CHANGELOG_EN.md#182---2026-12-30) · [Plan](docs/PLAN_EN.md) · [1.8.1 review](docs/AUDIT-1.8.1.md#финальная-проверка-linux) (Russian)
+**Current source version 1.8.3** · Release preparation is complete; builds and publication are pending. [Release notes](docs/RELEASE-1.8.3_EN.md) · [Changelog](CHANGELOG_EN.md#183---2026-12-30) · [Plan](docs/PLAN_EN.md) · [1.8.1 review](docs/AUDIT-1.8.1.md#финальная-проверка-linux) (Russian)
 
 See the [reading guide](docs/USER_GUIDE_EN.md#-reading) for image size limits.
 

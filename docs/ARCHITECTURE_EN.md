@@ -2,7 +2,7 @@
 
 [Русская версия](ARCHITECTURE.md)
 
-> Architecture of nh-rs 1.8.2. See [PLAN_EN.md](PLAN_EN.md) for the development plan and history. This English translation is AI-assisted and may contain errors.
+> Architecture of nh-rs 1.8.3. See [PLAN_EN.md](PLAN_EN.md) for the development plan and history. This English translation is AI-assisted and may contain errors.
 
 ## Current state
 
