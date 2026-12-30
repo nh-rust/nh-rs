@@ -25,6 +25,12 @@
     <content_attribute id="sex-themes">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="1.8.3" type="stable" date="2026-12-30">
+      <description>
+        <p>Return to gallery details from the last reader page. Following retries rate-limited pages and uses the account API key for filtered searches when available. Account settings show the client request limit.</p>
+        <p xml:lang="ru">Возврат к сведениям о работе с последней страницы ридера. Подписки повторяют запросы после ограничения частоты и используют API-ключ аккаунта для поиска с фильтрами. В настройках аккаунта показан внутренний лимит клиента.</p>
+      </description>
+    </release>
     <release version="1.8.2" type="stable" date="2026-12-30">
       <description>
         <p>High refresh rate rendering and a redesigned first launch screen with a logo, an immediate language switch and a system language suggestion.</p>

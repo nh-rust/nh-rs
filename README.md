@@ -10,7 +10,7 @@
 ![GPUI](https://img.shields.io/badge/GUI-GPUI-5B8DEF?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-lightgrey?style=for-the-badge)
 ![API](https://img.shields.io/badge/API-nhentai%20v2-ED2553?style=for-the-badge)
-![Version](https://img.shields.io/badge/Version-v1.8.2-green?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-v1.8.3-green?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 ![Audience](https://img.shields.io/badge/Service%20content-18%2B-critical?style=for-the-badge)
 
@@ -67,7 +67,7 @@
 
 ## 🚀 Статус проекта
 
-**Версия исходников 1.8.2** · Дата выпуска 30 декабря 2026 года. Сборки подготовлены к выпуску; установщики загрузят их после публикации в [релизах GitHub](https://github.com/nh-rust/nh-rs/releases/latest). [Заметки к выпуску](docs/RELEASE-1.8.2.md) · [Журнал изменений](CHANGELOG.md#182---2026-12-30) · [План](docs/PLAN.md) · [Проверки 1.8.1](docs/AUDIT-1.8.1.md#финальная-проверка-linux)
+**Версия исходников 1.8.3** · Релиз подготовлен; сборки и публикация ожидаются. [Заметки к выпуску](docs/RELEASE-1.8.3.md) · [Журнал изменений](CHANGELOG.md#183---2026-12-30) · [План](docs/PLAN.md) · [Проверки 1.8.1](docs/AUDIT-1.8.1.md#финальная-проверка-linux)
 
 Лимиты размеров изображений описаны в [руководстве по чтению](docs/USER_GUIDE.md#-чтение).
 

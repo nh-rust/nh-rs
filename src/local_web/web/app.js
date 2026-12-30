@@ -617,7 +617,7 @@ async function reader(id, initialPage, signal, readingFocus) {
   function renderMode(align = true) {
     content.classList.toggle('single', single);
     readingBody.style.removeProperty('padding-bottom');
-    edgeHint.hidden = !single || count < 2;
+    edgeHint.hidden = !single;
     if (!single) {
       pages.replaceChildren();
       for (let page = 1; page <= count; page += 1) {
@@ -630,7 +630,10 @@ async function reader(id, initialPage, signal, readingFocus) {
   function turn(side) {
     const step = preferences.rtl ? -side : side;
     const destination = current + step;
-    if (destination >= 1 && destination <= count) show(destination);
+    if (destination > count) {
+      flush();
+      location.replace(`#gallery/${id}`);
+    } else if (destination >= 1) show(destination);
   }
 
   mode.addEventListener('change', () => {

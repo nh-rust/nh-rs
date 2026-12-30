@@ -72,6 +72,10 @@ pub(crate) use tr_format;
 
 fn english(text: &str) -> Option<&'static str> {
     Some(match text {
+        "К карточке манги" => "Back to gallery",
+        "Лимиты API" => "API limits",
+        "Отменить проверку" => "Cancel check",
+        "Проверка отменена" => "Check cancelled",
         "подробности скрыты" => "details hidden",
         "Настройки" => "Settings",
         "Каталог" => "Catalog",

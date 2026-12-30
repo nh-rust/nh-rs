@@ -60,6 +60,11 @@ pub(crate) type AccountFuture<T> =
 /// Реализации: [`client::NhentaiClient`] (реальный сервис, этап 4) и
 /// [`mock::MockMangaApi`] (тестовые данные). UI зависит только от трейта.
 pub trait MangaApi: Send + Sync {
+    /// Число запросов за 60 секунд до последнего серверного 429 включительно.
+    fn requests_at_last_429(&self) -> Option<usize> {
+        None
+    }
+
     /// Возвращает страницу избранного аккаунта.
     fn favorites(&self, key: &SecretString, page: u32) -> GalleryListFuture;
 
@@ -104,6 +109,17 @@ pub trait MangaApi: Send + Sync {
     /// `language:...`, `-tag` для исключения. `sort` — параметр запроса
     /// (словарь сервиса, например `popular`, `date`; `None` — не передаётся).
     fn search(&self, query: &str, page: u32, sort: Option<&str>) -> GalleryListFuture;
+
+    /// Поиск с ключом для проверки подписок. Мок использует те же данные.
+    fn search_with_key(
+        &self,
+        _key: &SecretString,
+        query: &str,
+        page: u32,
+        sort: Option<&str>,
+    ) -> GalleryListFuture {
+        self.search(query, page, sort)
+    }
 
     /// Детали галереи: `GET /galleries/{id}` (включает `pages`).
     fn gallery(&self, id: u64) -> GalleryFuture;

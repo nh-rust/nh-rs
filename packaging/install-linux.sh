@@ -28,6 +28,32 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 command -v curl >/dev/null || { echo "Требуется curl" >&2; exit 1; }
 command -v python3 >/dev/null || { echo "Требуется python3" >&2; exit 1; }
 
+install_runtime_dependencies() {
+  local distro=${ID:-}
+  if [[ -r /etc/os-release ]]; then
+    # shellcheck disable=SC1091
+    . /etc/os-release
+    distro=${ID:-$distro}
+  fi
+  case "$distro" in
+    debian|ubuntu)
+      sudo apt update
+      sudo apt install -y \
+        libxcb1 libxkbcommon0 libxkbcommon-x11-0 libdbus-1-3 libglib2.0-0 \
+        libvulkan1 libfontconfig1 libwayland-client0 "$@"
+      ;;
+    arch|manjaro|endeavouros)
+      sudo pacman -S --needed --noconfirm \
+        libxcb libxkbcommon libxkbcommon-x11 dbus glib2 vulkan-icd-loader \
+        fontconfig wayland "$@"
+      ;;
+    *)
+      echo "Не удалось автоматически установить runtime-библиотеки для '$distro'. Установите их через менеджер пакетов вашей системы." >&2
+      return 1
+      ;;
+  esac
+}
+
 install_shortcut() {
   local executable=$1 format=$2 assets data_home shortcut
   assets=$(dirname -- "${BASH_SOURCE[0]}")/../assets
@@ -92,7 +118,8 @@ curl -fL --retry 3 "$ASSET" -o "$FILE"
 case "$FORMAT" in
   deb)
     command -v dpkg >/dev/null || { echo "Для установки DEB требуется dpkg" >&2; exit 1; }
-    sudo apt install "$FILE"
+    [[ -f /etc/debian_version ]] || { echo "Формат DEB поддерживается только на Debian/Ubuntu" >&2; exit 1; }
+    install_runtime_dependencies "$FILE"
     ;;
   appimage)
     DEST="${HOME}/.local/bin/nh-rs.AppImage"
@@ -101,6 +128,7 @@ case "$FORMAT" in
     install_shortcut "$DEST" appimage
     ;;
   zip)
+    install_runtime_dependencies
     DEST="${HOME}/.local/opt/nh-rs"
     mkdir -p "$DEST"
     python3 - "$FILE" "$DEST" "$VARIANT" <<'PY'
