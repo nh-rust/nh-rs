@@ -6,13 +6,6 @@
 
 All notable project changes are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
-## Unreleased
-
-### Changed
-
-- The `minimum` and `local-web` builds share a Cargo cache on Linux and Windows. Native DEB packaging also uses `target/`, and Docker preserves source modification times.
-- Flatpak keeps its cache between runs and skips compilation when the inputs and SDK match.
-
 ## [1.8.3] - 2026-12-30
 
 ### Added
