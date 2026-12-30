@@ -21,14 +21,15 @@ case ${1:-docker} in
     docker build --platform linux/amd64 -t "$image" packaging/debian
     cache="$PWD/target/deb-docker"
     mkdir -p "$cache/cargo" "$cache/target" "$work/target"
-    cp -R Cargo.toml Cargo.lock build.rs CHANGELOG.md CHANGELOG_EN.md LICENSE README.md src assets "$work/"
+    # Cargo checks source modification times against the persistent /build/target.
+    cp -pR Cargo.toml Cargo.lock build.rs CHANGELOG.md CHANGELOG_EN.md LICENSE README.md src assets "$work/"
     docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
       --mount "type=bind,src=$work,dst=/build" \
       --mount "type=bind,src=$cache/target,dst=/build/target" \
       --mount "type=bind,src=$cache/cargo,dst=/cache" \
       "$image" /build/out "$variant"
     ;;
-  native) bash packaging/debian/build.sh "$work/out" "$variant" ;;
+  native) CARGO_TARGET_DIR="$PWD/target" bash packaging/debian/build.sh "$work/out" "$variant" ;;
   *) echo 'Использование: bash packaging/build-deb.sh [docker|native] [minimum|local-web]' >&2; exit 2 ;;
 esac
 mv -v "$work/out"/"$name"_*_amd64.deb dist/
