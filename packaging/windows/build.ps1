@@ -6,7 +6,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 function Build-Variant($Variant, $Version) {
-    $Target = ".\target\dist-$Variant"
+    $Target = ".\target"
     $Features = @('--no-default-features')
     $Name = 'nh-rs'
     if ($Variant -eq 'local-web') {
@@ -36,7 +36,7 @@ function Build-Variant($Variant, $Version) {
             if ($null -eq $MakeNSISCommand) { throw 'NSIS makensis.exe was not found. Install NSIS 3 first.' }
             $MakeNSIS = $MakeNSISCommand.Source
         }
-        & $MakeNSIS "/DAPP_VERSION=$Version" "/DARTIFACT_NAME=$Name" "/DBUILD_VARIANT=$Variant" .\packaging\windows\nh-rs.nsis
+        & $MakeNSIS "/DAPP_VERSION=$Version" "/DARTIFACT_NAME=$Name" .\packaging\windows\nh-rs.nsis
         if ($LASTEXITCODE -ne 0) { throw 'NSIS build failed' }
     }
     if ($Msi) {

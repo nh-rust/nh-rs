@@ -70,8 +70,13 @@ appimage() (
 
 build_flatpak() (
   set -euo pipefail
-  work=$(mktemp -d "$PWD/target/flatpak.XXXXXX")
-  trap 'rm -rf -- "$work"' EXIT
+  # Flatpak keys its cache by manifest path and always rebuilds directory sources.
+  local cache="$PWD/target/flatpak-$variant"
+  mkdir -p "$cache"
+  exec 9>"$cache/lock"
+  flock 9
+  work=$(mktemp -d "$cache/work.XXXXXX")
+  trap 'rm -rf -- "$work"; rm -f -- "$cache/source.tar"' EXIT
   mkdir -p "$work/source/.cargo"
   cp -R Cargo.toml Cargo.lock build.rs CHANGELOG.md CHANGELOG_EN.md LICENSE README.md src assets "$work/source/"
   cp packaging/nh-rs.flatpak.json "$work/nh-rs.json"
@@ -84,15 +89,19 @@ build_flatpak() (
   cd "$work/source"
   cargo vendor --locked vendor > .cargo/config.toml
   cd "$work"
-  flatpak-builder --user --repo=repo build nh-rs.json
+  tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf "$cache/source.tar" source
+  checksum=$(sha256sum "$cache/source.tar" | cut -d ' ' -f 1)
+  sed "s|\"type\": \"dir\", \"path\": \"source\"|\"type\": \"archive\", \"path\": \"source.tar\", \"sha256\": \"$checksum\"|" \
+    nh-rs.json > "$cache/nh-rs.json"
+  flatpak-builder --user --state-dir="$cache/state" --rebuild-on-sdk-change \
+    --override-source-date-epoch=0 --repo=repo build "$cache/nh-rs.json"
   flatpak build-bundle repo "$DIST/$name-${VERSION}-x86_64.flatpak" \
     io.github.skadi_project.nh_rs "$branch"
 )
 
 build_variant() {
   local variant=$1 name=nh-rs format
-  local target="$PWD/target/dist-$variant"
-  local binary="$target/release/nh-rs"
+  local binary="$PWD/target/release/nh-rs"
   local features=(--no-default-features)
   if [[ $variant == local-web ]]; then
     name=nh-rs-local-web
@@ -101,7 +110,7 @@ build_variant() {
   for format in "${formats[@]}"; do
     case "$format" in
       bin|zip|appimage)
-        cargo build --release --locked --target-dir "$target" "${features[@]}"
+        cargo build --release --locked --target-dir target "${features[@]}"
         install -m755 "$binary" "$DIST/$name-${VERSION}-linux-x86_64.bin"
         break ;;
     esac

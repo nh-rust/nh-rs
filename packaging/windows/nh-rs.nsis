@@ -30,7 +30,7 @@ SetCompressor /SOLID lzma
 
 Section "nh-rs"
   SetOutPath "$INSTDIR"
-  File "..\..\target\dist-${BUILD_VARIANT}\release\nh-rs.exe"
+  File /oname=nh-rs.exe "..\..\dist\${ARTIFACT_NAME}-${APP_VERSION}-windows-x64.exe"
   File /nonfatal "..\..\LICENSE"
   File /nonfatal "..\..\README.md"
   File /nonfatal "..\..\README_EN.md"

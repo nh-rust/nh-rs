@@ -524,3 +524,9 @@ The stage is split into substages, each with its own commit and tag (§12).
 - [ ] The user will build and publish; verify release metadata and artifact contents before that step.
 
 **Live API results:** see [API_EN.md](API_EN.md#errors-and-limits); one run cannot establish the server quota.
+
+## Faster repeated builds
+
+**Stage 1 of 1 — approved.** Reuse compatible Cargo artifacts across editions and package formats. Preserve Docker and Flatpak caches.
+
+**Verification.** Build both editions, repeat the first and check Cargo's `Fresh` status. Check ZIP contents and repeat Flatpak packaging with unchanged and modified sources. Run tests, Clippy and a development build.

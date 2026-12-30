@@ -46,6 +46,14 @@ bash packaging/build-linux.sh --local-web zip appimage
 
 Files are written to `dist/`. Running `cargo build` directly still builds without `local-web` by default. Flatpak uses the `stable` branch for the standard edition and `local-web` for the web edition. The two DEB variants replace one another.
 
+### Repeated builds
+
+Both editions use the same Cargo directory, `target/`, on each OS. When switching editions, Cargo reuses compatible dependencies and compiles components that need different features. The last build occupies `target/release/`. Finished files for both editions have distinct names in `dist/`.
+
+For example, run `bash packaging/build-linux.sh --minimum bin` followed by `bash packaging/build-linux.sh --minimum zip`. If the sources and build settings match, Cargo reuses the executable and the script creates a new ZIP. The same applies to EXE, ZIP, NSIS and MSI on Windows. Native DEB packaging shares the local Linux Cargo directory.
+
+Each target OS requires its own executable. Debian in Docker keeps its cache in `target/deb-docker/`. Flatpak uses separate SDK caches in `target/flatpak-minimum/` and `target/flatpak-local-web/`. The builder skips compilation when the sources, dependencies, manifest and SDK match. Source changes trigger a module rebuild. Flatpak packaging also requires `flock` (util-linux), GNU tar and `sha256sum` (coreutils).
+
 ## Sources and general requirements
 
 1. Install Git or unpack the source archive. If the project already exists, open a terminal in the directory containing `Cargo.toml` and skip cloning.
