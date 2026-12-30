@@ -527,6 +527,6 @@ The stage is split into substages, each with its own commit and tag (§12).
 
 ## Faster repeated builds
 
-**Stage 1 of 1 — under review.** Reuse compatible Cargo artifacts across editions and package formats. Preserve Docker and Flatpak caches.
+**Stage 1 of 1 — approved.** Reuse compatible Cargo artifacts across editions and package formats. Preserve Docker and Flatpak caches.
 
 **Verification.** Build both editions, repeat the first and check Cargo's `Fresh` status. Check ZIP contents and repeat Flatpak packaging with unchanged and modified sources. Run tests, Clippy and a development build.
