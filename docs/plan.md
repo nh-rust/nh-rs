@@ -153,16 +153,30 @@ APP_ID); частичный `cfg` в `updates/portable.rs` может не по�
 конфига/кэша.
 
 **Задачи:**
-- [ ] `Cargo.toml`: `reqwest` с фичью `system-proxy` в macOS-секцию
+- [x] `Cargo.toml`: `reqwest` с фичью `system-proxy` в macOS-секцию
       (подтверждено по исходникам: `hyper-util/client-proxy-system` →
-      `system-configuration` на macOS).
-- [ ] `src/ui/settings.rs`: раздел «Прокси» — не-Linux ветка уже есть
+      `system-configuration` на macOS). *(Добавлено; `cargo tree
+      --target aarch64-apple-darwin` подтверждает: `reqwest feature
+      "system-proxy"` → `system-configuration v0.8.0`; на Linux фича
+      не активируется. `Cargo.lock` не изменился — пакет уже в графе
+      через Windows-секцию.)*
+- [x] `src/ui/settings.rs`: раздел «Прокси» — не-Linux ветка уже есть
       (как для Windows); проверить, что на macOS показывается корректный
-      текст (системный прокси), без GSettings-ветки.
-- [ ] `src/network/gsettings.rs` — только Linux (проверить гейт).
-- [ ] Пути `directories` 6.0.0 на macOS (`~/Library/Application Support`,
+      текст (системный прокси), без GSettings-ветки. *(UI прокси живёт
+      в `src/ui/connection.rs` (встроен в настройки): ветка `System`
+      показывала GSettings-формулировку на всех не-Windows — добавлена
+      отдельная macOS-ветка («системные настройки прокси macOS. PAC и
+      автообнаружение не поддерживаются») + EN-перевод в i18n.)*
+- [x] `src/network/gsettings.rs` — только Linux (проверить гейт).
+      *(Гейт на месте: `#[cfg(target_os = "linux")] mod gsettings;`
+      и `#[cfg(target_os = "linux")]` у вызова `gsettings::proxies()`
+      в `Route::new`; правок не потребовалось.)*
+- [x] Пути `directories` 6.0.0 на macOS (`~/Library/Application Support`,
       `~/Library/Caches`) — зафиксировать в комментариях/доках M5;
       тестом не покрывается (нет Mac), проверить по документации крейта.
+      *(Проверено по исходникам крейта: `directories-6.0.0` документиров
+      macOS-пути — config/data → `$HOME/Library/Application Support`,
+      cache → `$HOME/Library/Caches`; фиксация в доках — задача M5.)*
 
 **Файлы:** `Cargo.toml`, `src/ui/settings.rs`, `src/network/*`, `Cargo.lock`.
 **Проверка:** CI darwin; `cargo test` (Linux); код-ревью прокси-пути.
@@ -257,3 +271,6 @@ APP_ID); частичный `cfg` в `updates/portable.rs` может не по�
 | 2026-12-31 | M1: unused-import `fs::` в `portable.rs:3` под macOS — раздельный `use`; это был «+1 unused-import» из спика M0 (место было TBD) | CI run `52980952241`: после гейтов остался только этот warning; darwin-чек теперь чистый (0 warnings) |
 | 2026-12-31 | M1 закрыт: итоговый прогон `52982495033` (попытка 3) — darwin aarch64+x86_64 зелёные, 0 warning/error по коду; попытки 1–2 отвалились по нехватке capacity arm64-раннеров (инфраструктура, не код) | Критерий M1 «CI darwin зелёный» выполнен для `3847edd`; Linux: fmt/clippy/test 201/201/build зелёные |
 | 2026-12-31 | M2: Keychain-путь обеспечивается существующим `KeyringStore` (keyring `apple-native` добавлен в M1); исправлен текст ошибки хранилища в `StorageChoiceView` — не-Linux ветка показывала Windows-формулировку, добавлена macOS-формулировка с EN-переводом; документация/комментарии дополнены Keychain (secrets, settings, SECURITY RU/EN) | Ревью кода: маскированный ввод, проверка `GET /user`, «Сменить ключ»/«Выйти» уже кроссплатформенны; единственный реальный дефект — платформенно-неверный текст |
+| 2026-12-31 | M3: `reqwest` `system-proxy` добавлен в macOS-секцию (системный прокси macOS через `hyper-util/client-proxy-system` → `system-configuration`, читает HTTP/HTTPS-прокси из SCDynamicStore); `Route::System` на macOS получает его автоматически (`auto_sys_proxy` по умолчанию), правки `network.rs` не потребовались | `cargo tree --target aarch64-apple-darwin` подтверждает фичу; на Linux граф не меняется; `Cargo.lock` без изменений (пакеты уже в графе через Windows-секцию) |
+| 2026-12-31 | M3: в `connection.rs` (UI прокси, встроен в настройки) ветка `System` на macOS показывала GSettings-формулировку — добавлена отдельная macOS-ветка + EN-перевод; GSettings-модуль уже был gated `#[cfg(target_os = "linux")]` | Риск плана «расхождение UI-текстов «системный прокси» между ОС» реализовался только для macOS-текста; PAC/автообнаружение на macOS не поддерживаются (по исходникам `mac.rs`) |
+| 2026-12-31 | M3: пути `directories` 6.0.0 на macOS проверены по исходникам крейта (config/data → `~/Library/Application Support`, cache → `~/Library/Caches`); фиксация в комментариях/доках отнесена к M5 по плану | Тестом не покрывается (нет Mac); поведение крейта документировано и детерминировано |

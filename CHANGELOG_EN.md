@@ -16,6 +16,8 @@ All notable project changes are documented here. The format is based on [Keep a 
 - macOS: the API key is entered on the first-launch screen and stored in the
   system store (Keychain); when the store is unavailable, **Retry** and
   **Don't save** are offered.
+- macOS: the **System proxy** mode uses the system proxy settings
+  (HTTP/HTTPS); PAC and automatic discovery are not supported.
 
 ### Changed
 

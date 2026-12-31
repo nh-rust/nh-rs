@@ -324,7 +324,9 @@ impl Render for ConnectionView {
         if self.mode == ProxyMode::System {
             #[cfg(windows)]
             let hint = "Используются переменные HTTP_PROXY, HTTPS_PROXY, ALL_PROXY, NO_PROXY и ручные настройки прокси Windows. PAC и автообнаружение не поддерживаются.";
-            #[cfg(not(windows))]
+            #[cfg(target_os = "macos")]
+            let hint = "Используются переменные прокси окружения или системные настройки прокси macOS. PAC и автообнаружение не поддерживаются.";
+            #[cfg(not(any(windows, target_os = "macos")))]
             let hint = "Используются переменные прокси окружения или ручной прокси из GSettings. Нажмите «Применить», чтобы перечитать настройки системы.";
             panel = panel.child(
                 div()

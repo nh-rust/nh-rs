@@ -254,6 +254,9 @@ fn english(text: &str) -> Option<&'static str> {
         "Используются переменные прокси окружения или ручной прокси из GSettings. Нажмите «Применить», чтобы перечитать настройки системы." => {
             "Uses proxy environment variables or the manual proxy from GSettings. Select Apply to reload system settings."
         }
+        "Используются переменные прокси окружения или системные настройки прокси macOS. PAC и автообнаружение не поддерживаются." => {
+            "Uses proxy environment variables or macOS system proxy settings. PAC and automatic discovery are not supported."
+        }
         "Имена сайтов разрешает SOCKS5-прокси." => {
             "The SOCKS5 proxy resolves destination hostnames."
         }
