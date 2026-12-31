@@ -1,6 +1,10 @@
 //! Обновление упакованных portable-сборок через GitHub Releases.
 
-use std::fs::{self, File, OpenOptions};
+// macOS-бета (M1): `fs::` используется только в portable-ветках Linux/
+// Windows (marked_portable и т.п.) — под macOS импорт раздельный.
+#[cfg(not(target_os = "macos"))]
+use std::fs;
+use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
