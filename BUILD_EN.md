@@ -4,21 +4,22 @@
 
 > English translation of [BUILD.md](BUILD.md). This document is AI-assisted and may contain errors.
 
-Instructions for **nh-rs**, x86-64. Example filenames use the source version 1.8.3. Scripts read the version from `Cargo.toml`. Build on [Linux](#linux) or [Windows 10/11 x64](#windows). For personal use, see [Building for a specific CPU](#building-for-a-specific-cpu).
+Instructions for **nh-rs**, x86-64 (macOS — universal: arm64 + x86_64). Example filenames use the source version 1.9.0. Scripts read the version from `Cargo.toml`. Build on [Linux](#linux), [Windows 10/11 x64](#windows) or macOS (natively or in CI). For personal use, see [Building for a specific CPU](#building-for-a-specific-cpu).
 
 | Platform | Format | Additional requirements | Result |
 | --- | --- | --- | --- |
-| Linux | [Executable](#linux) | — | `dist/nh-rs-1.8.3-linux-x86_64.bin` |
-| Linux | [Portable ZIP](#linux-zip) | Bash, Python 3 | `dist/nh-rs-1.8.3-linux-x86_64.zip` |
-| Linux | [DEB](#deb) | Docker on Arch or native Debian/Ubuntu | `dist/nh-rs_1.8.3-1_amd64.deb` |
-| Linux | [AppImage](#appimage) | curl, desktop-file-utils, file, binutils | `dist/nh-rs-1.8.3-x86_64.AppImage` |
-| Linux | [Flatpak](#flatpak) | Flatpak, flatpak-builder, Freedesktop SDK and Rust | `dist/nh-rs-1.8.3-x86_64.flatpak` |
-| Windows | [EXE](#windows) | — | `dist\nh-rs-1.8.3-windows-x64.exe` |
-| Windows | [Portable ZIP](#windows-zip) | PowerShell, `Compress-Archive` | `dist\nh-rs-1.8.3-windows-x64.zip` |
-| Windows | [NSIS installer](#nsis) | NSIS 3 | `dist\nh-rs-1.8.3-setup-x64.exe` |
-| Windows | [MSI](#msi) | .NET SDK, WiX Toolset | `dist\nh-rs-1.8.3-x64.msi` |
+| Linux | [Executable](#linux) | — | `dist/nh-rs-1.9.0-linux-x86_64.bin` |
+| Linux | [Portable ZIP](#linux-zip) | Bash, Python 3 | `dist/nh-rs-1.9.0-linux-x86_64.zip` |
+| Linux | [DEB](#deb) | Docker on Arch or native Debian/Ubuntu | `dist/nh-rs_1.9.0-1_amd64.deb` |
+| Linux | [AppImage](#appimage) | curl, desktop-file-utils, file, binutils | `dist/nh-rs-1.9.0-x86_64.AppImage` |
+| Linux | [Flatpak](#flatpak) | Flatpak, flatpak-builder, Freedesktop SDK and Rust | `dist/nh-rs-1.9.0-x86_64.flatpak` |
+| Windows | [EXE](#windows) | — | `dist\nh-rs-1.9.0-windows-x64.exe` |
+| Windows | [Portable ZIP](#windows-zip) | PowerShell, `Compress-Archive` | `dist\nh-rs-1.9.0-windows-x64.zip` |
+| Windows | [NSIS installer](#nsis) | NSIS 3 | `dist\nh-rs-1.9.0-setup-x64.exe` |
+| Windows | [MSI](#msi) | .NET SDK, WiX Toolset | `dist\nh-rs-1.9.0-x64.msi` |
+| macOS | [Universal `.dmg`](#macos) | macOS (Xcode CLT) or CI (the **macOS** workflow) | `dist/nh-rs-1.9.0-macos-universal.dmg` |
 
-The table lists standard-edition artifacts. The web-server edition uses the `nh-rs-local-web` prefix, for example `nh-rs-local-web-1.8.3-x86_64.AppImage` or `nh-rs-local-web_1.8.3-1_amd64.deb`. Packaged executables keep their `nh-rs` / `nh-rs.exe` names.
+The table lists standard-edition artifacts. The web-server edition uses the `nh-rs-local-web` prefix, for example `nh-rs-local-web-1.9.0-x86_64.AppImage` or `nh-rs-local-web_1.9.0-1_amd64.deb`. Packaged executables keep their `nh-rs` / `nh-rs.exe` names.
 
 ## Where builds are written
 
@@ -120,7 +121,7 @@ VERSION=$(grep -m1 '^version =' Cargo.toml | cut -d '"' -f 2)
 ldd "dist/nh-rs-${VERSION}-linux-x86_64.bin"
 ```
 
-**Run:** `./dist/nh-rs-1.8.3-linux-x86_64.bin`. `ldd` must not report `not found`. The window needs X11 or Wayland and a working Vulkan graphics driver; the loader alone is not enough. System key storage needs a D-Bus session bus and Secret Service such as GNOME Keyring or KWallet. Folder selection needs `xdg-desktop-portal` with a suitable backend. HTTP uses rustls and does not require OpenSSL headers.
+**Run:** `./dist/nh-rs-1.9.0-linux-x86_64.bin`. `ldd` must not report `not found`. The window needs X11 or Wayland and a working Vulkan graphics driver; the loader alone is not enough. System key storage needs a D-Bus session bus and Secret Service such as GNOME Keyring or KWallet. Folder selection needs `xdg-desktop-portal` with a suitable backend. HTTP uses rustls and does not require OpenSSL headers.
 
 ### `.desktop` shortcut
 
@@ -282,7 +283,7 @@ rustc -Vv
 
 `build.bat` uses `vswhere.exe`, calls `VsDevCmd.bat -arch=amd64 -host_arch=amd64`, checks `link.exe` and passes all arguments to `build.ps1`. If it reports that `link.exe` is missing, add the C++ workload, MSVC v143 and the Windows SDK in Visual Studio Installer.
 
-**Run:** `& .\dist\nh-rs-1.8.3-windows-x64.exe`. This is a GUI application and opens without a console from Explorer. The icon from [nh-rs.ico](assets/nh-rs.ico) is embedded in the EXE. If GPUI cannot find `fxc.exe`, locate it and set:
+**Run:** `& .\dist\nh-rs-1.9.0-windows-x64.exe`. This is a GUI application and opens without a console from Explorer. The icon from [nh-rs.ico](assets/nh-rs.ico) is embedded in the EXE. If GPUI cannot find `fxc.exe`, locate it and set:
 
 ```powershell
 $Fxc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\fxc.exe" |
@@ -291,7 +292,7 @@ if (-not $Fxc) { throw 'Install the Windows SDK with fxc.exe' }
 $env:GPUI_FXC_PATH = $Fxc.FullName
 ```
 
-Another PC may need the [Microsoft Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe). From a developer terminal, inspect dependencies with `dumpbin /dependents .\dist\nh-rs-1.8.3-windows-x64.exe`. The key uses the built-in Windows Credential Manager.
+Another PC may need the [Microsoft Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe). From a developer terminal, inspect dependencies with `dumpbin /dependents .\dist\nh-rs-1.9.0-windows-x64.exe`. The key uses the built-in Windows Credential Manager.
 
 ### Windows ZIP
 
@@ -333,7 +334,7 @@ Close the application and open the MSI. In the Russian-language wizard, accept t
 If the installer window disappears, run MSI with a log:
 
 ```powershell
-$Msi = (Resolve-Path '.\dist\nh-rs-1.8.3-x64.msi').Path
+$Msi = (Resolve-Path '.\dist\nh-rs-1.9.0-x64.msi').Path
 $Log = Join-Path $env:TEMP 'nh-rs-install.log'
 $ArgsMsi = '/i "{0}" /L*v "{1}" /norestart' -f $Msi, $Log
 $Install = Start-Process msiexec.exe -ArgumentList $ArgsMsi -Wait -PassThru
@@ -343,9 +344,47 @@ $Log
 
 Code `0` means success, `3010` means success with reboot required and `1602` means cancellation. For `1603`, find the first `Return value 3` in the log and inspect the message immediately before it.
 
+## macOS
+
+Beta support (core scope): a universal `.app` in a `.dmg`, macOS 12
+Monterey minimum. The build is core-only — `--no-default-features` (without
+`local-web`).
+
+**Building.** Native only: on macOS with Xcode Command Line Tools, or in CI.
+Cross builds from Linux/Windows are impractical — `ring` and `cc` need the
+macOS SDK (M0 spike result, see [docs/plan.md](docs/plan.md)).
+
+```bash
+bash packaging/build-macos.sh   # result: dist/nh-rs-1.9.0-macos-universal.dmg
+```
+
+The script builds the release for `aarch64-apple-darwin` and
+`x86_64-apple-darwin` (`--locked`), merges the binaries with `lipo` (the
+`lipo -archs` check expects «arm64 x86_64»), assembles the `.app` (icon from
+`assets/logo.png` via sips/iconutil, `Info.plist` from
+`packaging/macos/Info.plist`), applies an ad-hoc signature
+(`codesign --sign - --timestamp=none`) and creates the `.dmg` with `hdiutil`
+(UDZO, «Applications» symlink).
+
+**Getting the artifact from CI.** The **macOS** workflow
+(`.github/workflows/macos.yml`) runs on pushes to `qwen/dev`/`main`, on PRs
+and manually (`workflow_dispatch`). The `check` job verifies both darwin
+targets; the `package` job builds the `.dmg` and uploads it as the
+`nh-rs-macos-universal` artifact (30-day retention). Download: the workflow
+run page → **Artifacts** → `nh-rs-macos-universal`.
+
+**Installation.** Open the `.dmg` and drag **nh-rs** to «Applications». The
+build is not certified by Apple (no notarization, ad-hoc signature): on the
+first launch Gatekeeper may block the window — open the app via its context
+menu ("Open") or run this in Terminal:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/nh-rs.app
+```
+
 ## Building for a specific CPU
 
-In 1.8.3 the default release profile uses `lto = "fat"` and `opt-level = 3`. For use on the build machine only, `-C target-cpu=native` also enables instructions supported by its processor. Speed gains depend on the workload. This executable can crash on another CPU or in a VM with different CPU features. Do not distribute it.
+In 1.9.0 the default release profile uses `lto = "fat"` and `opt-level = 3`. For use on the build machine only, `-C target-cpu=native` also enables instructions supported by its processor. Speed gains depend on the workload. This executable can crash on another CPU or in a VM with different CPU features. Do not distribute it.
 
 Install the dependencies for your OS. From the project root, use a shell without custom `RUSTFLAGS` or `CARGO_ENCODED_RUSTFLAGS`. The flag applies only to this build. The separate `target/native` directory keeps standard artifacts and `dist/` intact.
 
@@ -381,10 +420,10 @@ Output: `target/native/release/nh-rs` on Linux or `target\native\release\nh-rs.e
 
 ## Publishing on GitHub
 
-The [changelog](CHANGELOG_EN.md#182---2026-12-30) and [AppStream metadata](assets/io.github.skadi_project.nh_rs.metainfo.xml) date the stable 1.8.3 release to December 30, 2026. Build both editions from the same revision with the updated changelogs embedded in the app. The 1.8.1 audit hashes identify only binaries from that version.
+The [changelog](CHANGELOG_EN.md#190---2026-12-31) and [AppStream metadata](assets/io.github.skadi_project.nh_rs.metainfo.xml) date the 1.9.0 release to December 31, 2026. 1.9.0 is a beta: besides the Linux and Windows artifacts it adds the universal macOS `.dmg`, which is built in CI. Build both editions from the same revision with the updated changelogs embedded in the app. The 1.8.1 audit hashes identify only binaries from that version.
 
 1. Check the [license and notice requirements](docs/AUDIT-1.8.1.md#проверка-лицензий) and rerun the dependency checks. Verify package versions, embedded notes in both languages and the portable marker `nh-rs-portable.txt` in each ZIP.
-2. Use tag `v1.8.3` for the approved revision. Use the [English](docs/RELEASE-1.8.3_EN.md) and [Russian](docs/RELEASE-1.8.3.md) release notes. When copying the text to GitHub Releases, omit the relative language links. Upload both editions as separate assets using the filenames above. In-app updates require exact ZIP, AppImage and standalone BIN/EXE names and the corresponding `size` and `digest` (`sha256:…`) fields from the GitHub Releases API.
-3. Publish the release as stable. Confirm that the [latest release page](https://github.com/nh-rust/nh-rs/releases/latest) points to the correct version and that the Linux and Windows install scripts offer the expected downloads.
+2. Use tag `v1.9.0` for the approved revision. Prepare the release notes from the 1.9.0 section of the [changelog](CHANGELOG_EN.md) (`CHANGELOG.md` — Russian, `CHANGELOG_EN.md` — English). When copying the text to GitHub Releases, omit the relative language links. Upload both editions as separate assets using the filenames above and the macOS artifact `nh-rs-1.9.0-macos-universal.dmg` from CI (the **macOS** workflow, `package` job, `nh-rs-macos-universal` artifact). In-app updates require exact ZIP, AppImage and standalone BIN/EXE names and the corresponding `size` and `digest` (`sha256:…`) fields from the GitHub Releases API.
+3. Publish the release. Because macOS support is a beta, mark the release as a pre-release («Set as a pre-release») or note it in the release notes. Confirm that the [latest release page](https://github.com/nh-rust/nh-rs/releases/latest) points to the correct version and that the Linux and Windows install scripts offer the expected downloads.
 
 Do not publish `target/`, secrets, `*.age` files or screenshots containing real service content.

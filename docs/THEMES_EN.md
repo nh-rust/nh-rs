@@ -2,7 +2,7 @@
 
 [Русская версия](THEMES.md)
 
-nh-rs 1.8.3 has Dark, Light and the five additional themes below. Select a
+nh-rs 1.9.0 has Dark, Light and the five additional themes below. Select a
 theme in **Settings → Interface → Theme**. The circle next to its name shows
 the accent and background colors. The choice takes effect immediately and
 survives a restart. In `local-web`, the web interface shares the desktop theme.

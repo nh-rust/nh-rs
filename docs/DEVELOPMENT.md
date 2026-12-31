@@ -49,6 +49,23 @@ MSVC C++ build tools для целевой архитектуры
 Windows 10 или Windows 11 SDK
 ```
 
+### macOS (разработка)
+
+- Нативная сборка возможна только на macOS (Xcode Command Line Tools);
+  скрест-сборка с Linux/Windows нерентабельна — `ring` и `cc` требуют SDK
+  macOS (итог спика M0, `docs/plan.md`).
+- Проверка и сборка — в CI (`.github/workflows/macos.yml`, нативные
+  `macos-latest`-раннеры): джоб `check` выполняет `cargo check` для
+  `aarch64-apple-darwin` и `x86_64-apple-darwin`, джоб `package` запускает
+  `packaging/build-macos.sh` и выгружает `dist/nh-rs-<версия>-macos-universal.dmg`
+  артефактом `nh-rs-macos-universal` (хранение 30 дней).
+- macOS-специфичные зависимости в `Cargo.toml`: `keyring` с `apple-native`
+  (Keychain) и `reqwest` с `system-proxy` (системный HTTP/HTTPS-прокси).
+- Трей, автозапуск и portable-обновления на macOS — no-op (`platform`-модули
+  в `src/desktop/tray.rs`, `src/desktop/autostart.rs` и
+  `src/updates/portable.rs`); `tray_available()`
+  возвращает `false`, пункты Settings скрыты (этап M1).
+
 ## Сборка и запуск
 
 Определение системной локали выполняется через `sys-locale`; в настройках
@@ -378,6 +395,16 @@ bash packaging/build-linux.sh bin zip deb appimage flatpak
 собирать из обычного PowerShell; `build.ps1` напрямую требует Developer
 PowerShell for VS.
 
+Артефакты macOS собирает `packaging/build-macos.sh` (на macOS или в CI-джобе
+`package`): релиз-сборка двух darwin-таргетов, universal-бинарник через
+`lipo` (контроль `lipo -archs` = «arm64 x86_64»), bundle `.app` с иконкой из
+`assets/logo.png` (sips/iconutil) и `Info.plist` из `packaging/macos/Info.plist`,
+ad-hoc-подпись (`codesign --sign -`), `.dmg` через `hdiutil` (UDZO, симлинк
+«Applications»). Результат — `dist/nh-rs-<версия>-macos-universal.dmg`.
+Сборка только ядра (`--no-default-features`, без `local-web`). Подпись
+не сертифицирована Apple: пользователю нужен обход Gatekeeper
+(см. [USER_GUIDE.md](USER_GUIDE.md)).
+
 Для [DEB](../BUILD.md#deb) на Arch используется Docker с Debian 13 amd64,
 на Debian/Ubuntu — локальный `dpkg-dev`. Режимы `deb-docker` и `deb-native`
 позволяют выбрать способ явно. Обе сборки проверяют `Depends` до переноса
@@ -393,14 +420,20 @@ PowerShell for VS.
   с версией `gpui`; при нерешаемом конфликте спросите пользователя.
 - **Keyring на Linux возвращает ошибку** — не запущен провайдер Secret Service
   (GNOME Keyring/KWallet) или недоступен D-Bus; см. `docs/SECURITY.md`.
+- **Приложение не открывается на macOS (Gatekeeper)** — сборка не сертифицирована
+  Apple: откройте через контекстное меню («Открыть») или выполните
+  `xattr -dr com.apple.quarantine /Applications/nh-rs.app`;
+  см. [USER_GUIDE.md](USER_GUIDE.md).
 - **Трей Linux недоступен** — нужна панель со StatusNotifierItem/AppIndicator в пользовательской D-Bus-сессии. Для `ksni` не нужны GTK или libappindicator. У Flatpak автозапуск зависит от портала Background; у `local-web` фоновое копирование на Wayland — от поддержки data control композитором.
 
 ## Установка последнего Linux-релиза
 `bash packaging/install-linux.sh` загружает метаданные GitHub Releases и предлагает DEB, AppImage, portable ZIP или Flatpak. Для другого репозитория можно задать `NH_RS_REPO=owner/repo`. Нужны `curl` и Python 3; DEB/ZIP требуют `sudo` для установки runtime-библиотек, Flatpak — установленный CLI. На Debian и Ubuntu ставятся пакеты XCB, xkbcommon, D-Bus, GLib, Vulkan, fontconfig и Wayland; в DEB зависимости также указаны в метаданных пакета. На Arch Linux, Manjaro и EndeavourOS используются соответствующие пакеты pacman. Остальные дистрибутивы пока не поддерживаются установщиком автоматически. Скрипт проверяет пути ZIP перед распаковкой. Для AppImage и ZIP он создаёт отдельные `.desktop`-ярлыки в `$XDG_DATA_HOME/applications` (по умолчанию `~/.local/share/applications`) с абсолютным путём запуска и устанавливает иконку из `assets/`, если она доступна. DEB и Flatpak поставляют ярлыки в пакетах.
 ## Подключение и проверка прокси
 
-`reqwest 0.12` использует `rustls-tls`, `json` и `socks`; на Windows включён `system-proxy`. `uuid` задаёт отдельные идентификаторы записей паролей в keyring. Тесты подключения запускают локальные прокси и не обращаются к nhentai. Для проверки интерфейса без реального контента используйте `NH_RS_MOCK_API=1`.
+`reqwest 0.12` использует `rustls-tls`, `json` и `socks`; на Windows и macOS включён `system-proxy`. `uuid` задаёт отдельные идентификаторы записей паролей в keyring. Тесты подключения запускают локальные прокси и не обращаются к nhentai. Для проверки интерфейса без реального контента используйте `NH_RS_MOCK_API=1`.
 
 `HeaderValue` доступен через `reqwest::header`, запрос локального сервера — через `hyper::Request`. Пакет `http` приходит транзитивно. Функция `base64/alloc` нужна `local-web` для `Engine::encode` и указана явно. [Разбор графа зависимостей](AUDIT-1.8.1.md#3-зависимости-и-функции-cargo).
 
 На Linux `gio` читает `org.gnome.system.proxy`. Для чтения настроек рабочего стола нужны схема GSettings и доступ к пользовательскому бэкенду (обычно dconf). Если схема отсутствует, остаются переменные окружения.
+
+На macOS системный HTTP/HTTPS-прокси обеспечивает фича `system-proxy` у `reqwest` (чтение SCDynamicStore); маршрут `Route::System` получает его автоматически, правок в `src/network/` не требуется. PAC и автообнаружение на macOS не поддерживаются.

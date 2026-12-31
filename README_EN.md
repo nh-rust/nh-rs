@@ -8,9 +8,9 @@
 
 ![Rust](https://img.shields.io/badge/Rust-stable-orange?style=for-the-badge&logo=rust&logoColor=white)
 ![GPUI](https://img.shields.io/badge/GUI-GPUI-5B8DEF?style=for-the-badge)
-![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-lightgrey?style=for-the-badge)
+![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows%20%7C%20macOS-lightgrey?style=for-the-badge)
 ![API](https://img.shields.io/badge/API-nhentai%20v2-ED2553?style=for-the-badge)
-![Version](https://img.shields.io/badge/Version-v1.8.3-green?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-v1.9.0-green?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 ![Audience](https://img.shields.io/badge/Service%20content-18%2B-critical?style=for-the-badge)
 
@@ -27,6 +27,7 @@
 
 ## ✨ Features
 
+- **macOS (beta):** universal build (arm64 + x86_64), macOS 12+; the API key is stored in Keychain; system HTTP/HTTPS proxy; the tray, login startup and portable updates are unavailable on macOS.
 - **Catalog and search:** responsive grid and search by title, artists, groups, and tags.
 - **Trending now:** a separate selection from the service, with refresh and catalog filters.
 - **Filters:** language, page-count condition, excluded tags and sort order saved as a preset.
@@ -55,7 +56,7 @@
 
 ## 📦 Installation
 
-1. Download a Linux or Windows package from the [releases page](https://github.com/nh-rust/nh-rs/releases/latest). For access from a phone, choose a file with `local-web` in its name.
+1. Download a Linux, Windows or macOS package (macOS beta: the universal `.dmg` from CI artifacts) from the [releases page](https://github.com/nh-rust/nh-rs/releases/latest). For access from a phone, choose a file with `local-web` in its name.
 2. Install or unpack it and start the application.
 3. Enter an API key as described below.
 
@@ -68,7 +69,7 @@ Both scripts ask which edition to install before asking for a format. Press Ente
 
 ## 🚀 Project status
 
-**Current source version 1.8.3** · Release preparation is complete; builds and publication are pending. [Release notes](docs/RELEASE-1.8.3_EN.md) · [Changelog](CHANGELOG_EN.md#183---2026-12-30) · [Plan](docs/PLAN_EN.md) · [1.8.1 review](docs/AUDIT-1.8.1.md#финальная-проверка-linux) (Russian)
+**Current source version 1.9.0** · The macOS beta (core scope) is prepared; builds and publication are pending. [Changelog](CHANGELOG_EN.md#190---2026-12-31) · [Plan](docs/PLAN_EN.md) · [macOS beta plan](docs/plan.md) · [1.8.1 review](docs/AUDIT-1.8.1.md#финальная-проверка-linux) (Russian)
 
 See the [reading guide](docs/USER_GUIDE_EN.md#-reading) for image size limits.
 
@@ -115,6 +116,7 @@ The scripts save all selected artifacts in `dist/` with the version in their nam
 
 - Linux: `bash packaging/build-linux.sh bin zip deb appimage flatpak`
 - Windows: `.\packaging\windows\build.bat -Zip -Nsis -Msi` (the MSVC environment is loaded automatically)
+- macOS: `bash packaging/build-macos.sh` — universal `.dmg` (only on macOS or in CI; see [BUILD_EN.md](BUILD_EN.md#macos))
 
 Pass only the formats you need. With no arguments, the script builds the executable only. On Arch, `bash packaging/build-linux.sh deb` builds the DEB in a Debian 13 Docker container. When building an [AppImage](BUILD_EN.md#appimage), the script downloads missing `linuxdeploy` automatically.
 
@@ -141,7 +143,7 @@ Obtain an API key from nhentai and enter it on the first launch. The application
 
 ## 🔐 Security
 
-The API key is never written in plaintext: Windows uses Credential Manager, Linux uses Secret Service, and Linux has an optional passphrase-encrypted age file. When system storage is unavailable, you can keep the key in memory for the current session. The key is not logged or written to settings or caches. See [docs/SECURITY_EN.md](docs/SECURITY_EN.md).
+The API key is never written in plaintext: Windows uses Credential Manager, Linux uses Secret Service, macOS uses Keychain, and Linux has an optional passphrase-encrypted age file. When system storage is unavailable, you can keep the key in memory for the current session. The key is not logged or written to settings or caches. See [docs/SECURITY_EN.md](docs/SECURITY_EN.md).
 
 ## 📚 Documentation
 

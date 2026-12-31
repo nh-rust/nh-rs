@@ -525,6 +525,22 @@ The stage is split into substages, each with its own commit and tag (§12).
 
 **Live API results:** see [API_EN.md](API_EN.md#errors-and-limits); one run cannot establish the server quota.
 
+## Version 1.9.0 — macOS beta (core scope)
+
+**Goal:** add macOS 12+ (aarch64/x86_64) as the third target OS with the core beta scope (key, catalog, details, reader, settings). The detailed plan and stage journal live in [plan.md](plan.md) (M0–M5).
+
+**Tasks:**
+
+- [x] M0: spike — dependencies compile for the darwin targets; verification through CI (GitHub Actions, native macOS runners).
+- [x] M1: platform gating — tray/autostart/portable updates are no-ops, settings items hidden; `keyring` `apple-native`.
+- [x] M2: key and onboarding — Keychain; macOS storage-error wording (+EN).
+- [x] M3: proxy and paths — `reqwest` `system-proxy`; macOS branch in connection settings; `directories` paths.
+- [x] M4: packaging — `packaging/build-macos.sh`: universal `.app` + `.dmg`; CI `package` job.
+- [x] M5: RU/EN documentation, version 1.9.0, full check run.
+- [ ] The user will build and publish; verify release metadata and artifact contents before that step.
+
+**Verification:** all commands green on Linux; docs do not contradict the code; darwin builds — CI after the push.
+
 ## Faster repeated builds
 
 **Stage 1 of 1 — approved.** Reuse compatible Cargo artifacts across editions and package formats. Preserve Docker and Flatpak caches.

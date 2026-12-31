@@ -4,7 +4,7 @@
 
 > English translation of [USER_GUIDE.md](USER_GUIDE.md). This document is AI-assisted and may contain errors.
 
-Instructions for version `1.8.3`.
+Instructions for version `1.9.0`.
 
 ## 📦 Installation
 
@@ -12,8 +12,9 @@ To install the latest release interactively, run `bash packaging/install-linux.s
 
 On Linux, DEB requires `sudo` and APT; AppImage and ZIP are placed under `~/.local`. After installation, nh-rs appears in the application menu. To uninstall, run `bash packaging/uninstall-linux.sh` and select the installed format. If both Flatpak branches are installed, choose one; shared shortcuts are removed when the last branch is uninstalled. Uninstalling does not remove settings, keyring entries or user data.
 
-- **Linux:** for DEB use `sudo apt install ./nh-rs_1.8.3-1_amd64.deb`. For AppImage, run `chmod +x nh-rs-1.8.3-x86_64.AppImage` and then start it. For portable ZIP, unpack the archive and run `nh-rs`. Flatpak requires Freedesktop Platform 25.08; see [Flatpak installation](../BUILD_EN.md#flatpak).
+- **Linux:** for DEB use `sudo apt install ./nh-rs_1.9.0-1_amd64.deb`. For AppImage, run `chmod +x nh-rs-1.9.0-x86_64.AppImage` and then start it. For portable ZIP, unpack the archive and run `nh-rs`. Flatpak requires Freedesktop Platform 25.08; see [Flatpak installation](../BUILD_EN.md#flatpak).
 - **Windows:** open the MSI, choose a directory in the wizard and confirm the all-users installation. Start **nh-rs** from the Start menu. Use NSIS for a per-user installation, or EXE / unpacked ZIP for a portable run. The app starts without a console. If MSI fails, [create an installer log](../BUILD_EN.md#msi).
+- **macOS (beta, macOS 12 Monterey minimum):** get `nh-rs-<version>-macos-universal.dmg` from a release or from CI artifacts (the **macOS** workflow, packaging job), open the `.dmg` and drag **nh-rs** to «Applications». The build is not certified by Apple (ad-hoc signature): on first launch Gatekeeper may block the window — open the app via its context menu ("Open") or run `xattr -dr com.apple.quarantine /Applications/nh-rs.app` in Terminal. The universal build runs on both Apple Silicon and Intel.
 
 After a manual build, packages are in `dist/` at the repository root. Dependencies and format-specific instructions are in the [manual build guide](../BUILD_EN.md).
 When downloading manually, choose a file with `local-web` in its name for local access.
@@ -57,7 +58,7 @@ Requirements: Linux (X11/Wayland) or Windows 10/11. Linux system keyring storage
    - **Encrypted file with password** (Linux only), which encrypts the key with an age passphrase. With this backend selected, onboarding asks for the API key, passphrase and confirmation, including after a restart. There is no separate file-unlock screen. The passphrase cannot be recovered; **Forgot password** deletes the file and clears the fields. Protection depends entirely on password strength (12+ characters recommended, eight-character minimum);
    - **Do not save**, which keeps the key in memory until exit and requires re-entry on every launch.
 
-Windows uses Credential Manager. If storage fails, select **Retry** or **Do not save**.
+Windows uses Credential Manager. If storage fails, select **Retry** or **Do not save**. macOS uses Keychain; if storage fails, the same **Retry** and **Do not save** options are offered (there is no passphrase-file fallback on macOS).
 
 The nhentai service issues API keys; see the [API documentation](https://nhentai.net/api/v2/docs).
 
@@ -181,13 +182,13 @@ Turn on **Show tray icon** in **Settings → Interface → System tray**. When a
 - **Check for updates** posts a system notification when a newer version is available. Click it or select **A nh-rs update is available** in the tray to open **Settings → About**. From there, install a compatible portable update or open the release for manual installation.
 - **Sign out of nh-rs** removes the saved API key after confirmation and quits. **Quit nh-rs** exits and keeps you signed in. Both actions stop local access.
 
-The menu uses monochrome icons. On Linux, the tray needs a panel with StatusNotifierItem/AppIndicator support; whether icons appear in menus and whether notification actions work depends on the desktop environment. Flatpak needs a working Background portal for login startup.
+The menu uses monochrome icons. On Linux, the tray needs a panel with StatusNotifierItem/AppIndicator support; whether icons appear in menus and whether notification actions work depends on the desktop environment. Flatpak needs a working Background portal for login startup. On macOS the tray, login startup and portable updates are unavailable — the **System tray** settings item is hidden and closing the window exits the application normally.
 
 ### Connection and proxy
 
 Open **Connection** on the first-launch screen before entering a key, or from Settings. Choose a mode:
 
-- **System proxy** (default): reads `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, and `NO_PROXY` and their lowercase equivalents on both platforms. On Linux, when the environment specifies no proxy address, the app reads the manual proxy configuration and bypass list from GSettings (`org.gnome.system.proxy`). Windows reads the user's manual proxy configuration. PAC and automatic discovery are unsupported. After changing the system proxy, select **Apply** to reload it without restarting.
+- **System proxy** (default): reads `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, and `NO_PROXY` and their lowercase equivalents on all three platforms. On Linux, when the environment specifies no proxy address, the app reads the manual proxy configuration and bypass list from GSettings (`org.gnome.system.proxy`). Windows reads the user's manual proxy configuration. macOS reads the manual HTTP/HTTPS proxy settings from system preferences (SCDynamicStore). PAC and automatic discovery are unsupported on every platform. After changing the system proxy, select **Apply** to reload it without restarting.
 - **No proxy:** direct connection; system and environment proxy settings are ignored.
 - **HTTP / HTTPS:** enter a hostname or IP address and port. Enter credentials if the proxy requires Basic authentication. HTTPS uses TLS between the application and proxy.
 - **SOCKS5 (DNS):** the proxy resolves destination hostnames. Enter credentials if required.
@@ -247,12 +248,12 @@ this feature; see [build instructions](DEVELOPMENT_EN.md#build-and-run).
 
 ## 🔐 Security in brief
 
-- The key is saved only in protected form: system keyring / Credential Manager, or an optional Linux `api-key.age` file encrypted with a passphrase. It is never saved or logged in plaintext. With **Do not save**, the key stays in memory until exit.
+- The key is saved only in protected form: system keyring / Credential Manager / Keychain, or an optional Linux `api-key.age` file encrypted with a passphrase. It is never saved or logged in plaintext. With **Do not save**, the key stays in memory until exit.
 - Details: [SECURITY_EN.md](SECURITY_EN.md).
 
 ## ❓ FAQ
 
-**“Storage unavailable” on startup.** On Linux, start GNOME Keyring or KWallet and select **Retry**, or choose another backend. On Windows, check Credential Manager and select **Retry** or **Do not save**.
+**“Storage unavailable” on startup.** On Linux, start GNOME Keyring or KWallet and select **Retry**, or choose another backend. On Windows, check Credential Manager and select **Retry** or **Do not save**. On macOS, make sure you are signed in (Keychain is available only to an authenticated user) and select **Retry** or **Do not save**.
 
 **The key was accepted, but the catalog does not open.** The service may have rejected it later with 401/403. The application returns to Onboarding and deletes the key; enter it again.
 

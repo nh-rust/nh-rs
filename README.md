@@ -8,9 +8,9 @@
 
 ![Rust](https://img.shields.io/badge/Rust-stable-orange?style=for-the-badge&logo=rust&logoColor=white)
 ![GPUI](https://img.shields.io/badge/GUI-GPUI-5B8DEF?style=for-the-badge)
-![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-lightgrey?style=for-the-badge)
+![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows%20%7C%20macOS-lightgrey?style=for-the-badge)
 ![API](https://img.shields.io/badge/API-nhentai%20v2-ED2553?style=for-the-badge)
-![Version](https://img.shields.io/badge/Version-v1.8.3-green?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-v1.9.0-green?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 ![Audience](https://img.shields.io/badge/Service%20content-18%2B-critical?style=for-the-badge)
 
@@ -25,6 +25,7 @@
 
 ## ✨ Возможности
 
+- **macOS (бета):** универсальная сборка (arm64 + x86_64), macOS 12+; API-ключ в Keychain; системный прокси HTTP/HTTPS; трей, автозапуск и portable-обновления на macOS недоступны.
 - **Каталог и поиск:** адаптивная сетка, поиск по названию, авторам, группам и тегам.
 - **Популярно сейчас:** отдельная подборка сервиса с обновлением списка и фильтрами каталога.
 - **Фильтры:** язык, объём, исключённые теги и сортировка с сохранением в пресет.
@@ -54,7 +55,7 @@
 
 ## 📦 Установка
 
-1. Скачайте сборку Linux или Windows со [страницы релизов](https://github.com/nh-rust/nh-rs/releases/latest). Если нужен доступ с телефона, выберите файл с `local-web` в имени.
+1. Скачайте сборку Linux, Windows или macOS (бета: универсальный `.dmg` из CI-артефактов) со [страницы релизов](https://github.com/nh-rust/nh-rs/releases/latest). Если нужен доступ с телефона, выберите файл с `local-web` в имени.
 2. Установите или распакуйте её и запустите приложение.
 3. Введите API-ключ (см. ниже).
 
@@ -67,7 +68,7 @@
 
 ## 🚀 Статус проекта
 
-**Версия исходников 1.8.3** · Релиз подготовлен; сборки и публикация ожидаются. [Заметки к выпуску](docs/RELEASE-1.8.3.md) · [Журнал изменений](CHANGELOG.md#183---2026-12-30) · [План](docs/PLAN.md) · [Проверки 1.8.1](docs/AUDIT-1.8.1.md#финальная-проверка-linux)
+**Версия исходников 1.9.0** · macOS-бета (ядро) подготовлена; сборки и публикация ожидаются. [Журнал изменений](CHANGELOG.md#190---2026-12-31) · [План](docs/PLAN.md) · [План macOS-беты](docs/plan.md) · [Проверки 1.8.1](docs/AUDIT-1.8.1.md#финальная-проверка-linux)
 
 Лимиты размеров изображений описаны в [руководстве по чтению](docs/USER_GUIDE.md#-чтение).
 
@@ -114,6 +115,7 @@
 
 - Linux: `bash packaging/build-linux.sh bin zip deb appimage flatpak`
 - Windows: `.\packaging\windows\build.bat -Zip -Nsis -Msi` (MSVC-окружение загружается автоматически)
+- macOS: `bash packaging/build-macos.sh` — universal `.dmg` (только на macOS или в CI; см. [BUILD.md](BUILD.md#macos))
 
 Укажите только нужные форматы. Без аргументов собирается исполняемый файл.
 На Arch команда `bash packaging/build-linux.sh deb` собирает [DEB в Docker с Debian 13](BUILD.md#deb).
@@ -132,7 +134,7 @@ cargo run
 
 Для разработки можно задать адрес API через `NH_RS_API_BASE_URL`. Переменная `NH_RS_MOCK_API=1` заменяет ответы API тестовыми данными. Для автономной проверки направьте `NH_RS_IMAGE_HOSTS` и `NH_RS_PREVIEW_HOSTS` на локальный сервер изображений и [изолируйте тестовый профиль](docs/DEVELOPMENT.md#тесты).
 
-Системные зависимости (Linux/Windows) и подробные проверки — в [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+Системные зависимости (Linux/Windows/macOS) и подробные проверки — в [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 </details>
 
@@ -142,7 +144,7 @@ cargo run
 
 ## 🔐 Безопасность
 
-API-ключ не записывается в открытом виде: Windows использует Credential Manager, Linux — Secret Service; в Linux доступен и файл age с парольной фразой. Если системное хранилище недоступно, можно оставить ключ только в памяти на текущий сеанс. Ключ не логируется и не попадает в настройки или кэш.
+API-ключ не записывается в открытом виде: Windows использует Credential Manager, Linux — Secret Service, macOS — Keychain; в Linux доступен и файл age с парольной фразой. Если системное хранилище недоступно, можно оставить ключ только в памяти на текущий сеанс. Ключ не логируется и не попадает в настройки или кэш.
 Подробнее — [docs/SECURITY.md](docs/SECURITY.md).
 
 ## 📚 Документация

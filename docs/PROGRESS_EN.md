@@ -2,8 +2,8 @@
 
 [Русская версия](PROGRESS.md)
 
-**Current source version:** 1.8.3 (release prepared; the user will build and publish)
-**Updated:** 2026-12-30
+**Current source version:** 1.9.0 (macOS beta prepared; the user will build and publish)
+**Updated:** 2026-12-31
 
 | Stage | Name                                     | Status | Tag                               | Date       |
 | ----- | ---------------------------------------- | ------ | --------------------------------- | ---------- |
@@ -32,10 +32,19 @@
 | 1.8.1 | Security review and optimization         | ✅      | `v1.8.1`                          | 2026-12-30 |
 | 1.8.2 | High refresh rates and first launch      | ✅      | `v1.8.2`                          | 2026-12-30 |
 | 1.8.3 | Reader and API limits                    | 🟡      | —                                 | —          |
+| 1.9.0 | macOS beta (core)                        | 🟡      | —                                 | —          |
 
 Statuses: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
-### Version 1.8.3 — reader and API limits
+### Version 1.9.0 — macOS beta (core scope)
+
+- macOS 12+ (aarch64/x86_64) is the third target OS; the beta scope is the core (key, catalog, details, reader, settings). The full plan and journal live in [plan.md](plan.md).
+- CI: the **macOS** workflow (`check` for both darwin targets plus the `package` job — a universal `.app` in a `.dmg` via `packaging/build-macos.sh`, the `nh-rs-macos-universal` artifact, 30-day retention).
+- Platform gating: tray/autostart/portable updates are no-op `platform` modules, `tray_available()` is false and their settings items are hidden; the remaining features (bookmarks, history, following, CBZ, local-web) stay in the binary unhidden.
+- Key: Keychain (`keyring` `apple-native`); the storage-error wording got a macOS branch (+EN); sign-out removes the Keychain entry.
+- Proxy: the `system-proxy` feature in the macOS Cargo section — `Route::System` reads the system HTTP/HTTPS proxy (SCDynamicStore); the connection settings got a macOS text branch (+EN). PAC and automatic discovery are unsupported.
+- Checks: Linux fmt/clippy/test/build/doc/`cargo tree -d` are green; darwin builds run only in CI (native runners) and are verified after the push.
+
 
 - Turning forward from the last page returns to gallery details in the desktop and browser readers.
 - Following waits after a 429, retries the interrupted page up to three times, and uses the account key for filtered searches when available. A check can be cancelled.

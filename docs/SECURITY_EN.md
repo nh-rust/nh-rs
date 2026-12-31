@@ -46,7 +46,7 @@ In System mode on Linux, nh-rs reads GSettings without copying desktop-configure
 
 ## Key lifecycle (stage 6, §6)
 
-- **Startup:** only the keyring backend queries storage in the background executor (blocking D-Bus / Credential Manager / Keychain). A found key goes directly to the catalog with lazy validation; no entry opens onboarding; unavailable storage opens the storage-choice screen with **Retry**. In `session` mode, enter the key again. In `passphrase_file` mode, onboarding asks for the key, passphrase and confirmation to write the file again. Version 1.8.3 has no passphrase-only unlock screen.
+- **Startup:** only the keyring backend queries storage in the background executor (blocking D-Bus / Credential Manager / Keychain). A found key goes directly to the catalog with lazy validation; no entry opens onboarding; unavailable storage opens the storage-choice screen with **Retry**. In `session` mode, enter the key again. In `passphrase_file` mode, onboarding asks for the key, passphrase and confirmation to write the file again. Version 1.9.0 has no passphrase-only unlock screen.
 - **Tray sign-out:** prompts for confirmation and quits only after successful removal of the saved key. If removal fails, the app stays open and reports the failure.
 - **Lazy validation:** a 401/403 from any content endpoint (catalog, search or details) raises a screen flag. `AppView` deletes the key according to its backend in the background and returns to onboarding with **The service rejected the key**. The key value is never placed in the notification or logs.
 - **Key change:** onboarding accepts a new key; saving overwrites the existing backend record, and the old key is replaced by `SecretStore::set`.

@@ -6,13 +6,12 @@
 
 All notable project changes are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.9.0] - 2026-12-31
 
 ### Added
 
-- Preparations for macOS support (beta, core scope): the project compiles
-  for the macOS target (aarch64/x86_64), and a CI skeleton for verifying
-  macOS builds has been added.
+- Beta version for macOS (core scope): the project builds for the macOS
+  targets (aarch64/x86_64).
 - macOS: the API key is entered on the first-launch screen and stored in the
   system store (Keychain); when the store is unavailable, **Retry** and
   **Don't save** are offered.

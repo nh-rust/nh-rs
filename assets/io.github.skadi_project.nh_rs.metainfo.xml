@@ -25,6 +25,12 @@
     <content_attribute id="sex-themes">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="1.9.0" type="beta" date="2026-12-31">
+      <description>
+        <p>Beta support for macOS (core scope): a universal app built in CI, the API key in Keychain, and the system HTTP/HTTPS proxy. The tray, login startup and portable updates are disabled on macOS.</p>
+        <p xml:lang="ru">Бета-поддержка macOS (ядро): универсальное приложение, сборка которого выполняется в CI; API-ключ в Keychain; системный HTTP/HTTPS-прокси. Трей, автозапуск и portable-обновления на macOS отключены.</p>
+      </description>
+    </release>
     <release version="1.8.3" type="stable" date="2026-12-30">
       <description>
         <p>Return to gallery details from the last reader page. Following retries rate-limited pages and uses the account API key for filtered searches when available. Account settings show the client request limit.</p>

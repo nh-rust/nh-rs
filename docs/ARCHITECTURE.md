@@ -489,18 +489,24 @@ flowchart LR
 
 ## Различия платформ
 
-| Что                | Linux                              | Windows                          |
-| ------------------ | ---------------------------------- | -------------------------------- |
-| Хранилище ключа    | Secret Service (keyring)           | Credential Manager               |
-| При недоступном keyring | Повторить, `passphrase_file` (age, [AGENTS.md](../AGENTS.md), §6.2) или сеанс | Повторить или сеанс |
-| Платформа UI       | Wayland / X11                      | Win32                            |
+| Что                | Linux                              | Windows                          | macOS                                |
+| ------------------ | ---------------------------------- | -------------------------------- | ------------------------------------ |
+| Хранилище ключа    | Secret Service (keyring)           | Credential Manager               | Keychain (keyring `apple-native`)    |
+| При недоступном keyring | Повторить, `passphrase_file` (age, [AGENTS.md](../AGENTS.md), §6.2) или сеанс | Повторить или сеанс | Повторить или сеанс |
+| Платформа UI       | Wayland / X11                      | Win32                            | AppKit (`gpui_platform`)             |
+| Системный прокси   | GSettings + переменные окружения   | Системные настройки (reqwest)    | SCDynamicStore (reqwest `system-proxy`); PAC/автообнаружение не поддерживаются |
+| Трей / автозапуск / portable-обновления | Доступны          | Доступны                         | Выключены: no-op в `platform`-модулях, пункты Settings скрыты |
 
-Весь код `passphrase_file` — под `#[cfg(target_os = "linux")]`; на Windows модуль не
-компилируется. Match'и по `SecretBackend` исчерпывающи на обеих ОС
+Весь код `passphrase_file` — под `#[cfg(target_os = "linux")]`; на Windows и macOS модуль не
+компилируется. Match'и по `SecretBackend` исчерпывающи на всех трёх ОС
 (`#[cfg(not(target_os = "linux"))]`-ветки; вне Linux `passphrase_file`
 заменяется на `session` — `effective_backend` в main.rs).
 
-macOS не поддерживается: код под `cfg(target_os = "macos")` не добавляется.
+macOS — бета, ядро (1.9.0): код под `cfg(target_os = "macos")` добавляется точечно
+(`platform`-модули трей/автозапуска/portable — no-op; ветки UI-текстов прокси и
+хранилища). Платформенно-доступные функции (закладки, история, подписки, экспорт
+CBZ) на macOS остаются в бинарнике и не скрываются. Сборка и проверка macOS —
+только в CI (`macos.yml`, нативные раннеры); см. `docs/plan.md`.
 
 ## Изменения 1.3.0
 

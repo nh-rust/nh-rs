@@ -239,21 +239,22 @@ APP_ID); частичный `cfg` в `updates/portable.rs` может не по�
 полные, версия присвоена.
 
 **Задачи:**
-- [ ] `AGENTS.md`: §1 — macOS в поддерживаемых ОС (бета-объём: ядро);
+- [x] `AGENTS.md`: §1 — macOS в поддерживаемых ОС (бета-объём: ядро);
       §18 — запись решений (порт, гейтинг, упаковка, версия).
-- [ ] `docs/ARCHITECTURE.md`(+EN): раздел macOS (отличия платформ).
-- [ ] `docs/SECURITY.md`(+EN): Keychain, что не логируется.
-- [ ] `docs/DEVELOPMENT.md`(+EN): сборка/проверка macOS, CI.
-- [ ] `docs/USER_GUIDE.md`(+EN): первый запуск на macOS, Gatekeeper.
-- [ ] `BUILD.md`(+EN): получить артефакт из CI, установка, xattr.
-- [ ] `README.md`(+EN): возможности (ядро macOS), статус, бейджи по
+- [x] `docs/ARCHITECTURE.md`(+EN): раздел macOS (отличия платформ).
+- [x] `docs/SECURITY.md`(+EN): Keychain, что не логируется.
+- [x] `docs/DEVELOPMENT.md`(+EN): сборка/проверка macOS, CI.
+- [x] `docs/USER_GUIDE.md`(+EN): первый запуск на macOS, Gatekeeper.
+- [x] `BUILD.md`(+EN): получить артефакт из CI, установка, xattr.
+- [x] `README.md`(+EN): возможности (ядро macOS), статус, бейджи по
       правилам §16 `AGENTS.md`.
-- [ ] `CHANGELOG.md`(+EN): раздел «Не выпущено» → `1.9.0` с датой.
-- [ ] `Cargo.toml`: `version = "1.9.0"`.
-- [ ] Полный прогон: `fmt`, `clippy --all-targets -D warnings`, `cargo test`,
+- [x] `CHANGELOG.md`(+EN): раздел «Не выпущено» → `1.9.0` с датой.
+- [x] `Cargo.toml`: `version = "1.9.0"`.
+- [x] Полный прогон: `fmt`, `clippy --all-targets -D warnings`, `cargo test`,
       `cargo build`, `cargo doc` (RUSTDOCFLAGS=-D warnings), `cargo tree -d`;
-      CI darwin зелёный.
-- [ ] Коммит `release: 1.9.0`; отчёт пользователю; слияние в `main`,
+      CI darwin зелёный. — Linux-команды зелёные 2026-12-31; «CI darwin
+      зелёный» проверяется после push (действие пользователя).
+- [x] Коммит `release: 1.9.0`; отчёт пользователю; слияние в `main`,
       тег `v1.9.0`, push — после подтверждения пользователя (выполняет
       пользователь или агент по явной команде).
 
@@ -295,3 +296,4 @@ APP_ID); частичный `cfg` в `updates/portable.rs` может не по�
 | 2026-12-31 | M2+M3 верифицированы: пуш `47a14ac`+`59c59e7` в origin/qwen/dev; CI run `52992453154` (HEAD `59c59e7`) — darwin aarch64+x86_64 зелёные, 0 warning/error по коду (3m42s) | `cargo tree --target aarch64-apple-darwin` подтверждает активную `reqwest feature "system-proxy"` (на Linux — нет); `Cargo.lock` не изменился; Linux-проверки зелёные на каждом шаге |
 | 2026-12-31 | M4: `packaging/build-macos.sh` — universal .app+.dmg (lipo, sips/iconutil, ad-hoc codesign, hdiutil UDZO); шаблон `packaging/macos/Info.plist` с `__VERSION__` из Cargo.toml; джоб `package` в CI (`needs: check`, artifact retention 30 дней) | Имя артефакта производно от версии Cargo.toml (сейчас 1.8.3 → после M5 будет `nh-rs-1.9.0-macos-universal.dmg`, как требует план); проверка `lipo -archs` = «arm64 x86_64» — контроль в скрипте |
 | 2026-12-31 | M4: release-сборка в скрипте `--no-default-features` (ядро, без local-web) — как минимальный вариант `build-linux.sh` | macOS-бета вне приёмки local-web (решение пользователя); CI-чек M1 уже шёл без фичи |
+| 2026-12-31 | M5: RU/EN-документация (AGENTS §1/§6/§18, ARCHITECTURE/DEVELOPMENT/SECURITY/USER_GUIDE/THEMES/BUILD/README/PLAN/PROGRESS, metainfo 1.9.0-beta), версия `Cargo.toml` → 1.9.0, `CHANGELOG` [1.9.0] 2026-12-31; имён примеров 1.8.3→1.9.0 обновлены, исторические RELEASE/AUDIT-доки не тронуты | Конвенция коммита 9baace9 (релиз 1.8.3); релиз 1.9.0 — бета macOS, помечен как pre-release |

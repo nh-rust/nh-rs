@@ -277,15 +277,17 @@ Important GPUI 0.3 pattern: `cx.spawn(async move |this, cx| { ... })` takes an a
 
 ## Platform differences
 
-| Concern | Linux | Windows |
-| --- | --- | --- |
-| Key storage | Secret Service (keyring) | Credential Manager |
-| When keyring is unavailable | Retry, `passphrase_file` (age, [AGENTS.md](../AGENTS.md), §6.2), or session | Retry or session |
-| UI platform | Wayland / X11 | Win32 |
+| Concern | Linux | Windows | macOS |
+| --- | --- | --- | --- |
+| Key storage | Secret Service (keyring) | Credential Manager | Keychain (keyring `apple-native`) |
+| When keyring is unavailable | Retry, `passphrase_file` (age, [AGENTS.md](../AGENTS.md), §6.2), or session | Retry or session | Retry or session |
+| UI platform | Wayland / X11 | Win32 | AppKit (`gpui_platform`) |
+| System proxy | GSettings + environment variables | System settings (reqwest) | SCDynamicStore (reqwest `system-proxy`); PAC and automatic discovery are not supported |
+| Tray / autostart / portable updates | Available | Available | Disabled: no-ops in `platform` modules, settings items hidden |
 
-All `passphrase_file` code is guarded by `#[cfg(target_os = "linux")]` and is not compiled on Windows. Matches over `SecretBackend` are exhaustive on both operating systems. Outside Linux, `passphrase_file` is mapped to `session` by `effective_backend` in `main.rs`.
+All `passphrase_file` code is guarded by `#[cfg(target_os = "linux")]` and is not compiled on Windows or macOS. Matches over `SecretBackend` are exhaustive on all three operating systems. Outside Linux, `passphrase_file` is mapped to `session` by `effective_backend` in `main.rs`.
 
-macOS is unsupported; do not add `cfg(target_os = "macos")` code.
+macOS is a beta with core scope (1.9.0): `cfg(target_os = "macos")` code is added pointwise (`platform` modules for tray/autostart/portable are no-ops; UI-text branches for proxy and key storage). Platform-capable features (bookmarks, history, follows, CBZ export) stay in the macOS binary and are not hidden. macOS builds and checks run only in CI (`macos.yml`, native runners); see `docs/plan.md`.
 
 ## Changes in 1.3.0
 

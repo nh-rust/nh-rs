@@ -44,6 +44,23 @@ MSVC C++ build tools for the target architecture
 Windows 10 or Windows 11 SDK
 ```
 
+### macOS development
+
+- Native builds require macOS with Xcode Command Line Tools; cross builds from
+  Linux/Windows are impractical — `ring` and `cc` need the macOS SDK (M0 spike
+  result, `docs/plan.md`).
+- Checks and builds run in CI (`.github/workflows/macos.yml`, native
+  `macos-latest` runners): the `check` job runs `cargo check` for
+  `aarch64-apple-darwin` and `x86_64-apple-darwin`; the `package` job runs
+  `packaging/build-macos.sh` and uploads `dist/nh-rs-<version>-macos-universal.dmg`
+  as the `nh-rs-macos-universal` artifact (30-day retention).
+- macOS-specific dependencies in `Cargo.toml`: `keyring` with `apple-native`
+  (Keychain) and `reqwest` with `system-proxy` (system HTTP/HTTPS proxy).
+- Tray, autostart and portable updates are no-ops on macOS (`platform` modules
+  in `src/desktop/tray.rs`, `src/desktop/autostart.rs` and
+  `src/updates/portable.rs`); `tray_available()` returns `false` and the
+  corresponding settings items are hidden (M1 stage).
+
 ## Build and run
 
 System locale detection uses `sys-locale`. Settings support `system`, `russian` and `english`. Static translations live in `src/ui/i18n.rs`; dynamic messages use `tr_format!` with complete templates for both languages. Errors and screen statuses are translated when rendered, so existing messages update after a language change.
@@ -263,6 +280,17 @@ bash packaging/build-linux.sh bin zip deb appimage flatpak
 
 `packaging/windows/build.bat` locates Visual Studio Build Tools with `vswhere.exe`, loads the x64 MSVC environment with `VsDevCmd.bat` and checks for `link.exe` before starting the PowerShell builder. This allows builds from ordinary PowerShell; running `build.ps1` directly requires Developer PowerShell for Visual Studio.
 
+macOS artifacts are built by `packaging/build-macos.sh` (on macOS or in the CI
+`package` job): release builds for both darwin targets, a universal binary via
+`lipo` (the `lipo -archs` check expects «arm64 x86_64»), an `.app` bundle with
+the icon from `assets/logo.png` (sips/iconutil) and `Info.plist` from
+`packaging/macos/Info.plist`, ad-hoc signing (`codesign --sign -`), and a `.dmg`
+via `hdiutil` (UDZO, «Applications» symlink). The result is
+`dist/nh-rs-<version>-macos-universal.dmg`. The build is core-only
+(`--no-default-features`, without `local-web`). The signature is not
+certified by Apple: users need the Gatekeeper workaround (see
+[USER_GUIDE_EN.md](USER_GUIDE_EN.md)).
+
 For [DEB](../BUILD_EN.md#deb), Arch uses Docker with Debian 13 amd64 and Debian/Ubuntu uses local `dpkg-dev`. `deb-docker` and `deb-native` explicitly select the mode. Both builds check `Depends` before moving the package to `dist/`. The container cache is `target/deb-docker/`, separate from the Arch host. For [AppImage](../BUILD_EN.md#appimage), missing `linuxdeploy` is downloaded with curl to `target/appimage-tools/`.
 
 ## Common problems
@@ -270,6 +298,7 @@ For [DEB](../BUILD_EN.md#deb), Arch uses Docker with Debian 13 amd64 and Debian/
 - **fontconfig/wayland/xkbcommon is missing during build:** install the development packages for your distribution from System dependencies.
 - **gpui/gpui-component version conflict:** compare the `gpui-component` Cargo.toml with the selected `gpui` version; ask the user if the conflict cannot be resolved.
 - **Linux keyring returns an error:** Secret Service (GNOME Keyring/KWallet) or D-Bus is not running; see `docs/SECURITY_EN.md`.
+- **The app does not open on macOS (Gatekeeper):** the build is not certified by Apple: open it via the context menu ("Open") or run `xattr -dr com.apple.quarantine /Applications/nh-rs.app`; see [USER_GUIDE_EN.md](USER_GUIDE_EN.md).
 - **Linux tray is unavailable:** the user's D-Bus session needs a panel supporting StatusNotifierItem/AppIndicator. `ksni` does not need GTK or libappindicator. Flatpak login startup requires the Background portal; the `local-web` tray clipboard on Wayland requires compositor support for data control.
 
 ## Installing the latest Linux release
@@ -277,8 +306,10 @@ For [DEB](../BUILD_EN.md#deb), Arch uses Docker with Debian 13 amd64 and Debian/
 `bash packaging/install-linux.sh` loads GitHub Releases metadata and offers DEB, AppImage, portable ZIP or Flatpak. Set `NH_RS_REPO=owner/repo` for another repository. The script needs curl and Python 3; DEB/ZIP need `sudo` to install runtime libraries, and Flatpak requires the Flatpak CLI. Debian and Ubuntu use APT packages for XCB, xkbcommon, D-Bus, GLib, Vulkan, fontconfig and Wayland; DEB dependencies are also declared in package metadata. Arch Linux, Manjaro and EndeavourOS use the matching pacman packages. Other distributions are not yet supported automatically by the installer. ZIP paths are checked before extraction. AppImage and ZIP receive separate `.desktop` shortcuts under `$XDG_DATA_HOME/applications` (by default `~/.local/share/applications`) with absolute launch paths, and the icon from `assets/` is installed when available. DEB and Flatpak provide their own shortcuts.
 ## Connection and proxy tests
 
-`reqwest 0.12` uses `rustls-tls`, `json`, and `socks`; Windows also enables `system-proxy`. `uuid` creates separate keyring credential IDs. Connection tests use local proxies without contacting nhentai. Use `NH_RS_MOCK_API=1` to exercise the UI without live service content.
+`reqwest 0.12` uses `rustls-tls`, `json`, and `socks`; Windows and macOS also enable `system-proxy`. `uuid` creates separate keyring credential IDs. Connection tests use local proxies without contacting nhentai. Use `NH_RS_MOCK_API=1` to exercise the UI without live service content.
 
 Use `reqwest::header::HeaderValue` and `hyper::Request` for the API client and local server respectively. `http` remains a transitive dependency. `local-web` explicitly requests `base64/alloc` for `Engine::encode`. See the [dependency review](AUDIT-1.8.1.md#3-зависимости-и-функции-cargo) (Russian).
 
 On Linux, `gio` reads `org.gnome.system.proxy`. Desktop settings require the GSettings schema and access to the user's settings backend (usually dconf). If the schema is missing, proxy environment variables still work.
+
+On macOS, the system HTTP/HTTPS proxy is provided by the `system-proxy` feature of `reqwest` (SCDynamicStore lookup); the `Route::System` route picks it up automatically, no changes to `src/network/` are needed. PAC and automatic discovery are not supported on macOS.
