@@ -13,7 +13,7 @@
 
 | Этап | Название | Требования | Статус |
 | ---- | -------- ---------- | ---------------------- | ----------- |
-| M0 | Спик: CI-сборка под darwin | FR-2, FR-11 (каркас) | не начат |
+| M0 | Спик: CI-сборка под darwin | FR-2, FR-11 (каркас) | на проверке |
 | M1 | Платформенный гейтинг | FR-10 | не начат |
 | M2 | Ключ и onboarding | FR-4, FR-5, FR-6 | не начат |
 | M3 | Прокси и пути | FR-9, NFR-6 | не начат |
@@ -30,18 +30,25 @@
 базы с GPUI под macOS — как можно раньше, на нативных раннерах.
 
 **Задачи:**
-- [ ] `Cargo.toml`: секция `[target.'cfg(target_os = "macos")'.dependencies]`
+- [x] `Cargo.toml`: секция `[target.'cfg(target_os = "macos")'.dependencies]`
       с `gpui_platform = "=0.3.0"`, фичи `font-kit`, `runtime_shaders`
       (без `wayland`/`x11`). Минимальная правка: только платформенный
       крейк, остальные зависимости — в своих этапах.
-- [ ] `.github/workflows/macos.yml`: триггеры `push`/`pull_request` в
+- [x] `.github/workflows/macos.yml`: триггеры `push`/`pull_request` в
       `qwen/dev` + `workflow_dispatch` `[ДОПУЩЕНИЕ — подтвердить при
       утверждении плана]`; джоб на `macos-latest` (arm64):
       `cargo check --target aarch64-apple-darwin` и
       `cargo check --target x86_64-apple-darwin` (скрест-check с arm
       раннера работает: SDK универсальный).
+      *Уточнение при реализации:* триггеры — `push` в `qwen/dev` и `main`,
+      `pull_request` без фильтра ветки, плюс `workflow_dispatch`.
 - [ ] Прогон workflow, разбор ошибок компиляции (ожидаемые кандидаты:
       `gpui_platform_macos`, `font-kit`/core-text, C-зависимости).
+      *Промежуточный факт (M0, локально):* скрест-`cargo check` с Linux на
+      darwin-таргеты нерентабелен — C-зависимости (`ring` из rustls)
+      требуют macOS SDK (`-arch arm64` не понимает Linux `cc`).
+      GPUI-код до этого места компилируется; верификация — только в CI
+      на macOS-раннере (там есть clang + Xcode SDK).
 - [ ] Записать результаты спика в журнал решений этого плана.
 
 **Файлы:** `Cargo.toml`, `.github/workflows/macos.yml`, `Cargo.lock`.
@@ -209,3 +216,5 @@ APP_ID); частичный `cfg` в `updates/portable.rs` может не по�
 | 2026-12-31 | Версия `1.9.0` | Ответ пользователя; Minor-шаг от 1.8.3 |
 | 2026-12-31 | M0 — минимальная правка Cargo.toml (только `gpui_platform`), остальные фичи — в M2/M3 | Изолировать спик: проверять по одной рискованной вещи |
 | 2026-12-31 | CI-триггеры: push/PR в `qwen/dev` + `workflow_dispatch` | `[ДОПУЩЕНИЕ]` — подтвердить при утверждении плана |
+| 2026-12-31 | M0: триггеры расширены до `push` в `qwen/dev`+`main` и любого PR | После слияния в `main` (M5) CI должен проверять и основную ветку |
+| 2026-12-31 | M0: локальная скрест-проверка darwin признана нерентабельной (`ring`/`cc` без macOS SDK); верификация darwin-сборки — только CI | Факт спика: Linux `cc` не понимает `-arch arm64`; на macOS-раннере SDK есть |

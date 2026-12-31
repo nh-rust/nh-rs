@@ -1,0 +1,32 @@
+# macOS-бета: каркас CI из этапа M0 (docs/plan.md).
+# Пока только проверка компиляции под обе архитектуры; упаковка .app/.dmg
+# добавляется в M4.
+name: macOS
+
+on:
+  push:
+    branches: [qwen/dev, main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  # Минимум macOS 12.0 Monterey (FR-3 ТЗ).
+  MACOSX_DEPLOYMENT_TARGET: "12.0"
+
+jobs:
+  check:
+    name: cargo check (universal)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Добавить таргеты darwin
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Проверка aarch64-apple-darwin
+        run: cargo check --target aarch64-apple-darwin
+
+      - name: Проверка x86_64-apple-darwin
+        run: cargo check --target x86_64-apple-darwin

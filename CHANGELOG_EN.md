@@ -6,6 +6,14 @@
 
 All notable project changes are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Preparations for macOS support (beta, core scope): the project compiles
+  for the macOS target (aarch64/x86_64), and a CI skeleton for verifying
+  macOS builds has been added.
+
 ## [1.8.3] - 2026-12-30
 
 ### Added

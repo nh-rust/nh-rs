@@ -87,6 +87,12 @@ zip = { version = "9.10.0", default-features = false, features = ["deflate-flate
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "wayland", "runtime_shaders", "x11"] }
 
+# macOS-бета (docs/plan.md, M0): Metal-рендеринг, шейдеры рантаймом,
+# без wayland/x11. Остальные платформенные зависимости (keyring,
+# reqwest system-proxy) добавляются в M2/M3.
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "runtime_shaders"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 age = "0.13"
 ashpd = { version = "0.14.3", default-features = false, features = ["background", "async-io"] }
