@@ -18,6 +18,8 @@ All notable project changes are documented here. The format is based on [Keep a 
   **Don't save** are offered.
 - macOS: the **System proxy** mode uses the system proxy settings
   (HTTP/HTTPS); PAC and automatic discovery are not supported.
+- macOS: CI builds a universal `.app` in a `.dmg` (arm64+x86_64, ad-hoc
+  signing) — the **macOS** workflow, packaging job.
 
 ### Changed
 

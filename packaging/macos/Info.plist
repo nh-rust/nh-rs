@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Шаблон Info.plist для .app (этап M4, docs/plan.md).
+
+  Placeholder __VERSION__ заменяет packaging/build-macos.sh на версию из
+  Cargo.toml (единый источник истины). CFBundleIdentifier совпадает с
+  assets/io.github.skadi_project.nh_rs.desktop; LSMinimumSystemVersion
+  синхронизирован с MACOSX_DEPLOYMENT_TARGET в CI (12.0 Monterey).
+-->
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleExecutable</key>
+	<string>nh-rs</string>
+	<key>CFBundleIconFile</key>
+	<string>nh-rs</string>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.skadi_project.nh_rs</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>nh-rs</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>__VERSION__</string>
+	<key>CFBundleVersion</key>
+	<string>__VERSION__</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.entertainment</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>12.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>MIT License</string>
+</dict>
+</plist>

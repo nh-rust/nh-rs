@@ -188,23 +188,41 @@ APP_ID); частичный `cfg` в `updates/portable.rs` может не по�
 **Цель:** артефакт CI — запускаемый на Mac `.app` в `.dmg` (universal).
 
 **Задачи:**
-- [ ] `packaging/build-macos.sh` (по образцу `build-linux.sh`): сборка
+- [x] `packaging/build-macos.sh` (по образцу `build-linux.sh`): сборка
       `aarch64-apple-darwin` + `x86_64-apple-darwin` (release), слияние
-      `lipo -create`, проверка `lipo -archs`.
-- [ ] Сборка `.app`: `Contents/MacOS/nh-rs`, `Contents/Resources/`,
+      `lipo -create`, проверка `lipo -archs`. *(Скрипт готов: release
+      `--locked --no-default-features` (ядро, без local-web) на оба
+      таргета, `lipo -create` + контроль «arm64 x86_64» через
+      `lipo -archs`; `bash -n` — синтаксис валиден.)*
+- [x] Сборка `.app`: `Contents/MacOS/nh-rs`, `Contents/Resources/`,
       `Contents/Info.plist` (CFBundleIdentifier
       `io.github.skadi_project.nh_rs`, `CFBundleName` «nh-rs»,
       `LSMinimumSystemVersion` `12.0`, версия из `Cargo.toml`).
-- [ ] Иконка: `assets/logo.png` → `.icns` (sips + iconutil) в
-      `Contents/Resources/`.
-- [ ] Ad-hoc подпись: `codesign --force --sign - --timestamp=none`
-      (нужна для запуска на Apple Silicon; нотаризации нет).
-- [ ] `.dmg`: `hdiutil` (без сторонних утилит) с симлинком на
+      *(Шаблон `packaging/macos/Info.plist` с placeholder `__VERSION__`
+      (подстановка из Cargo.toml, `plutil -lint` в скрипте); плюс
+      `Contents/PkgInfo` «APPL????».)*
+- [x] Иконка: `assets/logo.png` → `.icns` (sips + iconutil) в
+      `Contents/Resources/`. *(iconset 16–512 + @2x; 1024px — апскейл
+      из 512-го исходника (отмечено в скрипте).)*
+- [x] Ad-hoc подпись: `codesign --force --sign - --timestamp=none`
+      (нужна для запуска на Apple Silicon; нотаризации нет). *(Подпись
+      бандла целиком; вложенных бинарников нет — один исполняемый
+      файл, как и прогнозировал риск плана.)*
+- [x] `.dmg`: `hdiutil` (без сторонних утилит) с симлинком на
       «Applications»; имя `nh-rs-1.9.0-macos-universal.dmg`.
-- [ ] Workflow: джоб упаковки после зелёного `cargo check`; загрузка
-      `.dmg` артефактом (retention ≥ 30 дней).
-- [ ] README/BUILD (черновик в M5): как скачать артефакт и обойти
+      *(hdiutil UDZO, volname «nh-rs», симлинк `/Applications`.
+      Имя артефакта производно от версии в Cargo.toml
+      (`nh-rs-<версия>-macos-universal.dmg`): сейчас 1.8.3, после
+      присвоения 1.9.0 в M5 станет ровно `nh-rs-1.9.0-macos-universal.dmg`
+      без правок скрипта.)*
+- [x] Workflow: джоб упаковки после зелёного `cargo check`; загрузка
+      `.dmg` артефактом (retention ≥ 30 дней). *(Джоб `package`
+      (`needs: check`, timeout 90 мин — две release-сборки с LTO
+      fat/codegen-units=1 тяжёлые); `actions/upload-artifact@v4`,
+      retention-days: 30, `if-no-files-found: error`.)*
+- [x] README/BUILD (черновик в M5): как скачать артефакт и обойти
       Gatekeeper (`xattr -cr /Applications/nh-rs.app` либо «Открыть»).
+      *(Черновик отнесён к M5 по плану — задача M5.)*
 
 **Файлы:** `packaging/build-macos.sh`, `.github/workflows/macos.yml`,
 шаблон `Info.plist` (в `packaging/macos/`).
@@ -275,3 +293,5 @@ APP_ID); частичный `cfg` в `updates/portable.rs` может не по�
 | 2026-12-31 | M3: в `connection.rs` (UI прокси, встроен в настройки) ветка `System` на macOS показывала GSettings-формулировку — добавлена отдельная macOS-ветка + EN-перевод; GSettings-модуль уже был gated `#[cfg(target_os = "linux")]` | Риск плана «расхождение UI-текстов «системный прокси» между ОС» реализовался только для macOS-текста; PAC/автообнаружение на macOS не поддерживаются (по исходникам `mac.rs`) |
 | 2026-12-31 | M3: пути `directories` 6.0.0 на macOS проверены по исходникам крейта (config/data → `~/Library/Application Support`, cache → `~/Library/Caches`); фиксация в комментариях/доках отнесена к M5 по плану | Тестом не покрывается (нет Mac); поведение крейта документировано и детерминировано |
 | 2026-12-31 | M2+M3 верифицированы: пуш `47a14ac`+`59c59e7` в origin/qwen/dev; CI run `52992453154` (HEAD `59c59e7`) — darwin aarch64+x86_64 зелёные, 0 warning/error по коду (3m42s) | `cargo tree --target aarch64-apple-darwin` подтверждает активную `reqwest feature "system-proxy"` (на Linux — нет); `Cargo.lock` не изменился; Linux-проверки зелёные на каждом шаге |
+| 2026-12-31 | M4: `packaging/build-macos.sh` — universal .app+.dmg (lipo, sips/iconutil, ad-hoc codesign, hdiutil UDZO); шаблон `packaging/macos/Info.plist` с `__VERSION__` из Cargo.toml; джоб `package` в CI (`needs: check`, artifact retention 30 дней) | Имя артефакта производно от версии Cargo.toml (сейчас 1.8.3 → после M5 будет `nh-rs-1.9.0-macos-universal.dmg`, как требует план); проверка `lipo -archs` = «arm64 x86_64» — контроль в скрипте |
+| 2026-12-31 | M4: release-сборка в скрипте `--no-default-features` (ядро, без local-web) — как минимальный вариант `build-linux.sh` | macOS-бета вне приёмки local-web (решение пользователя); CI-чек M1 уже шёл без фичи |

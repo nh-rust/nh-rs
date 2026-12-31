@@ -1,6 +1,5 @@
-# macOS-бета: каркас CI из этапа M0 (docs/plan.md).
-# Пока только проверка компиляции под обе архитектуры; упаковка .app/.dmg
-# добавляется в M4.
+# macOS-бета: проверка компиляции под обе архитектуры (M0) и упаковка
+# universal .app + .dmg артефактом (M4, docs/plan.md).
 name: macOS
 
 on:
@@ -30,3 +29,25 @@ jobs:
 
       - name: Проверка x86_64-apple-darwin
         run: cargo check --target x86_64-apple-darwin
+
+  package:
+    name: packaging (.app + .dmg)
+    needs: check
+    runs-on: macos-latest
+    # Release-сборка двух таргетов с LTO fat/codegen-units=1 — тяжёлая.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Сборка universal .app и .dmg
+        run: bash packaging/build-macos.sh
+
+      - name: Загрузка .dmg
+        uses: actions/upload-artifact@v4
+        with:
+          name: nh-rs-macos-universal
+          path: dist/nh-rs-*-macos-universal.dmg
+          if-no-files-found: error
+          # Минимум 30 дней (план M4); больше значения не ставим,
+          # чтобы артефакты беты не копились бесконечно.
+          retention-days: 30
