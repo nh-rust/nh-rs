@@ -17,7 +17,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SecretBackend {
-    /// Системное хранилище: Windows Credential Manager / Linux Secret Service.
+    /// Системное хранилище: Windows Credential Manager / Linux Secret
+    /// Service / macOS Keychain.
     #[default]
     Keyring,
     /// Только Linux: файл, зашифрованный парольной фразой (формат age).

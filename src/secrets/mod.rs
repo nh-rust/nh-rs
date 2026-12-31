@@ -3,7 +3,8 @@
 //! Единственное место, где приложение работает с ключом. Бэкенды:
 //!
 //! - **keyring** — системное хранилище (Windows Credential Manager /
-//!   Linux Secret Service). На Linux — синхронный `dbus-secret-service`.
+//!   Linux Secret Service / macOS Keychain). На Linux — синхронный
+//!   `dbus-secret-service`.
 //! - **passphrase_file** — только Linux: файл `api-key.age` в `data_dir()`,
 //!   зашифрованный парольной фразой пользователя (формат age, scrypt +
 //!   ChaCha20-Poly1305). Реализован в `passphrase_file`.
@@ -54,10 +55,12 @@ pub trait SecretStore: Send + Sync {
     fn delete(&self) -> Result<(), SecretsError>;
 }
 
-/// Системное хранилище: Windows Credential Manager / Linux Secret Service.
+/// Системное хранилище: Windows Credential Manager / Linux Secret Service /
+/// macOS Keychain.
 ///
 /// На Linux — синхронный `dbus-secret-service` (feature `sync-secret-service`),
-/// на Windows — нативный Credential Manager (feature `windows-native`).
+/// на Windows — нативный Credential Manager (feature `windows-native`),
+/// на macOS — Keychain (feature `apple-native`).
 pub struct KeyringStore {
     entry: Arc<keyring::Entry>,
 }
@@ -146,7 +149,7 @@ impl SecretStore for SessionStore {
 
 /// Читает ключ из системного хранилища (keyring) — проверка при старте (§6).
 ///
-/// Блокирующий вызов (D-Bus / Credential Manager): запускать из
+/// Блокирующий вызов (D-Bus / Credential Manager / Keychain): запускать из
 /// `background_executor` (§7). `Ok(None)` — записи нет (нужен Onboarding);
 /// [`SecretsError::StorageUnavailable`] — хранилище недоступно (§6.2: экран
 /// выбора хранилища).

@@ -631,6 +631,8 @@ impl Render for StorageChoiceView {
                     .w(rems(22.5)).max_w_full()
                     .child(tr(if cfg!(target_os = "linux") {
                         "Не найдено системное хранилище паролей. Запустите gnome-keyring или KWallet либо выберите другой вариант."
+                    } else if cfg!(target_os = "macos") {
+                        "Нет доступа к связке ключей macOS. Повторите попытку."
                     } else {
                         "Нет доступа к диспетчеру учётных данных Windows. Повторите попытку."
                     })),

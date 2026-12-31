@@ -413,7 +413,7 @@ impl AppView {
         };
         cx.observe(&this.downloads, |_, _, cx| cx.notify()).detach();
         // Стартовая проверка (§6 шаг 2): только keyring-бэкенд опрашивает
-        // хранилище (блокирующий D-Bus / Credential Manager →
+        // хранилище (блокирующий D-Bus / Credential Manager / Keychain →
         // `background_executor`). Session и PassphraseFile — сразу
         // Onboarding (фразу пользователь вводит сам).
         if let Some(id) = settings

@@ -377,6 +377,9 @@ fn english(text: &str) -> Option<&'static str> {
         "Нет доступа к диспетчеру учётных данных Windows. Повторите попытку." => {
             "Could not access Windows Credential Manager. Try again."
         }
+        "Нет доступа к связке ключей macOS. Повторите попытку." => {
+            "Could not access the macOS Keychain. Try again."
+        }
         "Зашифрованный файл с паролем" => "Encrypted file with a password",
         "Не сохранять" => "Do not save",
         "О приложении" => "About",

@@ -6,8 +6,8 @@
 /// они не должны содержать ключ (§6 «Запреты» `AGENTS.md`).
 #[derive(Debug, thiserror::Error)]
 pub enum SecretsError {
-    /// Системное хранилище (keyring) недоступно: провайдер Secret Service
-    /// не запущен, блокировка и т. п.
+    /// Системное хранилище (keyring) недоступно: провайдер (Secret Service,
+    /// Keychain, Credential Manager) не запущен, блокировка и т. п.
     #[error("системное хранилище недоступно")]
     StorageUnavailable,
     /// Запись в хранилище не удалась (платформенная ошибка).

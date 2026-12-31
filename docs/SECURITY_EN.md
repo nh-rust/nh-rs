@@ -16,6 +16,7 @@ The key is stored only in protected form. Plaintext storage (file, environment v
 | --- | --- | --- |
 | `keyring` (default) | Windows | Credential Manager (`keyring` + `windows-native`) |
 | `keyring` | Linux | Secret Service (GNOME Keyring / KWallet, `sync-secret-service`) |
+| `keyring` | macOS | Keychain (`keyring` + `apple-native`) |
 | `passphrase_file` | Linux | `ProjectDirs::data_dir()/api-key.age`, age-encrypted with a passphrase |
 | `session` | All | Memory only until the application exits (`SecretString` + zeroize) |
 
@@ -32,7 +33,7 @@ The keyring service ID is `com.skadi-project.nh-rs`; the entry name is `api-key`
 
 ## Key-handling rules
 
-The proxy password is separate from the API key. Opt in to Credential Manager or Secret Service storage, or keep it in memory for the current session. `settings.toml` records the mode, address, port, username, and credential ID. Connection diagnostics do not send the API key. A failed manual proxy does not fall back to a direct connection. HTTP Basic credentials are not separately encrypted on the hop to an HTTP proxy; HTTPS uses TLS to the proxy. SOCKS5 authentication does not encrypt its credentials on its own.
+The proxy password is separate from the API key. Opt in to Credential Manager, Keychain, or Secret Service storage, or keep it in memory for the current session. `settings.toml` records the mode, address, port, username, and credential ID. Connection diagnostics do not send the API key. A failed manual proxy does not fall back to a direct connection. HTTP Basic credentials are not separately encrypted on the hop to an HTTP proxy; HTTPS uses TLS to the proxy. SOCKS5 authentication does not encrypt its credentials on its own.
 
 In System mode on Linux, nh-rs reads GSettings without copying desktop-configured proxy credentials to its settings or keyring.
 
@@ -45,7 +46,7 @@ In System mode on Linux, nh-rs reads GSettings without copying desktop-configure
 
 ## Key lifecycle (stage 6, §6)
 
-- **Startup:** only the keyring backend queries storage in the background executor (blocking D-Bus / Credential Manager). A found key goes directly to the catalog with lazy validation; no entry opens onboarding; unavailable storage opens the storage-choice screen with **Retry**. In `session` mode, enter the key again. In `passphrase_file` mode, onboarding asks for the key, passphrase and confirmation to write the file again. Version 1.8.3 has no passphrase-only unlock screen.
+- **Startup:** only the keyring backend queries storage in the background executor (blocking D-Bus / Credential Manager / Keychain). A found key goes directly to the catalog with lazy validation; no entry opens onboarding; unavailable storage opens the storage-choice screen with **Retry**. In `session` mode, enter the key again. In `passphrase_file` mode, onboarding asks for the key, passphrase and confirmation to write the file again. Version 1.8.3 has no passphrase-only unlock screen.
 - **Tray sign-out:** prompts for confirmation and quits only after successful removal of the saved key. If removal fails, the app stays open and reports the failure.
 - **Lazy validation:** a 401/403 from any content endpoint (catalog, search or details) raises a screen flag. `AppView` deletes the key according to its backend in the background and returns to onboarding with **The service rejected the key**. The key value is never placed in the notification or logs.
 - **Key change:** onboarding accepts a new key; saving overwrites the existing backend record, and the old key is replaced by `SecretStore::set`.
@@ -57,7 +58,7 @@ In System mode on Linux, nh-rs reads GSettings without copying desktop-configure
 **Not protected (honest list):**
 
 - A keylogger or malicious process with the user’s permissions can inspect the running process memory or create a dump; this is a limitation of every client application.
-- A compromised system store, such as an unlocked Secret Service or Credential Manager under the attacker’s account.
+- A compromised system store, such as an unlocked Secret Service, Credential Manager, or Keychain under the attacker’s account.
 - For `passphrase_file`, the encryption strength depends entirely on the passphrase; offline guessing is possible if the file is stolen.
 - Traffic to the service is protected only by TLS (rustls). The application intentionally does not bypass Cloudflare or content protections.
 

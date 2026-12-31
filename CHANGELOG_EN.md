@@ -13,6 +13,9 @@ All notable project changes are documented here. The format is based on [Keep a 
 - Preparations for macOS support (beta, core scope): the project compiles
   for the macOS target (aarch64/x86_64), and a CI skeleton for verifying
   macOS builds has been added.
+- macOS: the API key is entered on the first-launch screen and stored in the
+  system store (Keychain); when the store is unavailable, **Retry** and
+  **Don't save** are offered.
 
 ### Changed
 
