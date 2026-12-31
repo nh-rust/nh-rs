@@ -14,6 +14,9 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::ui::i18n::tr_static;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+// macOS-бета (M1): под macOS события трея не конструируются (меню нет) —
+// глушим dead_code только под macOS.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub(super) enum Action {
     Open,
     #[cfg(feature = "local-web")]
@@ -64,6 +67,9 @@ impl Action {
     }
 }
 
+// macOS-бета (M1): вариант `Action` под macOS не конструируется —
+// глушим dead_code только под macOS.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub(super) enum Event {
     Action(Action),
     #[cfg(target_os = "linux")]

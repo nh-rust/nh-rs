@@ -44,7 +44,11 @@ impl InstallMessage {
 use InstallMessage::Text;
 
 const MAX_BYTES: u64 = 256 * 1024 * 1024;
+// macOS-бета (M1): portable-метки нужны только там, где есть portable-
+// обновления; на macOS `current_target()` всегда None.
+#[cfg(not(target_os = "macos"))]
 const MARKER: &str = "nh-rs-portable.txt";
+#[cfg(not(target_os = "macos"))]
 const MARKER_CONTENTS: &[u8] = b"nh-rs portable v1\n";
 #[cfg(windows)]
 const BACKUP: &str = ".nh-rs-update-previous.exe";
@@ -76,6 +80,7 @@ impl Format {
         }
     }
 
+    #[cfg(not(target_os = "macos"))]
     fn is_named_binary(self, path: &Path) -> bool {
         let Some(stem) = path
             .file_name()
@@ -125,6 +130,7 @@ pub(crate) struct InstallPlan {
     zip_member: Option<String>,
 }
 
+#[cfg(not(target_os = "macos"))]
 fn marked_portable(target: &Path) -> bool {
     let Some(parent) = target.parent() else {
         return false;
@@ -486,7 +492,9 @@ mod tests {
         )
     }
 
+    // macOS-бета (M1): portable-тесты — только там, где есть portable.
     #[test]
+    #[cfg(not(target_os = "macos"))]
     fn selects_only_matching_platform_asset_with_github_digest_and_url() {
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("nh-rs");
@@ -505,6 +513,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(target_os = "macos"))]
     fn standalone_binary_names_keep_working_after_an_in_place_variant_switch() {
         let format = Format::Standalone;
         for variant in [BuildVariant::Minimum, BuildVariant::LocalWeb] {
