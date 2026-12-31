@@ -380,8 +380,10 @@ ad-hoc-подпись (`codesign --sign - --timestamp=none`) и создаёт `
 через `hdiutil` (UDZO, симлинк «Applications»).
 
 **Получение артефакта из CI.** Workflow «macOS»
-(`.github/workflows/macos.yml`) запускается при push в `qwen/dev`/`main`,
-на PR и вручную (`workflow_dispatch`). Джоб `check` проверяет оба darwin-
+(`.github/workflows/macos.yml`) запускается только вручную
+(`workflow_dispatch`: вкладка Actions → workflow «macOS» → «Run workflow»):
+push-триггеры намеренно отключены, чтобы джоб `package` не тратил LTO-минуты
+macOS на каждый пуш. Джоб `check` проверяет оба darwin-
 таргета, джоб `package` собирает `.dmg` и выгружает его артефактом
 `nh-rs-macos-universal` (хранение 30 дней). Скачивание: страница запуска
 workflow → раздел **Artifacts** → `nh-rs-macos-universal`.

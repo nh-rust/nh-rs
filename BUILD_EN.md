@@ -367,8 +367,10 @@ The script builds the release for `aarch64-apple-darwin` and
 (UDZO, «Applications» symlink).
 
 **Getting the artifact from CI.** The **macOS** workflow
-(`.github/workflows/macos.yml`) runs on pushes to `qwen/dev`/`main`, on PRs
-and manually (`workflow_dispatch`). The `check` job verifies both darwin
+(`.github/workflows/macos.yml`) runs only manually (`workflow_dispatch`:
+the Actions tab → the **macOS** workflow → «Run workflow»): push triggers
+are deliberately disabled so the `package` job does not spend expensive
+macOS LTO minutes on every push. The `check` job verifies both darwin
 targets; the `package` job builds the `.dmg` and uploads it as the
 `nh-rs-macos-universal` artifact (30-day retention). Download: the workflow
 run page → **Artifacts** → `nh-rs-macos-universal`.

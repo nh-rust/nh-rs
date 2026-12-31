@@ -1,11 +1,11 @@
 # macOS-бета: проверка компиляции под обе архитектуры (M0) и упаковка
 # universal .app + .dmg артефактом (M4, docs/plan.md).
+# Запуск только ручной (workflow_dispatch): push-триггеры убраны по
+# решению пользователя — джоб `package` гоняет дорогие LTO-минуты macOS
+# на каждый пуш (журнал docs/plan.md).
 name: macOS
 
 on:
-  push:
-    branches: [qwen/dev, main]
-  pull_request:
   workflow_dispatch:
 
 env:
