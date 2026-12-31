@@ -82,19 +82,24 @@
 платформенные функции Linux/Windows отключены на macOS.
 
 **Задачи:**
-- [ ] `src/desktop/mod.rs`, `src/desktop/tray.rs`, `src/desktop/autostart.rs`:
+- [x] `src/desktop/mod.rs`, `src/desktop/tray.rs`, `src/desktop/autostart.rs`:
       трей и автозапуск — `cfg(not(target_os = "macos"))` либо no-op
       заглушка `Desktop` для macOS (выбрать по объёму ветвлений; решение —
-      в журнал).
-- [ ] `src/updates/portable.rs` и вызовы (`updates::clean_backup`,
+      в журнал). *(Выбран вариант (a): no-op `platform`-заглушка, решение —
+      в журнале.)*
+- [x] `src/updates/portable.rs` и вызовы (`updates::clean_backup`,
       проверка обновлений в UI/«О программе») — отключить на macOS.
-- [ ] `src/main.rs`: `desktop::Desktop::start`, `set_app_identity` и
-      связанные вызовы — платформенная ветка.
-- [ ] `src/ui/settings.rs`, `src/ui/settings/about.rs`: скрыть пункты
+      *(`current_target()` → None; `replace` расширен на macOS — недостижим;
+      `clean_backup` уже `cfg(windows)`.)*
+- [x] `src/main.rs`: `desktop::Desktop::start`, `set_app_identity` и
+      связанные вызовы — платформенная ветка. *(Правки не потребовались:
+      в спике `main.rs` компилировался под darwin без изменений.)*
+- [x] `src/ui/settings.rs`, `src/ui/settings/about.rs`: скрыть пункты
       трея/автозапуска/обновлений на macOS.
 - [ ] `local_web` — уже за feature `local-web` (по умолчанию выключена):
-      проверить, что без фичи darwin-сборка зелёная.
-- [ ] CHANGELOG: «Не выпущено» — черновик записи о macOS-бете.
+      проверить, что без фичи darwin-сборка зелёная. *(Ожидает прогона CI
+      после push — без фичи CI и так проверяет.)*
+- [x] CHANGELOG: «Не выпущено» — черновик записи о macOS-бете.
 
 **Файлы:** `src/desktop/*`, `src/updates/*`, `src/main.rs`,
 `src/ui/settings.rs`, `src/ui/settings/about.rs`, `CHANGELOG.md`.
@@ -109,8 +114,10 @@ APP_ID); частичный `cfg` в `updates/portable.rs` может не по�
 **Цель:** API-ключ вводится на macOS и хранится в Keychain.
 
 **Задачи:**
-- [ ] `Cargo.toml`: `keyring = { version = "3", default-features = false,
-      features = ["apple-native"] }` в macOS-секцию.
+- [x] `Cargo.toml`: `keyring = { version = "3", default-features = false,
+      features = ["apple-native"] }` в macOS-секцию. *(Выполнено досрочно
+      в M1: без него darwin-сборка не компилируется — `secrets` ссылается
+      на `keyring`; отклонение записано в журнале.)*
 - [ ] `src/secrets/mod.rs`, `src/secrets/error.rs`: проверить ветки
       `not(target_os = "linux")` — Keychain-путь должен работать через
       существующий `KeyringStore`; `PassphraseFile` недоступен
@@ -235,3 +242,6 @@ APP_ID); частичный `cfg` в `updates/portable.rs` может не по�
 | 2026-12-31 | M0: триггеры расширены до `push` в `qwen/dev`+`main` и любого PR | После слияния в `main` (M5) CI должен проверять и основную ветку |
 | 2026-12-31 | M0: локальная скрест-проверка darwin признана нерентабельной (`ring`/`cc` без macOS SDK); верификация darwin-сборки — только CI | Факт спика: Linux `cc` не понимает `-arch arm64`; на macOS-раннере SDK есть |
 | 2026-12-31 | M0 спик завершён: GPUI 0.3.0 и все зависимости компилируются под darwin; блоки — только ожидаемые (трей/автозапуск/обновления → M1, `keyring` → M2), экзотических блокеров нет | CI run `52975605901`: зависимости зелёные, ошибки лишь в нашем коде; M1–M3 по плану |
+| 2026-12-31 | M1: трей/автозапуск — no-op `platform`-заглушка (вариант (a)), `Desktop`/`mod.rs` без платформенных ветвлений кроме старта; `tray_available()` = false → закрытие окна штатно завершает работу | Меньше cfg-рисков в `Desktop`; интерфейс `Native` сохраняется, `available()`=false выключает close-to-tray |
+| 2026-12-31 | M1: `keyring` `apple-native` перенесён из M2 в M1 досрочно | Darwin-сборка не компилируется без ключей `keyring` (модуль `secrets` кроссплатформен); чекбокс M2 помечен выполненным |
+| 2026-12-31 | M1: UI-пункты трея/автозапуска/проверки обновлений скрыты на macOS (`.when(!cfg!(…))` — код компилируется на всех ОС) | Платформенно-недоступные функции (но-op) скрыты; «UI не скрывать» из журнала относится к рабочим-на-macOS функциям вне приёмки |

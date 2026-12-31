@@ -14,6 +14,12 @@ All notable project changes are documented here. The format is based on [Keep a 
   for the macOS target (aarch64/x86_64), and a CI skeleton for verifying
   macOS builds has been added.
 
+### Changed
+
+- macOS: platform-unavailable features are disabled — the system tray,
+  autostart, and portable updates behave as no-ops, and the corresponding
+  settings items are hidden.
+
 ## [1.8.3] - 2026-12-30
 
 ### Added

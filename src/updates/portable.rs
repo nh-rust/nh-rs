@@ -138,6 +138,14 @@ fn marked_portable(target: &Path) -> bool {
         && fs::read(marker).is_ok_and(|contents| contents == MARKER_CONTENTS)
 }
 
+// macOS-бета (M1): portable-замена исполняемого файла не поддерживается —
+// macOS-сборка распространяется .app/.dmg; план установки не строится.
+#[cfg(target_os = "macos")]
+fn current_target() -> Option<(Format, PathBuf)> {
+    None
+}
+
+#[cfg(not(target_os = "macos"))]
 fn current_target() -> Option<(Format, PathBuf)> {
     if !cfg!(target_arch = "x86_64") {
         return None;
@@ -389,7 +397,9 @@ fn commit(mut file: NamedTempFile, plan: &InstallPlan) -> Result<()> {
     replace(file, &plan.target).context(Text("Не удалось заменить файл установки."))
 }
 
-#[cfg(target_os = "linux")]
+// macOS-бета (M1): под macOS компилируется, но недостижимо —
+// `current_target()` всегда None, план установки не строится.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn replace(file: NamedTempFile, target: &Path) -> Result<()> {
     file.persist(target)?;
     Ok(())

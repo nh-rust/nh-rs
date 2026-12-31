@@ -293,8 +293,10 @@ impl SettingsView {
             .p_4().gap_3().rounded_lg().bg(palette.surface).border_1().border_color(palette.border)
             .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(tr("О приложении")))
             .child(h_flex().w_full().flex_wrap().gap_2().justify_between()
-                .child(version).child(check))
-            .when(BuildVariant::INSTALLED == BuildVariant::Minimum, |el| el.child(
+                .child(version)
+                // macOS-бета (M1): portable-обновлений нет — проверка скрыта.
+                .when(!cfg!(target_os = "macos"), |el| el.child(check)))
+            .when(BuildVariant::INSTALLED == BuildVariant::Minimum && !cfg!(target_os = "macos"), |el| el.child(
                 Button::new("check-local-web")
                     .label(tr("Перейти на версию с поддержкой local-web"))
                     .disabled(busy || self.installing.is_some() || matches!(self.install_result, Some(Ok(()))))

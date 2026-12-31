@@ -18,6 +18,12 @@ pub(super) async fn set(enabled: bool) -> anyhow::Result<()> {
     set_native(enabled)
 }
 
+// macOS-бета (M1): автозапуск через LaunchAgent вне области беты — no-op.
+#[cfg(target_os = "macos")]
+fn set_native(_enabled: bool) -> anyhow::Result<()> {
+    Ok(())
+}
+
 #[cfg(target_os = "linux")]
 fn set_native(enabled: bool) -> anyhow::Result<()> {
     let dirs =

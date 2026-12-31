@@ -1,11 +1,16 @@
 //! Native tray menus. Callbacks only send messages; GPUI owns all application state.
 
+// macOS-бета (M1): нативный трей только под Linux/Windows; под macOS
+// работает заглушка `platform` без resvg/ksni/tray-icon.
+#[cfg(not(target_os = "macos"))]
 use resvg::{
     tiny_skia::{Pixmap, Transform},
     usvg,
 };
+#[cfg(not(target_os = "macos"))]
 use tokio::sync::mpsc::UnboundedSender;
 
+#[cfg(not(target_os = "macos"))]
 use crate::ui::i18n::tr_static;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -21,6 +26,7 @@ pub(super) enum Action {
 }
 
 impl Action {
+    #[cfg(not(target_os = "macos"))]
     fn icon(self, size: u32, dark: bool) -> Pixmap {
         let path = match self {
             Self::Open => "M4 5h16v14H4z M4 9h16 M8 7h1",
@@ -65,6 +71,9 @@ pub(super) enum Event {
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
+// macOS-бета (M1): поля состояния строятся, но меню-рендерера нет —
+// чтение полей отсутствует, глушим dead_code только под macOS.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub(super) struct State {
     pub signed_in: bool,
     pub signing_out: bool,
@@ -80,12 +89,14 @@ pub(super) struct State {
     pub local_busy: bool,
 }
 
+#[cfg(not(target_os = "macos"))]
 struct Item {
     action: Action,
     label: &'static str,
     enabled: bool,
 }
 
+#[cfg(not(target_os = "macos"))]
 impl State {
     fn menu(self) -> Vec<Item> {
         let item = |action, label, enabled| Item {
@@ -137,6 +148,7 @@ impl State {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 fn logo() -> image::RgbaImage {
     image::load_from_memory(include_bytes!("../../assets/logo.png"))
         .expect("bundled application icon is PNG")
@@ -356,6 +368,29 @@ mod platform {
         pub(in crate::desktop) fn refresh(&self, state: State, _: &gpui::App) {
             self.0.set_menu(Some(Box::new(menu(state))));
         }
+    }
+}
+
+// macOS-бета (M1): нативного трей-стека под macOS нет — заглушка сохраняет
+// интерфейс `Native`, чтобы `desktop`-модуль компилировался без ветвлений.
+// `available()` всегда false: close-to-tray выключен, закрытие окна
+// завершает работу приложения (штатный quit).
+#[cfg(target_os = "macos")]
+mod platform {
+    use super::State;
+
+    pub(in crate::desktop) struct Native;
+
+    impl Native {
+        pub(in crate::desktop) fn start(_state: State) -> anyhow::Result<Self> {
+            Ok(Self)
+        }
+
+        pub(in crate::desktop) fn available(&self) -> bool {
+            false
+        }
+
+        pub(in crate::desktop) fn refresh(&self, _state: State, _cx: &gpui::App) {}
     }
 }
 

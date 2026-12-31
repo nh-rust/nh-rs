@@ -88,10 +88,11 @@ zip = { version = "9.10.0", default-features = false, features = ["deflate-flate
 gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "wayland", "runtime_shaders", "x11"] }
 
 # macOS-бета (docs/plan.md, M0): Metal-рендеринг, шейдеры рантаймом,
-# без wayland/x11. Остальные платформенные зависимости (keyring,
-# reqwest system-proxy) добавляются в M2/M3.
+# без wayland/x11. keyring добавлен в M1 (без него darwin-сборка не
+# компилируется); reqwest system-proxy — в M3.
 [target.'cfg(target_os = "macos")'.dependencies]
 gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "runtime_shaders"] }
+keyring = { version = "3", default-features = false, features = ["apple-native"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 age = "0.13"

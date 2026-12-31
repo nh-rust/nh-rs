@@ -585,64 +585,69 @@ impl SettingsView {
             .when_some(self.animations_notice, |el, notice| {
                 el.child(notice.render(cx))
             })
-            .when_some(crate::desktop::Desktop::get(cx), |el, desktop| {
-                let integration = desktop.read(cx);
-                let prefs = integration.preferences();
-                let busy = integration.busy();
-                let available = integration.tray_available();
-                let options = [
-                    (
-                        "settings-tray",
-                        "Показывать иконку в трее",
-                        prefs.enabled,
-                        busy,
-                    ),
-                    (
-                        "settings-close-to-tray",
-                        "Сворачивать в трей при закрытии",
-                        prefs.close_to_tray,
-                        busy || !available,
-                    ),
-                    (
-                        "settings-autostart",
-                        "Запускать при входе в систему",
-                        prefs.autostart,
-                        busy || !available,
-                    ),
-                ];
-                el.child(div().text_sm().mt_2().child(tr("Системный трей")))
-                    .children(options.into_iter().map(|(id, label, checked, disabled)| {
-                        let desktop = desktop.clone();
-                        Checkbox::new(id)
-                            .label(tr_static(label))
-                            .checked(checked)
-                            .disabled(disabled)
-                            .on_click(move |checked, _, cx| {
-                                desktop.update(cx, |view, cx| {
-                                    let mut prefs = view.preferences();
-                                    match id {
-                                        "settings-tray" => prefs.enabled = *checked,
-                                        "settings-close-to-tray" => prefs.close_to_tray = *checked,
-                                        _ => prefs.autostart = *checked,
-                                    }
-                                    view.apply_preferences(prefs, cx);
-                                });
-                            })
-                    }))
-                    .when_some(
-                        integration.settings_error().or_else(|| {
-                            (prefs.enabled && !busy && !available)
-                                .then_some("Системный трей недоступен в текущем окружении.")
-                        }),
-                        |el, error| {
-                            el.child(
-                                div()
-                                    .text_sm()
-                                    .text_color(palette.error)
-                                    .child(tr_static(error)),
-                            )
-                        },
-                    )
+            // macOS-бета (M1): трея/автозапуска на macOS нет — секция скрыта.
+            .when(!cfg!(target_os = "macos"), |el| {
+                el.when_some(crate::desktop::Desktop::get(cx), |el, desktop| {
+                    let integration = desktop.read(cx);
+                    let prefs = integration.preferences();
+                    let busy = integration.busy();
+                    let available = integration.tray_available();
+                    let options = [
+                        (
+                            "settings-tray",
+                            "Показывать иконку в трее",
+                            prefs.enabled,
+                            busy,
+                        ),
+                        (
+                            "settings-close-to-tray",
+                            "Сворачивать в трей при закрытии",
+                            prefs.close_to_tray,
+                            busy || !available,
+                        ),
+                        (
+                            "settings-autostart",
+                            "Запускать при входе в систему",
+                            prefs.autostart,
+                            busy || !available,
+                        ),
+                    ];
+                    el.child(div().text_sm().mt_2().child(tr("Системный трей")))
+                        .children(options.into_iter().map(|(id, label, checked, disabled)| {
+                            let desktop = desktop.clone();
+                            Checkbox::new(id)
+                                .label(tr_static(label))
+                                .checked(checked)
+                                .disabled(disabled)
+                                .on_click(move |checked, _, cx| {
+                                    desktop.update(cx, |view, cx| {
+                                        let mut prefs = view.preferences();
+                                        match id {
+                                            "settings-tray" => prefs.enabled = *checked,
+                                            "settings-close-to-tray" => {
+                                                prefs.close_to_tray = *checked
+                                            }
+                                            _ => prefs.autostart = *checked,
+                                        }
+                                        view.apply_preferences(prefs, cx);
+                                    });
+                                })
+                        }))
+                        .when_some(
+                            integration.settings_error().or_else(|| {
+                                (prefs.enabled && !busy && !available)
+                                    .then_some("Системный трей недоступен в текущем окружении.")
+                            }),
+                            |el, error| {
+                                el.child(
+                                    div()
+                                        .text_sm()
+                                        .text_color(palette.error)
+                                        .child(tr_static(error)),
+                                )
+                            },
+                        )
+                })
             })
     }
 

@@ -54,6 +54,10 @@ impl Desktop {
         let (events, mut receiver) = mpsc::unbounded_channel();
         #[cfg(target_os = "windows")]
         tray::connect(events.clone());
+        // macOS-бета (M1): событий трея нет — отправитель закрывается сразу,
+        // фоновый цикл получения завершается.
+        #[cfg(target_os = "macos")]
+        drop(events);
         let desktop = cx.new(|cx: &mut Context<Self>| {
             cx.observe(&app, |desktop, _, cx| desktop.refresh_menu(cx))
                 .detach();
@@ -163,7 +167,8 @@ impl Desktop {
         self.error = None;
         let menu = self.menu_state(cx);
         let start = prefs.enabled && self.native.is_none();
-        #[cfg(target_os = "windows")]
+        // macOS-бета (M1): заглушка трея стартует синхронно, как на Windows.
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         let native = start.then(|| tray::Native::start(menu));
         #[cfg(target_os = "linux")]
         let native = {
